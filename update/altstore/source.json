@@ -11,6 +11,14 @@
       "iconURL": "https://raw.githubusercontent.com/camille3344520/gugaart/main/shell-ios/xcode/Gugaart/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
       "versions": [
         {
+          "version": "1.6.3",
+          "date": "2026-11-28T17:40:06Z",
+          "localizedDescription": "这一版让片库在大库上打开得快：几千、上万部的库不用再等「正在排片」。",
+          "downloadURL": "https://github.com/camille3344520/gugaart/releases/download/v1.6.3/gugaart-1.6.3-ios-unsigned.ipa",
+          "size": 59380342,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "1.6.2",
           "date": "2026-11-28T15:38:22Z",
           "localizedDescription": "这一版修弹幕和字幕的自动匹配，主要是分季的剧（比如《头文字D》6 季、《围棋少年》2 季）；电视首页背后的大图和片子对不上的问题也修了；另外电视上输入弹幕服务器地址改用电视自己的输入法。\n（1.6.1 没有单独发布，内容都在这一版里。）",
