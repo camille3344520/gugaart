@@ -102,6 +102,8 @@
 |---|---|---|
 | 📱 安卓手机 / 平板 | `gugaart-<版本>-phone.apk` | Android 13 及以上 |
 | 📺 安卓电视 / 盒子 | `gugaart-<版本>-tv.apk` | Android 9 及以上（ARM） |
+| 📱 安卓手机 · TVBox 订阅版 | `gugaart-<版本>-phone-tvbox.apk` | Android 13 及以上（2.0.0 起） |
+| 📺 安卓电视 · TVBox 订阅版 | `gugaart-<版本>-tv-tvbox.apk` | Android 9 及以上（ARM，2.0.0 起） |
 | 💻 Windows | `gugaart-<版本>-windows.msi` | Windows 10 / 11，64 位 |
 | 🍎 macOS | `gugaart-<版本>-macos.dmg` | macOS 27.2 及以上，Apple 芯片（1.3.0 起） |
 | 📱 iPhone（测试版） | `gugaart-<版本>-ios-unsigned.ipa` | iOS 15 及以上；**未签名**，要自己签名后安装（1.3.0 起） |
@@ -109,6 +111,7 @@
 - 每个版本都附 `SHA256SUMS.txt`。
 - 安卓包都用同一张专用证书签名，以后的版本可以直接覆盖安装（证书指纹见[常见问题](#常见问题)）。
 - 可以和旧版「咕咕嘎嘎」原生播放器同时安装，互不影响。
+- TVBox 订阅版是另一个应用（「咕咕嘎嘎 TVBox」）：不登录 Emby 也能看 TVBox 订阅，夸克 / UC / 阿里网盘扫码播放。和普通版可以同时装，各有各的登录和数据；只有安卓手机和电视有。
 
 > [!NOTE]
 > **更新由你决定**：应用启动时检查一次新版本（也可以在 设置 › 关于 里手动检查）。有新版本时弹出一张「号外」，你来选：

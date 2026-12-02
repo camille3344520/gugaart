@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -104,7 +105,7 @@ fun LoginScreen(today: Today) {
     val back = flow.back
 
     Box(Modifier.fillMaxSize().background(Guga.colors.paper).testTag("login-screen")) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Guga.dimens.margin)) {
+        Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Guga.dimens.margin)) {
             Spacer(Modifier.height(Guga.dimens.statusBar + 8.dp))
             Masthead(volume = "VOL. ${today.volume}", date = today.date, issue = today.volume)
             if (!restoring) {
@@ -239,7 +240,9 @@ private fun ServerList(model: LoginModel, first: Boolean, onForget: (StoredServe
                 Rule()
             }
         }
-        WideButton("添加服务器", model::openAdd, Modifier.padding(top = 26.dp).testTag("login-add"), leading = GuguIcon.Plus)
+        WideButton(if (servers.isNullOrEmpty()) "Emby 服务器" else "添加服务器", model::openAdd, Modifier.padding(top = 26.dp).testTag("login-add"), leading = GuguIcon.Plus)
+        // 不用 Emby，用 TVBox 订阅（tvbox/TvBoxPhone.kt；主理人 11-30：订阅模式像一种登录方式）
+        if (com.gugaart.tvbox.TvBoxFeature.enabled) com.gugaart.ui.tvbox.TvBoxPhoneSubs(onEnter = {})
         Rule(Modifier.padding(top = 30.dp))
         EditorNote(
             if (servers.isNullOrEmpty()) "还没有服务器。添一台，我就开工。" else "点一台就能进；失效的要重输密码。",

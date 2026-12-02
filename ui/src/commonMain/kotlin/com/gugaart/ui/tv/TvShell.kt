@@ -21,6 +21,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -295,9 +296,10 @@ fun Modifier.tvRoot(graph: AppGraph, wide: WideNav): Modifier = composed {
                     if (direction == FocusDirection.Right) wide.closeRail() else if (direction != FocusDirection.Left) fm.moveFocus(direction)
                     true
                 }
-                // 页面里没有东西有焦点：方向键把焦点送进页面
+                // 页面里没有东西有焦点：方向键把焦点送进页面；救完还在根上（页面没东西可落）且按左 = 打开侧栏
                 tv.rootSelf || !tv.rootHasFocus -> {
                     tvRescueFocus(graph, tv)
+                    if ((tv.rootSelf || !tv.rootHasFocus) && direction == FocusDirection.Left) wide.openRail(null)
                     true
                 }
                 else -> {
@@ -435,7 +437,7 @@ fun TvPages(route: Route, today: Today) {
         onDispose { }
     }
     DisposableEffect(g, tv) {
-        g.focus.onKeyFocused = { k -> if (!k.startsWith("$TV_RAIL_ZONE/") && !k.startsWith("$TV_MENU_ZONE/") && !k.startsWith("$TV_SERVERS_ZONE/")) g.focusMemory.remember(tv.entry, k) }
+        g.focus.onKeyFocused = { k -> if (!k.startsWith("$TV_RAIL_ZONE/") && !k.startsWith("$TV_MENU_ZONE/") && !k.startsWith("$TV_SERVERS_ZONE/") && !k.startsWith("${com.gugaart.ui.tvbox.TV_ACTION_ZONE}/")) g.focusMemory.remember(tv.entry, k) }
         onDispose { g.focus.onKeyFocused = null }
     }
     // 离开返回栈的页面：忘掉
@@ -458,6 +460,9 @@ fun TvPages(route: Route, today: Today) {
     }
     // 返回：导航页 → 首页
     TvBack(route == Route.Home && nav.tab != WideTab.Home) { nav.tab = WideTab.Home }
+    // TVBox 模式（tvbox/TvBoxTv.kt）：首页 / 直播 / 站点 / 搜索 / 详情换成站点那一套
+    val tvbox = com.gugaart.ui.tvbox.TvBoxHub.active != null
+    val sessionNow by g.session.session.collectAsState()
     // 正用着的时候读者证过期（401）：记下来，登录页先说一句
     com.gugaart.ui.wide.WatchSessionExpiry()
 
@@ -492,7 +497,8 @@ fun TvPages(route: Route, today: Today) {
                             },
                     ) {
                         CompositionLocalProvider(com.gugaart.ui.idle.LocalPageShown provides (homeShown && com.gugaart.ui.idle.LocalPageShown.current)) {
-                            TvHomeScreen(today)
+                            // TVBox 模式（tvbox/TvBoxTv.kt）：首页 = 当前站点
+                            if (tvbox) com.gugaart.ui.tvbox.TvBoxTvHome(today) else TvHomeScreen(today)
                         }
                     }
                 }
@@ -502,15 +508,15 @@ fun TvPages(route: Route, today: Today) {
                 Route.Home -> when (shownTab) {
                     null -> Box(Modifier.fillMaxSize())
                     WideTab.Home -> Unit
-                    WideTab.Discover -> TvDiscoverScreen(today)
-                    WideTab.Libs -> TvLibsScreen(today)
-                    WideTab.Me -> TvMeScreen(today, null)
+                    WideTab.Discover -> if (tvbox) com.gugaart.ui.tvbox.TvBoxTvLive(today) else TvDiscoverScreen(today)
+                    WideTab.Libs -> if (tvbox) com.gugaart.ui.tvbox.TvBoxTvSites(today) else TvLibsScreen(today)
+                    WideTab.Me -> if (tvbox && sessionNow == null) com.gugaart.ui.tvbox.TvBoxTvMe(today) else TvMeScreen(today, null)
                 }
                 Route.Discover -> TvDiscoverScreen(today)
                 is Route.Library -> TvLibraryScreen(route.id, today)
-                is Route.Search -> TvSearchScreen(route.q, today)
-                is Route.Item -> TvItemScreen(route.id, today)
-                is Route.History -> TvMeScreen(today, route.tab)
+                is Route.Search -> if (tvbox) com.gugaart.ui.tvbox.TvBoxTvSearch(route.q, today) else TvSearchScreen(route.q, today)
+                is Route.Item -> com.gugaart.ui.tvbox.TvBoxRef.parse(route.id)?.let { com.gugaart.ui.tvbox.TvBoxTvDetail(it, today) } ?: TvItemScreen(route.id, today)
+                is Route.History -> if (tvbox && sessionNow == null) com.gugaart.ui.tvbox.TvBoxTvMe(today) else TvMeScreen(today, route.tab)
                 is Route.Settings -> TvSettingsScreen(route.section, today)
                 Route.Servers, is Route.Login -> TvLoginScreen(today)
                 else -> TvComing(today, "这一页")
@@ -526,6 +532,13 @@ fun TvPages(route: Route, today: Today) {
             val paper = Guga.colors.paper
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = scrim.value }.background(paper).testTag("tv-scrim"))
         }
+        // 网盘没登录时「播放前弹出来」的扫码框（tvbox/TvBoxTv.kt）
+        com.gugaart.ui.tvbox.TvPanLoginHost()
+        // 第一次进 TVBox：提示填 TMDB key（tvbox/TvBoxTmdbPrompt.kt）
+        com.gugaart.ui.tvbox.TvBoxTmdbPromptHost()
+        // TVBox 动作条目弹出的框与短提示（tvbox/TvBoxActionDialog.kt）
+        com.gugaart.ui.tvbox.TvBoxTvActionHost()
+        com.gugaart.ui.tvbox.TvBoxActionToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp), tv = true)
     }
 }
 

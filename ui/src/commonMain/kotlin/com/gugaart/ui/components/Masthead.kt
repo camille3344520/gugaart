@@ -100,7 +100,10 @@ fun Masthead(
             BasicText(leading ?: volume, Modifier.align(Alignment.CenterStart).padding(start = leadingInset).alpha(contentAlpha), style = side, maxLines = 1)
         }
         Row(
-            Modifier.align(Alignment.Center).alpha(contentAlpha).semantics(mergeDescendants = true) { heading(); contentDescription = title ?: "咕咕嘎嘎" },
+            Modifier.align(Alignment.Center)
+                .then(if (title != null) Modifier.padding(horizontal = 76.dp) else Modifier)
+                .alpha(contentAlpha)
+                .semantics(mergeDescendants = true) { heading(); contentDescription = title ?: "咕咕嘎嘎" },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val word = Guga.song(type.masthead, FontWeight.Black, colors.ink, letterSpacing = MASTHEAD_TRACKING_EM.em)

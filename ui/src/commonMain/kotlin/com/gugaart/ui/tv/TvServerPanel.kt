@@ -115,6 +115,9 @@ object TvServerPanel {
         val switcher = currentServerSwitcher()
         val state = rememberServerListState(switcher)
         state.onClose = { close() }
+        // 点了一台 Emby = 回 Emby 模式；TVBox 模式下 Emby 那几行不打「正在用」
+        state.onPicked = { com.gugaart.ui.tvbox.TvBoxHub.setActive(null) }
+        state.otherSourceActive = com.gugaart.ui.tvbox.TvBoxHub.active != null
         val entries by switcher.entries.collectAsState()
         val rows = state.visible(entries)
         // 正在打字的那一格（搜索 / 改备注）：左右是挪光标，不收页边
@@ -220,6 +223,11 @@ object TvServerPanel {
                             if (state.managing == e.key) TvManage(e, state, editing == "note", { editing = if (editing == "note") null else "note" }) { editing = null }
                         }
                         TvAddRow { state.add() }
+                        if (com.gugaart.tvbox.TvBoxFeature.enabled) {
+                            Spacer(Modifier.height(30.dp))
+                            // TVBox 订阅（tvbox/TvBoxTv.kt）：点一个 = 进 TVBox 模式
+                            com.gugaart.ui.tvbox.TvBoxTvSubs(onEnter = { close() })
+                        }
                     }
                 }
             }

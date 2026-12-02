@@ -130,7 +130,7 @@ fun HistoryScreen() {
                         Rule()
                     }
                 }
-                all.isEmpty() -> StateView("state-history-empty", "捧白纸", "还没有观看记录", "看过的每一集都会记在这里，换台设备也能接着看。", action = "去片库看看", onAction = { graph.nav.reset(Route.Home) })
+                all.isEmpty() -> StateView("state-history-empty", "捧白纸", "还没有观看记录", null, action = "去片库", onAction = { graph.nav.reset(Route.Home) })
                 else -> {
                     val shown = all.filter { filter.accepts(it.title) }
                     if (shown.isEmpty()) {

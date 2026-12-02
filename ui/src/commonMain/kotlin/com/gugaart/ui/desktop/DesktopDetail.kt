@@ -19,6 +19,11 @@ import com.gugaart.ui.desktop.detail.DesktopSet
  */
 @Composable
 fun DesktopItemScreen(id: String, today: Today) {
+    // TVBox 的条目（tvbox/TvBoxRef.kt）：站点那一套详情（线路 × 选集）
+    com.gugaart.ui.tvbox.TvBoxRef.parse(id)?.let { ref ->
+        com.gugaart.ui.tvbox.TvBoxDesktopDetail(ref, today)
+        return
+    }
     // 1.6 A1：别台的条目 = 那台的客户端、同一套版式，顶上小签写服务器名（data/RemoteBrowse.kt）
     com.gugaart.ui.data.RemoteRef.parse(id)?.let { ref ->
         com.gugaart.ui.data.RemoteBrowseHost(ref) { DesktopItemScreen(ref.itemId, today) }

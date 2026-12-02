@@ -245,6 +245,7 @@ class MpvBackend(
                         externalSubtitles = o.externalSubtitles.orEmpty().map { ExternalSubtitle(it.url, it.label, it.lang) },
                         httpProxy = o.httpProxy,
                         audioSpdif = passthrough?.let { on -> if (on()) MPV_SPDIF_CODECS else "" },
+                        cacheMiB = o.cacheMiB,
                     ),
                 )
             }

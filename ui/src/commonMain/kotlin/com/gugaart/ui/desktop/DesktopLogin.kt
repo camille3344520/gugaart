@@ -301,6 +301,8 @@ private fun DeskServerList(model: LoginModel, flow: LoginFlow, onForget: (Stored
         if (flow.signedIn) flow.back?.let { DeskLink("返回", it) }
         if (!servers.isNullOrEmpty()) BasicText("右键一行：从这台电脑上移除", style = Guga.note(rsp(1.2f), colors.faint), maxLines = 1)
     }
+    // 不用 Emby，用 TVBox 订阅（tvbox/TvBoxLogin.kt）
+    if (com.gugaart.tvbox.TvBoxFeature.enabled) com.gugaart.ui.tvbox.TvBoxLoginEntry()
 }
 
 /** 服务器的一行（`.srv`）：名字 + 斜体副行（保存过的账号），右端 状态 + ›。悬停名字变专色；正连着的那台名字是专色。右键 = 移除。 */

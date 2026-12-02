@@ -289,6 +289,8 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
     val wide = remember { WideNav(WideTab.of(preset.wideTab)) }
     val route = graph.nav.route
     val session by graph.session.session.collectAsState()
+    // TVBox 订阅：一启动就接上本机存储（上次在 TVBox 模式里退出的，开起来还在 TVBox 模式，不用 Emby 登录）
+    remember(graph) { com.gugaart.ui.tvbox.TvBoxHub.bind(graph) }
     LaunchedEffect(route, tab) { chrome.resetScroll() }
     // 手机宿主（M4-1）：安卓壳不给 = 默认（再按一次返回、没有左缘返回、没有触感、不点状态栏）
     val phoneHost = LocalPhoneHost.current
@@ -395,7 +397,12 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
                 // 播放时页面层不拆（用户 2026-11-15：「安卓从影片直接返回首页的时候还是排版比较久」）：以前进播放器时整个页面层（首页、详情）
                 // 换成播放器，返回时首页从头取数、重排。现在页面层留在组合里（播放之前那一页 = pageRoute），播放时不放下（不画、不收输入、
                 // 自动翻页停）；播放器盖在上面。返回的第一帧就是原来那一页。一开始就直接进播放器（测试 / 外部链接）时不额外垫页面。
-                val inPlayer = playing && session != null
+                // 电脑：TVBox 订阅模式不要 Emby 登录（tvbox/TvBoxHub.kt；主理人 11-30：「不登录 emby 也要可以使用订阅模式，类似一种登录方式」）
+                val tvboxIn = com.gugaart.tvbox.TvBoxFeature.enabled && com.gugaart.ui.tvbox.TvBoxHub.active != null
+                // 手机的 TVBox 页（tvbox/TvBoxPhone.kt）要能把标签栏切回「首页」那一格
+                com.gugaart.ui.tvbox.TvBoxPhoneNav.goHome = { tab = PhoneTab.Home }
+                val signedIn = session != null || tvboxIn
+                val inPlayer = playing && (session != null || (tvboxIn && com.gugaart.ui.tvbox.TvBoxRef.isTvBox((route as? Route.Play)?.id)))
                 val lastPage = remember { arrayOf<Route>(Route.Home) }
                 if (route !is Route.Play) lastPage[0] = route
                 val pageRoute = if (playing) lastPage[0] else route
@@ -425,9 +432,9 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
                         Box(Modifier.fillMaxSize().background(Guga.colors.paper)) {
                             when {
                                 // 电脑 / 电视：各自一套版式（desktop/、tv/），和手机共用数据入口
-                                mode == UiMode.Desktop -> if (session == null) DesktopLoginScreen(today) else DesktopPages(pageRoute, today)
-                                mode == UiMode.Tv -> if (session == null) TvLoginScreen(today) else tvPagesSlot(pageRoute)
-                                session == null -> LoginScreen(today)
+                                mode == UiMode.Desktop -> if (!signedIn) DesktopLoginScreen(today) else DesktopPages(pageRoute, today)
+                                mode == UiMode.Tv -> if (!signedIn) TvLoginScreen(today) else tvPagesSlot(pageRoute)
+                                !signedIn -> LoginScreen(today)
                                 else -> {
                                     // 手机的首页离开后不拆（用户 2026-11-15：「安卓从其他界面返回首页排版很久，这个不能卡」）：
                                     // 以前进详情 / 换标签页时首页整个拆掉，回来要重新取数、解码、排立体海报流，一块一块排出来。
@@ -445,7 +452,8 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
                                         KeptPage(homeShown || homeUnder) {
                                             Box(Modifier.fillMaxSize().then(if (phoneHost.edgeBack) Modifier.graphicsLayer { if (!homeShown) translationX = EdgeBackState.underOffset(edge.offset.value, edge.width) } else Modifier)) {
                                                 CompositionLocalProvider(com.gugaart.ui.idle.LocalPageShown provides (homeShown && !inPlayer)) {
-                                                    HomeScreen(today.volume, today.date, today.day)
+                                                    // TVBox 模式（tvbox/TvBoxPhone.kt）：首页 = 当前站点
+                                                    if (tvboxIn) com.gugaart.ui.tvbox.TvBoxPhoneHome(today) else HomeScreen(today.volume, today.date, today.day)
                                                 }
                                             }
                                             // 底下那一页压一层纸色（拖得越远越淡）；没有投影
@@ -457,13 +465,13 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
                                     if (!homeShown) Box(Modifier.fillMaxSize().then(if (phoneHost.edgeBack) Modifier.graphicsLayer { translationX = edge.offset.value }.background(Guga.colors.paper).testTag(if (edge.active) "edge-back-dragging" else "page") else Modifier)) { pages.Page(graph.nav, if (pageRoute == Route.Home) tab.ordinal else 7) { when (pageRoute) {
                                         Route.Home -> when (tab) {
                                             PhoneTab.Home -> Unit
-                                            PhoneTab.Library -> WallScreen(null)
-                                            PhoneTab.Discover -> DiscoverScreen(today)
-                                            PhoneTab.Me -> MeScreen(today)
+                                            PhoneTab.Library -> if (tvboxIn) com.gugaart.ui.tvbox.TvBoxPhoneSites(today) else WallScreen(null)
+                                            PhoneTab.Discover -> if (tvboxIn) com.gugaart.ui.tvbox.TvBoxPhoneLive(today) else DiscoverScreen(today)
+                                            PhoneTab.Me -> if (tvboxIn && session == null) com.gugaart.ui.tvbox.TvBoxPhoneMe(today) else MeScreen(today)
                                         }
                                         is Route.Library -> LibraryScreen(pageRoute.id)
-                                        is Route.Search -> SearchScreen(pageRoute.q)
-                                        is Route.Item -> ItemScreen(pageRoute.id, today.day)
+                                        is Route.Search -> if (tvboxIn) com.gugaart.ui.tvbox.TvBoxPhoneSearch(pageRoute.q, today) else SearchScreen(pageRoute.q)
+                                        is Route.Item -> com.gugaart.ui.tvbox.TvBoxRef.parse(pageRoute.id)?.let { com.gugaart.ui.tvbox.TvBoxPhoneDetail(it, today) } ?: ItemScreen(pageRoute.id, today.day)
                                         is Route.History -> when (pageRoute.tab) {
                                             "favorites" -> FavsScreen()
                                             com.gugaart.ui.download.DOWNLOADS_TAB -> com.gugaart.ui.download.DownloadsScreen()
@@ -484,7 +492,7 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
                 ) {
                     // 玻璃只用在固定导航和固定悬浮钮（docs/glass.md）：手机 = 底部标签栏 + 搜索圆钮，只在标签页和搜索页
                     val tabPage = pageRoute == Route.Home || pageRoute is Route.Search || pageRoute is Route.Library
-                    if (phone && session != null && tabPage) {
+                    if (phone && signedIn && tabPage) {
                         PhoneTabBar(
                             active = if (pageRoute == Route.Home) tab else if (pageRoute is Route.Library) PhoneTab.Library else null,
                             onSelect = {
@@ -499,8 +507,8 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
                         )
                     }
                     // 电脑 = 报头下的一排玻璃；电视 = 左侧玻璃侧栏。登录页上不出现
-                    if (mode == UiMode.Desktop && session != null) DesktopChrome(pageRoute, today)
-                    if (mode == UiMode.Tv && session != null) TvChrome(pageRoute)
+                    if (mode == UiMode.Desktop && signedIn) DesktopChrome(pageRoute, today)
+                    if (mode == UiMode.Tv && signedIn) TvChrome(pageRoute)
                 } } }
                 // 根上的两样：「再按一次返回」小条（贴在标签栏上方）和更新号外（纸片，不在播放画面上出现）
                 // 「再按一次返回」只在系统有返回键的手机上（安卓）；iOS 没有，应用不拦退出（M4-1）
@@ -519,8 +527,17 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
                 // 离线下载的确认框（删除下载 / 整季下载，1.6 批次 E）
                 if (mode == UiMode.Phone) com.gugaart.ui.download.DownloadSheet.Host()
                 // 换服务器（1.5.0）：手机 = 贴底的纸片；电视 = 右边页边（电脑的下拉跟着顶栏胶囊，画在 DesktopChrome 里）
-                if (!playing && session != null && mode == UiMode.Phone) com.gugaart.ui.servers.ServerSheet.Host()
-                if (!playing && session != null && mode == UiMode.Tv) com.gugaart.ui.tv.TvServerPanel.Host()
+                if (!playing && (session != null || com.gugaart.ui.tvbox.TvBoxHub.active != null) && mode == UiMode.Phone) com.gugaart.ui.servers.ServerSheet.Host()
+                // 网盘没登录时「播放前弹出来」的扫码框（手机，tvbox/TvBoxPhone.kt）
+                if (!playing && com.gugaart.tvbox.TvBoxFeature.enabled && mode == UiMode.Phone) {
+                    com.gugaart.ui.tvbox.PhonePanLoginHost()
+                    com.gugaart.ui.tvbox.PhoneTmdbPromptHost()
+                    com.gugaart.ui.tvbox.TvBoxPhoneActionHost()
+                    com.gugaart.ui.tvbox.TvBoxActionToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp), tv = false)
+                }
+                // 播放时的短提示（「这条放不了，换到 xx」「百度网盘登好了」，tvbox/TvBoxPlayFallback.kt）
+                if (playing && com.gugaart.tvbox.TvBoxFeature.enabled && mode == UiMode.Phone) com.gugaart.ui.tvbox.TvBoxPlayNoticeHost(Modifier.align(Alignment.TopCenter).padding(top = 56.dp), tv = false)
+                if (!playing && (session != null || tvboxIn) && mode == UiMode.Tv) com.gugaart.ui.tv.TvServerPanel.Host()
                 // 字幕搜索（播放器外，条目菜单打开的）：从左边出来的一张纸；电视的入口直接进播放器
                 if (!playing && mode != UiMode.Tv) SubtitleSearchPageHost()
                 // 看剧照的大图（电脑 / 电视的详情页打开；手机在页里自己画）

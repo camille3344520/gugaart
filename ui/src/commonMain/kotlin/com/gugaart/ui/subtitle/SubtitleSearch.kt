@@ -156,6 +156,8 @@ data class SubtitleTarget(
          * 纯函数，有单测。
          */
         fun nameQueryOf(item: BaseItemDto, fileName: String?): String {
+            // TVBox 的片子（主理人 12-02「包括字幕」）：文件名是网盘里的（「[5.2GB]E01.mp3【谷YU27-1】」），只用剧名 + 季集（剧名已经过 TMDB 确认）
+            if (com.gugaart.ui.tvbox.TvBoxRef.isTvBox(item.id)) return metadataNameQuery(item)
             // 文件名里有编号（abp-811-ltx.mp4）：只搜编号（ABP-811），不带发布组、扩展名、画质、编码（1.5.1 subfix）
             fileName?.let(::codeOf)?.let { return it }
             if (fileName != null && VIDEO_EXT.containsMatchIn(fileName) && fileNameLooksMeaningful(fileName, item) && fileNameNamesEpisode(fileName, item)) return fileName

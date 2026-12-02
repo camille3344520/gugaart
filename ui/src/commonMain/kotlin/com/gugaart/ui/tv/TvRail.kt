@@ -194,7 +194,7 @@ fun TvChrome(route: Route, modifier: Modifier = Modifier) {
                                     .focusProperties { canFocus = nav.railOpen },
                                 kind = TvFocusKind.OnGlass,
                                 key = item.key,
-                                label = item.label,
+                                label = railLabel(item),
                                 contentAlignment = Alignment.Center,
                             ) { focused ->
                                 if (open) {
@@ -207,7 +207,7 @@ fun TvChrome(route: Route, modifier: Modifier = Modifier) {
                                         )
                                         Icon(item.icon, if (focused) colors.onInk else Color.White.copy(alpha = TvRailSpec.ROW_ALPHA), TvRailSpec.ICON)
                                         BasicText(
-                                            item.label,
+                                            railLabel(item),
                                             Modifier.weight(1f),
                                             style = Guga.song(29.sp, FontWeight.Bold, if (focused) colors.onInk else Color.White.copy(alpha = TvRailSpec.ROW_ALPHA), letterSpacing = 0.12.em),
                                             maxLines = 1,
@@ -286,3 +286,7 @@ fun tvRailGo(item: TvRailItem, nav: NavController, wide: WideNav) {
         TvRailItem.Settings -> if (nav.route !is Route.Settings) nav.navigate(Route.Settings())
     }
 }
+
+/** 侧栏一行的字：TVBox 模式下「发现 / 片库 / 记录」换成「直播 / 站点 / 看过」（tvbox/TvBoxTv.kt）。 */
+private fun railLabel(item: TvRailItem): String =
+    if (com.gugaart.ui.tvbox.TvBoxHub.active != null) com.gugaart.ui.tvbox.tvboxRailLabel(item.key, item.label) else item.label

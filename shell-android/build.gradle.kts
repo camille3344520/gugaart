@@ -97,7 +97,7 @@ android {
         }
     }
 
-    flavorDimensions += "device"
+    flavorDimensions += listOf("device", "edition")
     productFlavors {
         create("mobile") {
             dimension = "device"
@@ -109,6 +109,20 @@ android {
             minSdk = libs.versions.androidMinSdkTv.get().toInt()
             applicationIdSuffix = ".tv"
             buildConfigField("String", "DEVICE_FLAVOR", "\"tv\"")
+        }
+        create("standard") {
+            dimension = "edition"
+            isDefault = true
+            buildConfigField("boolean", "TVBOX_ENABLED", "false")
+            manifestPlaceholders["appLabel"] = "咕咕嘎嘎"
+        }
+        // TVBox 版是另一个应用（主理人 2026-12-01：「电视上装两个包……包名多带个 tvbox，要能看出来是两个应用」）：
+        // 包名后面加 .tvbox（手机 com.gugugaga.art.tvbox、电视 com.gugugaga.art.tv.tvbox），名字「咕咕嘎嘎 TVBox」，电视横幅换成 src/tvbox 那张
+        create("tvbox") {
+            dimension = "edition"
+            applicationIdSuffix = ".tvbox"
+            buildConfigField("boolean", "TVBOX_ENABLED", "true")
+            manifestPlaceholders["appLabel"] = "咕咕嘎嘎 TVBox"
         }
     }
 
@@ -162,6 +176,10 @@ dependencies {
     implementation(libs.androidx.profileinstaller)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    // TVBox 版爬虫载荷（饭太硬 Guard 解出的那份）运行时通过应用类加载器找 com.google.gson.*（docs/tvbox-spider.md §4）
+    "tvboxImplementation"(libs.gson.get().toString()) {
+        exclude(group = "com.google.errorprone", module = "error_prone_annotations")
+    }
 }
 
 // ---- 所有原生库共用的 C++ 运行时：用 libmpv 那一份，从应用模块自己的 jniLibs 里给（和上游壳 androidApp/build.gradle.kts 同一条规则）----
@@ -214,19 +232,24 @@ val releaseMobileMinSdk = (project.findProperty("gugaart.mobileMinSdk") as Strin
 val verifyReleaseConfig = tasks.register("verifyReleaseConfig") {
     group = "verification"
     description = "发版闸门：专用证书、release BuildConfig 没有 Mock 账号、手机 minSdk 33"
-    dependsOn("generateMobileReleaseBuildConfig", "generateTvReleaseBuildConfig")
+    dependsOn(
+        "generateMobileStandardReleaseBuildConfig",
+        "generateMobileTvboxReleaseBuildConfig",
+        "generateTvStandardReleaseBuildConfig",
+        "generateTvTvboxReleaseBuildConfig",
+    )
     val problem = keystoreProblem
     val minSdk = releaseMobileMinSdk
     val genRoot = layout.buildDirectory.dir("generated/source/buildConfig")
     doLast {
         if (problem != null) throw GradleException("release 不能打包：$problem。见 docs/release.md")
         if (minSdk != 33) throw GradleException("release 的手机 minSdk 必须是 33，现在是 $minSdk（去掉 -Pgugaart.mobileMinSdk）")
-        for (variant in listOf("mobile/release", "tv/release")) {
+        for (variant in listOf("mobileStandard/release", "mobileTvbox/release", "tvStandard/release", "tvTvbox/release")) {
             val f = genRoot.get().dir(variant).asFileTree.matching { include("**/BuildConfig.java") }.singleFile
             val line = f.readLines().firstOrNull { "MOCK_ACCOUNT" in it } ?: throw GradleException("$variant 的 BuildConfig 里没有 MOCK_ACCOUNT 字段")
             if (!line.trimEnd().endsWith("MOCK_ACCOUNT = \"\";")) throw GradleException("$variant 的 BuildConfig.MOCK_ACCOUNT 不是空串：release 不能带 Mock 自动登录")
         }
-        logger.lifecycle("verifyReleaseConfig: 专用证书在；release BuildConfig 没有 Mock 账号（2 个 flavor）；手机 minSdk 33")
+        logger.lifecycle("verifyReleaseConfig: 专用证书在；release BuildConfig 没有 Mock 账号（4 个变体）；手机 minSdk 33")
     }
 }
-tasks.matching { Regex("^(assemble|bundle|package)(Mobile|Tv)Release$").matches(it.name) }.configureEach { dependsOn(verifyReleaseConfig) }
+tasks.matching { Regex("^(assemble|bundle|package)(Mobile|Tv)(Standard|Tvbox)Release$").matches(it.name) }.configureEach { dependsOn(verifyReleaseConfig) }

@@ -36,6 +36,11 @@ kotlin {
             api(project(":app"))
             implementation(libs.compose.components.resources)
         }
+        // TVBox jar 爬虫的宿主类（com.github.catvod.crawler.Spider.safeDns 返回 okhttp3.Dns）要在编译时看到 okhttp；
+        // okhttp 本来就经上游 :core 的 Ktor 引擎在安卓包里（版本跟上游），这里只是让 :ui 的安卓代码编译得到它，不新增版本
+        androidMain.dependencies {
+            implementation(libs.ktor.client.okhttp)
+        }
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
@@ -116,6 +121,24 @@ tasks.withType<Test>().configureEach {
     // 弹幕判定的在线核验（DanmakuOnlineProbeTest，只读迅雷公开接口）：-Pgugaart.dmProbe=<.tmp 下的目录>，查询词 -Pgugaart.dmQueries=词1|词2
     providers.gradleProperty("gugaart.dmProbe").orNull?.let { systemProperty("gugaart.dmProbe", it) }
     providers.gradleProperty("gugaart.dmQueries").orNull?.let { systemProperty("gugaart.dmQueries", it) }
+    // TVBox 联网冒烟探针：不给就 SKIPPED，-Ptvbox.live=<订阅地址> 才跑
+    providers.gradleProperty("tvbox.live").orNull?.let {
+        systemProperty("tvbox.live", it)
+        testLogging {
+            events("passed", "skipped", "failed")
+            showStandardStreams = true
+        }
+    }
+    // 盘搜联网冒烟探针：不给就 SKIPPED，-Ptvbox.pansou=<siteUrl> 才跑
+    providers.gradleProperty("tvbox.pansou").orNull?.let {
+        systemProperty("tvbox.pansou", it)
+        testLogging {
+            events("passed", "skipped", "failed")
+            showStandardStreams = true
+        }
+    }
+    // 网盘扫码的真服务冒烟（PanLiveSmokeTest，匿名取二维码 + 查一次状态，不登录）：-Ptvbox.pan.live=true 才跑
+    providers.gradleProperty("tvbox.pan.live").orNull?.let { systemProperty("tvbox.pan.live", it) }
     maxHeapSize = "2g"
     // 每 6 个测试类换一个新的测试 JVM（用户 2026-11-15：一个测试 JVM 涨到 16 GB，把机器 OOM 了）。
     // 堆只有 2 GB，涨的是本机内存：每一帧离屏渲染的整屏快照 / 位图是 Skia 的本机内存，Java 堆几乎不长、垃圾回收很少跑，

@@ -348,7 +348,8 @@ private fun TvPosterPicture(
             Modifier.fillMaxSize(),
             Framing(0.5f, 0.5f),
             knownSize = boxSize,
-            placeholder = if (title.art.poster == null) ({ Box(Modifier.fillMaxSize()) { TvNoPicture(title.name, null) } }) else null,
+            // LPD：占位常显——图没给 / 加载失败都出片名占位，不留黑框（CoverImage 只在图未就绪时画它）
+            placeholder = { Box(Modifier.fillMaxSize()) { TvNoPicture(title.name, null) } },
         )
         if (fav) Seal(Modifier.align(Alignment.TopEnd).padding(10.dp).graphicsLayer { rotationZ = -7f }, size = 46.dp)
         if (played) ProofTick(true, Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 8.dp), size = 44.dp, box = false)

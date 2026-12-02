@@ -191,19 +191,22 @@ fun rememberPlaySession(route: Route.Play): PlaySession? {
     val g = LocalGraph.current
     val platform = g.deps.player ?: return null
     val session by g.session.session.collectAsState()
-    val s = session ?: return null
+    // TVBox 的片子不要 Emby 会话（没登录 Emby、只用订阅也能放）；别的照旧要登录
+    val tvboxRoute = com.gugaart.ui.tvbox.TvBoxRef.isTvBox(route.id)
+    val s = session
+    if (s == null && !tvboxRoute) return null
     val scope = rememberCoroutineScope()
     val prefs = remember { PlayerPrefsStore(g.deps.local) }
     val clientOverride = LocalPlayerClientOverride.current
     // 播放器里换内核：存好首选引擎后 tick 加一，这里换一个控制器（在原来的位置 / 版本 / 音轨 / 字幕接着放）
     val restartTick = PlayerRestart.tick
-    val play = remember(s.client, restartTick) {
+    val play = remember(s?.client, restartTick) {
         var holder: PlaySession? = null
         val restart = if (restartTick > 0) PlayerRestart.take() else null
         // 字幕搜索的「仅本次播放」：这一集有本机字幕时加进协商结果（subtitle/LocalSubtitles.kt；没有就原样转发）
         // 1.6 批次 E：下好了的条目放本地文件（断网也能放），进度先记本地、联网后回报；没下的照常走 Emby
-        val emby = clientOverride?.invoke(s) ?: EmbyPlayerClient(s.client)
-        val home = com.gugaart.ui.subtitle.SubtitleAwareClient(
+        val emby: PlayerClient = if (s == null) com.gugaart.ui.tvbox.TvBoxPlayerClient() else clientOverride?.invoke(s) ?: EmbyPlayerClient(s.client)
+        val home: PlayerClient = if (s == null) emby else com.gugaart.ui.subtitle.SubtitleAwareClient(
             if (com.gugaart.ui.download.Downloads.available) com.gugaart.ui.download.DownloadedPlayerClient(emby, s.serverId, s.userId) else emby,
         )
         // 1.5.0 B3：详情页选了别台的源（或在别台的源上换了内核）→ 一开始就用那台的客户端（池里找片源时建好的）
@@ -214,12 +217,13 @@ fun rememberPlaySession(route: Route.Play): PlaySession? {
         val remoteClient = handoff?.let { com.gugaart.ui.data.OtherServers.poolFor(g).clientNow(it.serverId) }
         val remote = if (handoff != null && remoteClient != null) RemoteSource(handoff.serverId, handoff.serverName, handoff.itemId, route.id, remoteClient) else null
         val remotePlayer = remote?.let { RemotePlay.playerClientOf(it.client) }
-        // P1-1：这一部记住的内核盖在全局首选上（剧按剧记；放着别台的源时认本台路由里那一条）
+        // TVBox 的片子（tvbox/TvBoxPlayerClient.kt）：站点给地址，进度只记本机
+        val tvbox = if (com.gugaart.tvbox.TvBoxFeature.enabled && com.gugaart.ui.tvbox.TvBoxRef.isTvBox(route.id)) com.gugaart.ui.tvbox.TvBoxPlayerClient().also { com.gugaart.ui.tvbox.TvBoxHub.bind(g) } else null
         val filmItem = if (remote != null) route.id else restart?.itemId ?: route.id
         val filmEngine = EngineMemory(g.deps.local).get(filmItem, g.queries.cachedItem(filmItem)?.seriesId)
         val controller = PlayController(
             PlayerDeps(
-                client = remotePlayer ?: home,
+                client = tvbox ?: remotePlayer ?: home,
                 platform = platform,
                 playback = { playbackFor(g.settings.value, filmEngine) },
                 strm = { StrmSettings.of(g.settings.value) },
@@ -230,6 +234,8 @@ fun rememberPlaySession(route: Route.Play): PlaySession? {
                 // strm / CDN 链接由引擎自己打开，线路跟「设置 › 播放 › strm 直链 › 线路」走
                 systemProxy = { withContext(Dispatchers.Default) { detectSystemProxy() } },
                 resolveRedirect = { u, h, p -> g.strmRedirects.resolve(u, h, p) },
+                // 多连接下载（设置 › strm 直链）：引擎自己要开的 strm 链接走上游的回环多连接代理；先一条连接直连，慢了才多开
+                rewriter = platform.urlRewriter.takeIf { it.active } ?: com.gugugaga.app.accel.AcceleratorUrlRewriter(g.accelerator, g.log),
                 // 上一集 / 下一集 / 自动下一集：换路由（返回栈里只留一个播放器），队列跟着走
                 onNavigate = { item ->
                     g.queue.nowPlaying(item.id)
@@ -245,7 +251,8 @@ fun rememberPlaySession(route: Route.Play): PlaySession? {
                 parallelStart = g.playerParallelStart,
                 // 下好了的条目不用详情页预取的那份（那是 Emby 的地址）：放本地文件
                 prefetchedPlayback = { o, caps ->
-                    if (com.gugaart.ui.download.Downloads.playable(s.serverId, s.userId, o.itemId) != null) null
+                    if (s == null || tvbox != null) null
+                    else if (com.gugaart.ui.download.Downloads.playable(s.serverId, s.userId, o.itemId) != null) null
                     else g.playbackPrefetch.consume("${s.serverId}|${s.userId}", o, caps)
                 },
                 log = { level, message -> g.log.add(level, message) },
@@ -279,7 +286,7 @@ fun rememberPlaySession(route: Route.Play): PlaySession? {
     // 编号从正在播的那台取：放着别台的源 = 别台的客户端（条目 id 只在那一台有意义，1.5.0）
     if (clientOverride == null) LaunchedEffect(play) {
         com.gugaart.ui.trakt.TraktService.bind(g)
-        com.gugaart.ui.trakt.TraktService.follow(play.controller) { play.remote?.client ?: s.client }
+        if (s != null) com.gugaart.ui.trakt.TraktService.follow(play.controller) { play.remote?.client ?: s.client }
     }
     // 字幕自动选择（设置 › 字幕与音轨 ›「字幕默认」）：每换一条片源选一次；路由自己带着字幕（详情页里挑好的）就不插手
     val gugaPrefs = rememberUpdatedState(com.gugaart.ui.mascot.LocalGugaPrefs.current)
@@ -384,12 +391,19 @@ fun rememberGugaDanmaku(play: PlaySession): PlayerDanmaku {
         PlayerDanmaku(
             scope, g.settings, play.prefs, g.danmaku,
             matchInput = { id ->
-                // 放着别台的源：弹幕匹配要问那一台（条目 id 是那台的）
-                val client = play.remote?.client ?: g.session.session.value?.client ?: error("没有会话")
-                val input = client.getDanmakuMatchInputWithSeasons(id)
-                // 这一季在 Emby 的首播年 / 集数 / 最大季号（只读，一部剧取一次）：季守卫认定「第 N 季」用
-                DanmakuSeasonGuard.record(id, input, runCatching { DanmakuSeasonFacts.of(client, input) }.getOrNull())
-                input
+                if (com.gugaart.ui.tvbox.TvBoxRef.isTvBox(id)) {
+                    // LPD：TVBox 没有 Emby 会话，拿站点条目自己拼匹配输入（片名/季/集/年已在 TvBoxPlayerClient 规整）；
+                    // AUTO：再补这部剧的年份和这一季的集数（TvBoxDanmakuIdentity.kt），同名短剧 / 动画不再抢先（「宝珠」）
+                    // 记下来：弹幕来源的手动搜索框默认填片名（DanmakuSeasonGuard.manualQuery）
+                    com.gugaart.ui.tvbox.tvboxDanmakuMatchInput(play.controller.currentClient, id).also { DanmakuSeasonGuard.record(id, it) }
+                } else {
+                    // 放着别台的源：弹幕匹配要问那一台（条目 id 是那台的）
+                    val client = play.remote?.client ?: g.session.session.value?.client ?: error("没有会话")
+                    val input = client.getDanmakuMatchInputWithSeasons(id)
+                    // 这一季在 Emby 的首播年 / 集数 / 最大季号（只读，一部剧取一次）：季守卫认定「第 N 季」用
+                    DanmakuSeasonGuard.record(id, input, runCatching { DanmakuSeasonFacts.of(client, input) }.getOrNull())
+                    input
+                }
             },
             mode = mode,
             tier = gugaDanmakuTier(g.settings.value.uiSettings.perf, mode),

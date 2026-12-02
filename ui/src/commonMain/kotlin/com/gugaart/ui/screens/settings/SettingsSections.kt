@@ -66,6 +66,8 @@ import com.gugugaga.app.danmaku.danmakuProbeVerdict
 import com.gugugaga.danmaku.match.DanmakuCacheProbe
 import com.gugugaga.app.nav.Route
 import com.gugugaga.app.net.detectSystemProxy
+import com.gugugaga.app.player.ACCEL_CONNECTIONS_KEY
+import com.gugugaga.app.player.ACCEL_CONNECTION_CHOICES
 import com.gugugaga.app.player.STRM_PROXY_MODE_KEY
 import com.gugugaga.app.player.STRM_SETTINGS_SECTION
 import com.gugugaga.app.player.StrmSettings
@@ -221,6 +223,18 @@ internal fun PlaybackSection(pick: String?) {
         tag = "set-bitrate",
         startOpen = pick == "bitrate",
     )
+    // 2026-12-02 缓存（主理人「缓存可配置」）：上游的原生键 playback.cacheMiB；自动 = 各内核原来的（mpv 按内存，ExoPlayer 128 MB）
+    val cacheMiB = com.gugugaga.app.player.PlaybackSettings.of(settings).cacheMiB ?: 0
+    PickRow(
+        "缓存",
+        com.gugugaga.app.player.playbackCacheLabel(cacheMiB),
+        com.gugugaga.app.player.PLAYBACK_CACHE_CHOICES.map { PickOption(it, com.gugugaga.app.player.playbackCacheLabel(it)) },
+        listOf(cacheMiB),
+        { put(com.gugugaga.app.player.PLAYBACK_CACHE_KEY, JsonPrimitive(it)) },
+        note = if (android && !ios) "重开后生效" else null,
+        tag = "set-cacheMiB",
+        startOpen = pick == "cache",
+    )
     val gugaStore = rememberGugaStore()
     val gp by gugaStore.prefs.collectAsState()
     PickRow(
@@ -281,6 +295,18 @@ internal fun StrmSection() {
     }
 
     SettingGroup("直链", "STRM")
+    // 2026-12-02 多连接下载：上游 accelerator.enabled（网页版的键，默认开）
+    SettingRow("多连接下载", note = "慢时多开", tag = "set-strm-multiConnection") {
+        OnOff(a.multiConnection, { put("enabled", JsonPrimitive(it)) })
+    }
+    // CDN 优选：上游的原生键 accelerator.cdnPick（默认开；主理人 2026-12-02）——单连接慢时试这个主机的其它节点
+    if (a.multiConnection) SettingRow("CDN 优选", note = "慢时换节点", tag = "set-strm-cdnPick") {
+        OnOff(a.cdnPick, { put(com.gugugaga.app.player.ACCEL_CDN_PICK_KEY, JsonPrimitive(it)) })
+    }
+    // 连接数：上游的原生键 accelerator.connections（2 / 4 / 8 / 16，默认 4；主理人 2026-12-02「加速器默认4线程就行」）
+    if (a.multiConnection) SettingRow("连接数", note = null, tag = "set-strm-connections") {
+        Segmented(ACCEL_CONNECTION_CHOICES.map { it to "$it" }, a.connections, { put(ACCEL_CONNECTIONS_KEY, JsonPrimitive(it)) })
+    }
     SettingRow("优先直连 strm 目标", note = "跳过 Emby 中转", tag = "set-strm-preferStrm") {
         OnOff(a.preferStrmTarget, { put("preferStrmTarget", JsonPrimitive(it)) })
     }

@@ -11,7 +11,13 @@ import com.gugugaga.player.apple.AppleMpvEngines
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.CoreGraphics.CGRectMake
 import platform.MediaPlayer.MPVolumeView
+import platform.Foundation.NSNumber
+import platform.Foundation.numberWithLong
+import platform.Foundation.setValue
 import platform.UIKit.UIApplication
+import platform.UIKit.UIDevice
+import platform.UIKit.UIInterfaceOrientationLandscapeRight
+import platform.UIKit.UIInterfaceOrientationPortrait
 import platform.UIKit.UIInterfaceOrientationMaskLandscape
 import platform.UIKit.UIInterfaceOrientationMaskPortrait
 import platform.UIKit.UIScreen
@@ -36,9 +42,20 @@ object IosChrome {
     var player = false
         private set
 
+    /** 播放器里按了「竖屏」（主理人 11-30：移动端点按钮竖屏播放）：播放器锁竖屏；离开播放器回到默认（横屏）。 */
+    var portrait = false
+        private set
+
     fun setPlayer(on: Boolean) {
         if (player == on) return
         player = on
+        if (!on) portrait = false
+        dispatch_async(dispatch_get_main_queue()) { apply() }
+    }
+
+    fun setPortrait(on: Boolean) {
+        if (portrait == on) return
+        portrait = on
         dispatch_async(dispatch_get_main_queue()) { apply() }
     }
 
@@ -48,15 +65,26 @@ object IosChrome {
         val root: UIViewController? = UIApplication.sharedApplication.keyWindow?.rootViewController
         root?.setNeedsStatusBarAppearanceUpdate()
         root?.setNeedsUpdateOfHomeIndicatorAutoHidden()
+        val landscape = player && !portrait
+        if (iosMajor() < 16) {
+            // iOS 15：没有 requestGeometryUpdate / setNeedsUpdateOfSupportedInterfaceOrientations（发过去就崩），也没有那个类（弱链接，是空）。
+            // 老办法：设 UIDevice 的 orientation，系统按根视图控制器的 supportedInterfaceOrientations 转过去
+            // （attemptRotationToDeviceOrientation 在 iOS 16 废弃，Kotlin/Native 里藏掉了，用不到）
+            val o = if (landscape) UIInterfaceOrientationLandscapeRight else UIInterfaceOrientationPortrait
+            UIDevice.currentDevice.setValue(NSNumber.numberWithLong(o), forKey = "orientation")
+            return
+        }
         root?.setNeedsUpdateOfSupportedInterfaceOrientations()
         val scene = UIApplication.sharedApplication.connectedScenes.firstOrNull { it is UIWindowScene } as? UIWindowScene ?: return
-        val mask = if (player) UIInterfaceOrientationMaskLandscape else UIInterfaceOrientationMaskPortrait
+        val mask = if (landscape) UIInterfaceOrientationMaskLandscape else UIInterfaceOrientationMaskPortrait
         scene.requestGeometryUpdateWithPreferences(UIWindowSceneGeometryPreferencesIOS(interfaceOrientations = mask), errorHandler = null)
     }
+
+    private fun iosMajor(): Int = UIDevice.currentDevice.systemVersion.substringBefore('.').toIntOrNull() ?: 0
 }
 
 /** Swift 的根视图控制器：现在允许哪些方向（UIInterfaceOrientationMask 的位）。 */
-fun supportedOrientationsMask(): ULong = if (IosChrome.player) UIInterfaceOrientationMaskLandscape else UIInterfaceOrientationMaskPortrait
+fun supportedOrientationsMask(): ULong = if (IosChrome.player && !IosChrome.portrait) UIInterfaceOrientationMaskLandscape else UIInterfaceOrientationMaskPortrait
 
 /** Swift 的根视图控制器：状态栏 / home 条藏不藏（播放器里藏）。 */
 fun hideSystemBars(): Boolean = IosChrome.player
@@ -97,6 +125,11 @@ internal class IosPlayerPlatform(private val engines: AppleMpvEngines) : PlayerP
 
     /** 画中画（M5-10，D-lead-32）：上游 :player-apple 的 iOS 一半；这台设备不能画中画 = null，钮不画。 */
     override val pictureInPicture: com.gugugaga.app.player.PictureInPicture? get() = engines.pictureInPicture
+
+    /** 播放器里的「竖屏 / 横屏」钮（PlayerPhone）：播放器在横、竖之间换。 */
+    override val canRotate: Boolean get() = true
+
+    override fun rotate() = IosChrome.setPortrait(!IosChrome.portrait)
 
     /** 播放器在前台：锁横屏、藏状态栏和 home 条；离开时还原，亮度也还原成进来时的值（M5-8）。 */
     override fun playerVisible(visible: Boolean) {

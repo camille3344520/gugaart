@@ -1,0 +1,162 @@
+package com.gugaart.ui.tvbox
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import com.gugaart.ui.Today
+import com.gugaart.ui.components.typingTarget
+import com.gugaart.ui.desktop.DeskButton
+import com.gugaart.ui.desktop.DeskChip
+import com.gugaart.ui.desktop.DeskPageHead
+import com.gugaart.ui.desktop.DesktopKeys
+import com.gugaart.ui.desktop.DesktopPage
+import com.gugaart.ui.desktop.rsp
+import com.gugaart.ui.theme.Guga
+import com.gugaart.ui.wide.LocalWideNav
+import com.gugaart.ui.wide.WideTab
+import com.gugugaga.app.nav.Route
+import com.gugugaga.app.ui.LocalGraph
+import com.gugugaga.ds.icons.GuguIcon
+
+/*
+ * 不登录 Emby，只用 TVBox 订阅（主理人 11-30：「不登录 emby 也要可以使用订阅模式。类似一种登录方式就行」）：
+ * 登录页的服务器列表下面一块「TVBox 订阅」——点一个已加的订阅就进去；没有就填地址加一个。进去以后和登录了 Emby 一样：报头、玻璃排都在，
+ * 导航是 首页 / 直播 / 站点 / 我的。「我的」没有 Emby 时换成 [TvBoxDesktopMe]（看过的 + 设置 + 登录 Emby）。
+ */
+
+/** 进 TVBox 模式（登录页 / 下拉都走这里）：回首页那一格。 */
+fun enterTvBox(id: String, nav: com.gugugaga.app.nav.NavController, wide: com.gugaart.ui.wide.WideNav) {
+    TvBoxHub.setActive(id)
+    wide.tab = WideTab.Home
+    nav.reset(Route.Home)
+}
+
+@Composable
+fun TvBoxLoginEntry() {
+    if (!com.gugaart.tvbox.TvBoxFeature.enabled) return
+    val colors = Guga.colors
+    val graph = LocalGraph.current
+    val wide = LocalWideNav.current
+    remember(graph) { TvBoxHub.bind(graph) }
+    var adding by remember { mutableStateOf(false) }
+    var url by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf<String?>(null) }
+    fun submit() {
+        val u = url.trim()
+        if (!(u.startsWith("http://", true) || u.startsWith("https://", true))) {
+            problem = "要 http:// 或 https:// 开头的地址"
+            return
+        }
+        val sub = TvBoxHub.add(u, null)
+        url = ""
+        adding = false
+        enterTvBox(sub.id, graph.nav, wide)
+    }
+    Column(Modifier.padding(top = Guga.rem(4.4f)).testTag("tvbox-login")) {
+        BasicText("TVBOX · 不用 Emby，用订阅", style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
+        Spacer(Modifier.height(Guga.rem(0.8f)))
+        for ((i, sub) in TvBoxHub.subs.withIndex()) {
+            TvRow(com.gugaart.ui.data.Rules.episodeNo(i + 1), sub.name, stateNote(sub.id), onClick = { enterTvBox(sub.id, graph.nav, wide) })
+        }
+        if (adding) {
+            val field = remember { FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
+            Row(Modifier.padding(top = Guga.rem(1.2f)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(1f))) {
+                Box(Modifier.widthIn(max = Guga.rem(48f)).weight(1f).border(1.dp, colors.ink.copy(alpha = 0.5f)).padding(horizontal = Guga.rem(1.2f), vertical = Guga.rem(1f)), contentAlignment = Alignment.CenterStart) {
+                    if (url.isEmpty()) BasicText("订阅地址", style = Guga.song(rsp(1.4f), color = colors.faint), maxLines = 1)
+                    BasicTextField(
+                        url,
+                        { url = it; problem = null },
+                        Modifier
+                            .fillMaxWidth()
+                            .focusRequester(field)
+                            .onFocusChanged { DesktopKeys.typing = it.isFocused }
+                            .typingTarget()
+                            .onPreviewKeyEvent { e ->
+                                if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter)) {
+                                    submit()
+                                    true
+                                } else false
+                            }
+                            .testTag("tvbox-login-url"),
+                        textStyle = Guga.song(rsp(1.4f)),
+                        singleLine = true,
+                        cursorBrush = SolidColor(colors.spot),
+                    )
+                }
+                DeskChip("进去", { submit() }, solid = true, tag = "tvbox-login-go")
+            }
+            problem?.let { BasicText(it, Modifier.padding(top = Guga.rem(0.8f)), style = Guga.note(rsp(1.2f), colors.seal), maxLines = 2) }
+        } else {
+            Row(Modifier.padding(top = Guga.rem(1.6f))) {
+                DeskButton("用 TVBox 订阅", { adding = true }, Modifier.testTag("tvbox-login-add"), icon = GuguIcon.Plus, outline = true)
+            }
+        }
+    }
+}
+
+/** 没登录 Emby 时的「我的」：看过的、设置、登录 Emby。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TvBoxDesktopMe(today: Today) {
+    val colors = Guga.colors
+    val dimens = Guga.dimens
+    val graph = LocalGraph.current
+    DesktopPage(Modifier.testTag("tvbox-me")) {
+        DeskPageHead("我的", "MINE")
+        Row(Modifier.padding(horizontal = dimens.margin).padding(top = Guga.rem(2f)), horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.2f))) {
+            DeskChip("设置", { graph.nav.navigate(Route.Settings()) }, icon = GuguIcon.Settings, tag = "tvbox-me-settings")
+            DeskChip("登录 Emby 服务器", { TvBoxHub.setActive(null); graph.nav.reset(Route.Home) }, tag = "tvbox-me-emby")
+        }
+        val seen = TvBoxHistory.entries
+        Spacer(Modifier.height(Guga.rem(3f)))
+        Row(Modifier.padding(horizontal = dimens.margin), verticalAlignment = Alignment.CenterVertically) {
+            BasicText("看过的", style = Guga.song(rsp(1.8f), FontWeight.Black, letterSpacing = 0.08.em))
+            BasicText("${seen.size} 部", Modifier.padding(start = Guga.rem(1.2f)), style = Guga.note(rsp(1.2f), colors.faint))
+        }
+        if (seen.isEmpty()) {
+            BasicText("还没看过。", Modifier.padding(horizontal = dimens.margin).padding(top = Guga.rem(1.2f)), style = Guga.note(rsp(1.3f), colors.faint))
+        } else {
+            FlowRow(Modifier.padding(horizontal = dimens.margin).padding(top = Guga.rem(1.6f)), horizontalArrangement = Arrangement.spacedBy(dimens.gutter), verticalArrangement = Arrangement.spacedBy(Guga.rem(2.4f))) {
+                for (w in seen.take(60)) {
+                    TvPoster(w.name, w.pic, w.episodeName?.let { "看到 $it" } ?: "接着看", Guga.rem(14f)) {
+                        w.playRef?.let { graph.nav.navigate(Route.Play(it.routeId, startMs = w.positionMs.takeIf { ms -> ms > 5_000 })) }
+                    }
+                }
+            }
+        }
+    }
+}

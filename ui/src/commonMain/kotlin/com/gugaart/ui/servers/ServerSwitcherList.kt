@@ -221,6 +221,12 @@ class ServerListState(val switcher: ServerSwitcher, private val graph: AppGraph?
     /** 切过去了 / 去登录页了 / 去添加了：收起列表（由画它的那一端给）。 */
     var onClose: () -> Unit = {}
 
+    /** 点了一行（切之前）：TVBox 模式靠它退回 Emby（tvbox/TvBoxMenu.kt）。 */
+    var onPicked: (ServerEntry) -> Unit = {}
+
+    /** 正在用的不是 Emby（TVBox 订阅）：Emby 那几行都不打「正在用」的勾。 */
+    var otherSourceActive: Boolean by mutableStateOf(false)
+
     /** 切换没成（连不上 / 别的失败）：列表收着的时候（macOS 菜单栏、数字键）要把它打开，让那一行下面的话看得见。 */
     var onProblem: () -> Unit = {}
 
@@ -233,6 +239,7 @@ class ServerListState(val switcher: ServerSwitcher, private val graph: AppGraph?
     /** 点 / 确定一行。 */
     fun pick(e: ServerEntry) {
         if (busy != null) return
+        onPicked(e)
         if (e.isCurrent) {
             onClose()
             return
@@ -473,7 +480,8 @@ private fun ServerRow(state: ServerListState, e: ServerEntry, index: Int, look: 
             when (look) {
                 // 电脑：左边一格 = 正在用的那台打校对勾，别的写数字（下拉开着时按 1–9 直接切到第几台）
                 ServerListLook.Desktop -> Box(Modifier.width(Guga.rem(2.4f)), contentAlignment = Alignment.CenterStart) {
-                    if (e.isCurrent) ProofTick(true, size = Guga.rem(1.1f), box = false)
+                    // TVBox 模式下不打勾（界面不在这台上；点它 = 回到这台）
+                    if (e.isCurrent && !state.otherSourceActive) ProofTick(true, size = Guga.rem(1.1f), box = false)
                     else if (index < 9) BasicText("${index + 1}", style = Guga.numeral(rsp(1.25f), colors.faint), maxLines = 1)
                 }
                 // 手机：和「版本」纸片同一种选中记号（实心小方块 = 正在用；空心 = 别的）

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
@@ -83,7 +84,7 @@ fun SheetHost(onDismiss: (() -> Unit)?, modifier: Modifier = Modifier, tag: Stri
         onDispose { off() }
     }
     Box(
-        modifier.fillMaxSize().background(colors.paper.copy(alpha = SheetSpec.SCRIM)).pointerInput(Unit) { detectTapGestures { dismiss.value?.invoke() } }.testTag("$tag-scrim"),
+        modifier.fillMaxSize().background(colors.paper.copy(alpha = SheetSpec.SCRIM)).imePadding().pointerInput(Unit) { detectTapGestures { dismiss.value?.invoke() } }.testTag("$tag-scrim"),
         contentAlignment = if (bottom) Alignment.BottomCenter else Alignment.Center,
     ) {
         Slip(

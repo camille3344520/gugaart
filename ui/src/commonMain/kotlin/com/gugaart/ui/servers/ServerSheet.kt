@@ -1,12 +1,14 @@
 package com.gugaart.ui.servers
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -14,6 +16,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,13 +53,20 @@ object ServerSheet {
         val switcher = currentServerSwitcher()
         val state = rememberServerListState(switcher)
         state.onClose = { open = false }
+        // 点了一台 Emby = 回 Emby 模式；TVBox 模式下 Emby 那几行不打「正在用」
+        state.onPicked = { com.gugaart.ui.tvbox.TvBoxHub.setActive(null) }
+        state.otherSourceActive = com.gugaart.ui.tvbox.TvBoxHub.active != null
         val entries by switcher.entries.collectAsState()
         // 返回键 / 点纸外：推开着管理时先收管理，再收纸片
         SheetHost({ if (state.managing != null) state.closeManage() else open = false }, tag = "server-sheet", bottom = true) {
             SlipHeader("服务器", "SERVERS", trailing = "${entries.size} 台")
-            BasicText("切换服务器", Modifier.padding(top = 14.dp, bottom = 6.dp), style = Guga.song(Guga.type.section, FontWeight.Black, letterSpacing = 0.04.em), maxLines = 1)
-            // 6 行半：多了的时候下面露半行（一看就知道能往下滑）
-            ServerSwitcherList(state, ServerListLook.Phone, maxHeight = 440.dp)
+            Column(Modifier.heightIn(max = 580.dp).verticalScroll(rememberScrollState())) {
+                BasicText("切换服务器", Modifier.padding(top = 14.dp, bottom = 6.dp), style = Guga.song(Guga.type.section, FontWeight.Black, letterSpacing = 0.04.em), maxLines = 1)
+                // 6 行半：多了的时候下面露半行（一看就知道能往下滑）
+                ServerSwitcherList(state, ServerListLook.Phone, maxHeight = if (com.gugaart.tvbox.TvBoxFeature.enabled && com.gugaart.ui.tvbox.TvBoxHub.subs.isNotEmpty()) 240.dp else 360.dp)
+                // TVBox 订阅（tvbox/TvBoxPhone.kt）：点一个 = 进 TVBox 模式
+                if (com.gugaart.tvbox.TvBoxFeature.enabled) com.gugaart.ui.tvbox.TvBoxPhoneSubs(onEnter = { open = false })
+            }
         }
     }
 }

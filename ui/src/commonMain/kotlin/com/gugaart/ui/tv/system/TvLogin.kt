@@ -108,8 +108,7 @@ fun TvLogin(today: Today) {
     // 右边排的是哪一台（焦点在左边哪一行就是哪一台；焦点进了右边，它不变）
     var side by remember { mutableStateOf<String?>(null) }
     var forgetting by remember { mutableStateOf<String?>(null) }
-    // 一台都没有：直接进「添加」
-    LaunchedEffect(servers) { if (servers != null && servers.isEmpty() && model.step == LoginStep.List) model.openAdd() }
+    // 一台都没有：以前直接进「添加」；现在停在列表上——列表里有两种入口：「添加服务器」（Emby）和「TVBox 订阅」（主理人 11-30：订阅模式像一种登录方式）
     // 列表要等已保存的服务器读出来再放焦点：读出来之前这一组里只有「添加服务器」，先把焦点放上去的话它就留在那儿了——
     // 用户按确定进的是「添加」，不是他那台服务器（`Tv2LoginTest.savedServerConnects`）。
     val listReady = servers != null
@@ -118,7 +117,7 @@ fun TvLogin(today: Today) {
     }
     val backToAdd = model.step == LoginStep.Login && model.found != null && model.target == model.found
     DisposableEffect(model.step, backToAdd, servers?.size) {
-        val un = if (backToAdd || (model.step != LoginStep.List && !servers.isNullOrEmpty())) back.push {
+        val un = if (backToAdd || model.step != LoginStep.List) back.push {
             if (backToAdd) model.openAdd() else model.openList()
             true
         } else null
@@ -174,7 +173,8 @@ fun TvLogin(today: Today) {
                 groups.remove("srv-ops")
             } else if (model.step == LoginStep.List) {
                 val list = servers.orEmpty()
-                TvGroup("servers", list.map { "server-${it.id}" } + "server-add", horizontal = false)
+                val tvboxKeys = if (com.gugaart.tvbox.TvBoxFeature.enabled) com.gugaart.ui.tvbox.TvBoxHub.subs.indices.map { "tvbox-sub-$it" } + "tvbox-add" else emptyList()
+                TvGroup("servers", list.map { "server-${it.id}" } + "server-add" + tvboxKeys, horizontal = false)
                 Row(Modifier.fillMaxSize().padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 30.dp)) {
                     Column(Modifier.width(TvLoginSpec.LIST_W)) {
                         // 刚才是被服务器请出来的（正用着的时候得到 401）：先说一句，不是没头没脑地回到列表
@@ -201,8 +201,13 @@ fun TvLogin(today: Today) {
                             val marked = groups.currentGroup == "srv-ops" && groups.current?.let { groups.groupOf(it) } == "srv-ops" && (side ?: list.first().id) == s.id
                             TvServerRow("server-${s.id}", s.remark?.takeIf { it.isNotBlank() } ?: s.name, note, number = if (i < 9) "0${i + 1}" else "${i + 1}", default = i == 0, marked = marked) { model.enter(s) }
                         }
-                        TvServerRow("server-add", "添加服务器", "地址、账号、密码", icon = GuguIcon.Plus, default = list.isEmpty(), small = true) { model.openAdd() }
+                        TvServerRow("server-add", if (list.isEmpty()) "Emby 服务器" else "添加服务器", "地址、账号、密码", icon = GuguIcon.Plus, default = list.isEmpty(), small = list.isNotEmpty()) { model.openAdd() }
                         model.error?.let { BasicText(it, Modifier.padding(top = 24.dp), style = Guga.song(26.sp, color = colors.seal), maxLines = 2) }
+                        // 不用 Emby，用 TVBox 订阅（tvbox/TvBoxTv.kt；主理人 11-30）。LPD：空首屏两行并列二选一，不加段头 / 大间距
+                        if (com.gugaart.tvbox.TvBoxFeature.enabled) {
+                            if (list.isNotEmpty() || com.gugaart.ui.tvbox.TvBoxHub.subs.isNotEmpty()) Spacer(Modifier.height(30.dp))
+                            com.gugaart.ui.tvbox.TvBoxTvSubs(onEnter = {})
+                        }
                     }
                     Spacer(Modifier.width(TvLoginSpec.SIDE_GAP))
                     // ---- 右：焦点那台服务器的账号与操作 ----

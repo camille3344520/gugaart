@@ -106,7 +106,7 @@ fun sectionSummary(section: GugaSection, f: SummaryFacts): String {
         GugaSection.Advanced -> if (f.hasIdleHome) "strm 直链 · 闲置 · 缓存 · 诊断" else "strm 直链 · 缓存 · 诊断"
         GugaSection.Strm -> {
             val s = StrmSettings.of(f.settings)
-            proxyModeLabel(s.strmProxyMode) + " · " + if (s.preferStrmTarget) "优先直连" else "经 Emby 中转"
+            (if (s.multiConnection) "多连接 · " else "") + proxyModeLabel(s.strmProxyMode) + " · " + if (s.preferStrmTarget) "优先直连" else "经 Emby 中转"
         }
         GugaSection.Cache -> settingsSubtitle(SettingsSection.Cache, ctx)
         GugaSection.About -> f.appVersion.ifEmpty { "版本 · 更新 · 许可" }

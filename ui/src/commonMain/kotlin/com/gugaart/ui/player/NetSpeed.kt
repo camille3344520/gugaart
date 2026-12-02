@@ -24,6 +24,8 @@ import kotlin.time.TimeSource
  *    不管用的是 ExoPlayer、VLC 还是 mpv（都在本进程里）都准；系统不给这个数的机器退回内核自己的估计。
  *  - Windows：mpv 是另一个进程，本进程的流量里没有它，用 mpv 自己报的 `cache-speed`（上游 PlayerEngine.throughput）。
  * 缓存满了、内核暂时不下载时就是「0 KB/s」——如实写；内核答不上来（null）才不显示。
+ *  - 多连接下载（2026-12-02，上游 :accelerator）在并行下载时，这一格改写成「多连接 8 条 · 14.1 MB/s」：条数是此刻在下的连接，速度是
+ *    它们加起来的（加速器自己量的，三端一样准）；只有一条连接时照旧「网速 …」。
  */
 
 /** 壳装上的「本应用一共收了多少字节」（安卓：TrafficStats）；null = 这一端没有 / 系统不给。 */
@@ -39,6 +41,15 @@ fun netSpeedLabel(bytesPerSecond: Double?): String? {
         "${tenths / 10}.${tenths % 10} MB/s"
     } else "${(v / 1_000).roundToInt()} KB/s"
 }
+
+/**
+ * 多连接下载并行时这一格的字：「多连接 4 条 · 8.0 MB/s」；CDN 优选换了节点时「多连接 4 条 · 节点 1.2.3.4 · 28.6 MB/s」。纯函数，有单测。
+ */
+fun multiConnectionLabel(connections: Int, bytesPerSecond: Double, node: String? = null): String =
+    "多连接 $connections 条 · " + (node?.let { "节点 $it · " } ?: "") + (netSpeedLabel(bytesPerSecond) ?: "0 KB/s")
+
+/** 这一格最后写出来的字：多连接那句原样，别的前面加「网速」。纯函数，有单测。 */
+fun speedCellText(label: String): String = if (label.startsWith("多连接")) label else "网速 $label"
 
 /** 最近几次采样（字节数、时刻）→ 平均每秒多少字节；不够两次 → null。纯函数，有单测。 */
 fun averageRate(samples: List<Pair<Long, Double>>): Double? {
@@ -63,6 +74,14 @@ fun rememberNetSpeed(controller: PlayController): State<String?> {
     val engine by controller.engineFlow.collectAsState()
     val engineFlow = remember(engine) { engine?.throughput }
     val fromEngine = (engineFlow ?: kotlinx.coroutines.flow.MutableStateFlow<Double?>(null)).collectAsState()
+    // 多连接下载在并行下载时：上游控制器给的条数和总速度（每秒问一次；没在并行 = null）
+    val multi = remember(controller) { mutableStateOf<com.gugugaga.app.player.MultiConnection?>(null) }
+    LaunchedEffect(controller) {
+        while (true) {
+            multi.value = runCatching { controller.multiConnection() }.getOrNull()
+            delay(1_000)
+        }
+    }
     val sampler = NetTraffic.rxBytes
     val fromApp = remember { mutableStateOf<Double?>(null) }
     val appWorks = remember { mutableStateOf(sampler != null) }
@@ -83,11 +102,16 @@ fun rememberNetSpeed(controller: PlayController): State<String?> {
             delay(1_000)
         }
     }
-    return remember(fromEngine, fromApp, appWorks) { derivedStateOf { netSpeedLabel(if (appWorks.value) fromApp.value else fromEngine.value) } }
+    return remember(fromEngine, fromApp, appWorks, multi) {
+        derivedStateOf {
+            multi.value?.let { m -> multiConnectionLabel(m.connections, m.bytesPerSecond, m.node) }
+                ?: netSpeedLabel(if (appWorks.value) fromApp.value else fromEngine.value)
+        }
+    }
 }
 
-/** 「网速 3.2 MB/s」那一格：网速只在这里读（自己一个重组作用域）；没有数 = 不占地方（和以前一样）。 */
+/** 「网速 3.2 MB/s」/「多连接 8 条 · 14.1 MB/s」那一格：网速只在这里读（自己一个重组作用域）；没有数 = 不占地方（和以前一样）。 */
 @Composable
 fun NetSpeedText(speed: State<String?>, modifier: Modifier, style: TextStyle) {
-    speed.value?.let { BasicText("网速 $it", modifier, style = style, maxLines = 1) }
+    speed.value?.let { BasicText(speedCellText(it), modifier, style = style, maxLines = 1) }
 }

@@ -715,10 +715,16 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
         }
     }
 
+    val spiderWait = com.gugaart.ui.tvbox.rememberTvBoxSpiderWait(play, snap)
+    // 「点开就能看」：要网盘登录 → 扫码页；起播后出错 → 自动换线路（TvBoxPlayFallback.kt）
+    val autoSwitch = com.gugaart.ui.tvbox.rememberTvBoxAutoSwitch(play, snap, spiderWait.waiting)
     androidx.compose.runtime.CompositionLocalProvider(LocalTvGroups provides groups) {
         Box(
             Modifier.fillMaxSize().focusRequester(rootFocus).onPreviewKeyEvent(onKey).focusable().testTag(
                 when {
+                    snap.phase == PlayPhase.Error && spiderWait.waiting -> "tv-player-spider-wait"
+                    snap.phase == PlayPhase.Error && autoSwitch.needLogin != null -> "tv-player-pan-login"
+                    snap.phase == PlayPhase.Error && autoSwitch.switching -> "tv-player-switching"
                     snap.phase == PlayPhase.Error -> "tv-player-error"
                     subOpen -> "tv-player-subsearch"
                     pickOpen -> "tv-player-dmpick"
@@ -730,7 +736,10 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
             ),
         ) {
             when {
-                snap.phase == PlayPhase.Error -> TvPlayerError(play, snap)
+                snap.phase == PlayPhase.Error && spiderWait.waiting -> TvPlayerSpiderWait(play)
+                snap.phase == PlayPhase.Error && autoSwitch.needLogin != null -> TvPlayerPanLogin(play, autoSwitch.needLogin)
+                snap.phase == PlayPhase.Error && autoSwitch.switching -> TvPlayerSwitching(play)
+                snap.phase == PlayPhase.Error -> TvPlayerError(play, snap, onManualRetry = spiderWait::onManualRetry)
                 snap.phase == PlayPhase.Ended || credits -> TvPlayerNext(play, snap, art, live = credits, duration = duration, engine = { m -> if (credits) Picture(play, snap, danmaku, slots, m, dim = 0f, danmakuTop = 0.dp, duration = duration) }, onStay = {
                     dismissedNext = true
                     controller.cancelAutoNext()
@@ -869,6 +878,8 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
                     if (skip != null) TvSkipPill(skip.label, raised = seekShown) { controller.skip() }
                 }
             }
+            // 「这条放不了，换到 xx」（TvBoxPlayFallback.kt）
+            com.gugaart.ui.tvbox.TvBoxPlayNoticeHost(Modifier.align(Alignment.TopCenter).padding(top = 56.dp), tv = true)
         }
     }
 }
@@ -945,8 +956,7 @@ private fun BoxScope.TvPlayerTop(snap: PlayerSnapshot, art: Art, position: Doubl
         val showLogo = snap.item?.seriesName != null || (art.logo != null && !preset.textTitles)
         if (showLogo) TitleLogo(snap.item?.seriesName ?: snap.title, art.logo, 230.dp, 72.dp, textOnly = preset.textTitles, baseSize = 40.sp)
         Column {
-            val ep = snap.item?.indexNumber?.let { "第 $it 集　" }.orEmpty()
-            BasicText(ep + (snap.item?.name ?: snap.title), style = Guga.song(32.sp, FontWeight.Black), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(com.gugaart.ui.player.episodeHeadline(snap.item?.indexNumber, snap.item?.name ?: snap.title), style = Guga.song(32.sp, FontWeight.Black), maxLines = 1, overflow = TextOverflow.Ellipsis)
             val spec = listOfNotNull(
                 snap.item?.parentIndexNumber?.let { "第 $it 季" },
                 snap.episodes.size.takeIf { it > 0 }?.let { "共 $it 集" },
@@ -1280,7 +1290,91 @@ private fun TvPlayerNext(play: PlaySession, snap: PlayerSnapshot, art: Art, live
  * 错误原文不上版面（只进「复制错误信息」）。她：平静地看印花稿纸（G21）。
  */
 @Composable
-private fun TvPlayerError(play: PlaySession, snap: PlayerSnapshot) {
+private fun TvPlayerSpiderWait(play: PlaySession) {
+    val g = LocalGraph.current
+    val colors = Guga.colors
+    val groups = LocalTvGroups.current
+    groups.edge = { _, _ -> TvGroups.STAY }
+    LaunchedEffect(Unit) { g.focus.awaitRequest("wait-back") }
+    Box(Modifier.fillMaxSize().background(TvPlayerSpec.DARK).testTag("tv-player-spider-wait-page")) {
+        Column(Modifier.padding(start = 136.dp, top = 260.dp).width(1180.dp)) {
+            BasicText(com.gugaart.ui.tvbox.SPIDER_WAIT_TITLE, style = Guga.song(64.sp, FontWeight.Black), maxLines = 1)
+            BasicText(
+                com.gugaart.ui.tvbox.SPIDER_WAIT_SUBTITLE,
+                Modifier.padding(top = 30.dp, bottom = 36.dp),
+                style = Guga.song(30.sp, FontWeight.SemiBold, colors.dim, lineHeight = 48.sp),
+                maxLines = 2,
+            )
+            TvGroup("spider-wait", listOf("wait-back"), default = "wait-back")
+            TvActionButton("wait-back", "返回", { play.exit() }, primary = false, default = true)
+        }
+    }
+}
+
+/** 这条线路要某家网盘、爬虫那边没登：左边二维码，右边一句话和「换一条线路」「返回」（TvBoxSpiderPanLogin.kt）。 */
+@Composable
+private fun TvPlayerPanLogin(play: PlaySession, ask: com.gugaart.ui.tvbox.SpiderPanPrompt.Ask) {
+    val g = LocalGraph.current
+    val colors = Guga.colors
+    val groups = LocalTvGroups.current
+    groups.edge = { _, _ -> TvGroups.STAY }
+    val h = com.gugaart.ui.tvbox.rememberSpiderPanLogin(ask.pan) {
+        com.gugaart.ui.tvbox.SpiderPanPrompt.clear()
+        play.controller.retry()
+    }
+    val st = h.state
+    val keys = buildList {
+        if (st.viaPage) add("pan-done")
+        if (st.canRetry) add("pan-retry")
+        if (ask.canSwitch) add("pan-switch")
+        add("pan-back")
+    }
+    LaunchedEffect(keys.first()) { g.focus.awaitRequest(keys.first()) }
+    Box(Modifier.fillMaxSize().background(TvPlayerSpec.DARK).testTag("tv-player-pan-login-page")) {
+        Row(Modifier.padding(start = 136.dp, end = 136.dp, top = 200.dp)) {
+            Box(Modifier.size(420.dp).background(Color.White), contentAlignment = Alignment.Center) {
+                val q = st.qr
+                if (q != null) com.gugaart.ui.tvbox.SpiderPanQr(q, Modifier.size(396.dp))
+                else BasicText("正在取二维码", style = Guga.song(24.sp, color = Color(0xFF555555)))
+            }
+            Column(Modifier.padding(start = 64.dp).width(1000.dp)) {
+                BasicText("这条线路要${ask.pan.label}登录", style = Guga.song(56.sp, FontWeight.Black), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(st.line, Modifier.padding(top = 26.dp, bottom = 40.dp), style = Guga.song(30.sp, FontWeight.SemiBold, colors.dim, lineHeight = 48.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                TvGroup("pan-login", keys, default = keys.first())
+                Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    if (st.viaPage) TvActionButton("pan-done", "好了", { h.recheck() }, primary = true, default = keys.first() == "pan-done")
+                    if (st.canRetry) TvActionButton("pan-retry", "换一张", { st.retry() }, icon = GuguIcon.RotateCcw, primary = !st.viaPage, default = keys.first() == "pan-retry")
+                    if (ask.canSwitch) TvActionButton("pan-switch", "换一条线路", {
+                        com.gugaart.ui.tvbox.SpiderPanPrompt.skipLogin(ask.itemId)
+                        play.controller.retry()
+                    }, primary = keys.first() == "pan-switch", default = keys.first() == "pan-switch")
+                    TvActionButton("pan-back", "返回", { play.exit() }, default = keys.first() == "pan-back")
+                }
+            }
+        }
+    }
+}
+
+/** 起播后出错、正在自动换下一条线路：一句话 + 「返回」（不闪「播放失败」）。 */
+@Composable
+private fun TvPlayerSwitching(play: PlaySession) {
+    val g = LocalGraph.current
+    val colors = Guga.colors
+    val groups = LocalTvGroups.current
+    groups.edge = { _, _ -> TvGroups.STAY }
+    LaunchedEffect(Unit) { g.focus.awaitRequest("switch-back") }
+    Box(Modifier.fillMaxSize().background(TvPlayerSpec.DARK).testTag("tv-player-switching-page")) {
+        Column(Modifier.padding(start = 136.dp, top = 260.dp).width(1180.dp)) {
+            BasicText("这条放不了", style = Guga.song(64.sp, FontWeight.Black), maxLines = 1)
+            BasicText("正在换一条线路", Modifier.padding(top = 30.dp, bottom = 36.dp), style = Guga.song(30.sp, FontWeight.SemiBold, colors.dim, lineHeight = 48.sp), maxLines = 1)
+            TvGroup("switching", listOf("switch-back"), default = "switch-back")
+            TvActionButton("switch-back", "返回", { play.exit() }, default = true)
+        }
+    }
+}
+
+@Composable
+private fun TvPlayerError(play: PlaySession, snap: PlayerSnapshot, onManualRetry: () -> Unit = {}) {
     val g = LocalGraph.current
     val colors = Guga.colors
     val view = snap.errorView
@@ -1313,7 +1407,7 @@ private fun TvPlayerError(play: PlaySession, snap: PlayerSnapshot) {
                         "err-$i", a.label,
                         {
                             when (a) {
-                                ErrorActionId.Retry -> controller.retry()
+                                ErrorActionId.Retry -> { onManualRetry(); controller.retry() }
                                 ErrorActionId.SwitchVersion -> snap.versions.firstOrNull { it.id != snap.sourceId }?.id?.let { controller.setSource(it) }
                                 ErrorActionId.SwitchCore -> controller.switchCore()
                                 ErrorActionId.UseEmbedded -> controller.useEmbedded()
@@ -1335,6 +1429,5 @@ private fun TvPlayerError(play: PlaySession, snap: PlayerSnapshot) {
         }
     }
 }
-
 /** 字号的那一列里，[scale] 落在第几档。 */
 private fun nearestScale(scale: Double): Int = com.gugaart.ui.data.SUB_SCALES.indices.minBy { kotlin.math.abs(com.gugaart.ui.data.SUB_SCALES[it] - scale) }

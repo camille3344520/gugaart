@@ -147,7 +147,7 @@ fun FavsScreen() {
                     LoadingView()
                     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(dimens.gutter)) { repeat(3) { Skeleton(Modifier.weight(1f).aspectRatio(2f / 3f)) } }
                 }
-                favs.items.isEmpty() -> StateView("state-favs-empty", "捧白纸", "还没有收藏", "在详情页点「收藏」，片子就会放进这一页。", action = "去片库看看", onAction = { graph.nav.reset(Route.Home) })
+                favs.items.isEmpty() -> StateView("state-favs-empty", "捧白纸", "还没有收藏", null, action = "去片库", onAction = { graph.nav.reset(Route.Home) })
                 else -> {
                     val list = favs.of(tab)
                     when {

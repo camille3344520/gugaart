@@ -293,6 +293,12 @@ fun tvSettingRows(
                 setOf(engines.indexOfFirst { it.id == p.engine }).filter { it >= 0 }.toSet(), "ENGINE",
             ) { put("engine", JsonPrimitive(engines[it].id)) },
             one("bitrate", "画质上限", "超过时转码", BITRATE_CHOICES_MBPS.map { it to bitrateLabel(it).substringBefore('（') }, p.maxBitrateMbps, "BITRATE") { put("maxBitrateMbps", JsonPrimitive(it)) },
+            // 2026-12-02 缓存：上游的原生键 playback.cacheMiB（自动 = 各内核原来的）
+            one(
+                "cacheMiB", "缓存", "重开后生效",
+                com.gugugaga.app.player.PLAYBACK_CACHE_CHOICES.map { it to com.gugugaga.app.player.playbackCacheLabel(it) },
+                com.gugugaga.app.player.PlaybackSettings.of(settings).cacheMiB ?: 0, "CACHE",
+            ) { put(com.gugugaga.app.player.PLAYBACK_CACHE_KEY, JsonPrimitive(it)) },
             TvChoice(
                 "defaultShader",
                 "默认着色器",
@@ -319,6 +325,9 @@ fun tvSettingRows(
         fun put(key: String, v: JsonElement) = g.settings.patch(STRM_SETTINGS_SECTION, key to v)
         listOf(
             TvHead("直链", "STRM"),
+            TvToggle("multiConnection", "多连接下载", "慢时多开", a.multiConnection) { put("enabled", JsonPrimitive(it)) },
+            TvToggle("cdnPick", "CDN 优选", "慢时换节点", a.cdnPick) { put(com.gugugaga.app.player.ACCEL_CDN_PICK_KEY, JsonPrimitive(it)) },
+            one("connections", "连接数", null, com.gugugaga.app.player.ACCEL_CONNECTION_CHOICES.map { it to "$it 条" }, a.connections, "CONN") { put(com.gugugaga.app.player.ACCEL_CONNECTIONS_KEY, JsonPrimitive(it)) },
             TvToggle("preferStrm", "优先直连 strm 目标", "跳过 Emby 中转", a.preferStrmTarget) { put("preferStrmTarget", JsonPrimitive(it)) },
             one("proxyMode", "线路", null, listOf("auto" to "自动", "direct" to "始终直连", "proxy" to "始终经代理"), a.strmProxyMode, "ROUTE") { put(STRM_PROXY_MODE_KEY, JsonPrimitive(it)) },
             TvHead("请求头", "HEADERS"),

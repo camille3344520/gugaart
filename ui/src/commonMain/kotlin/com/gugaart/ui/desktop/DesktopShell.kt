@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,10 +113,21 @@ fun DesktopPages(route: Route, today: Today) {
     // 返回栈上的每一页记住自己的滚动位置：片库进详情再返回，回到进去的那一屏（PageStates）
     val navController = com.gugugaga.app.ui.LocalGraph.current.nav
     val pages = rememberPageStates(navController)
+    // TVBox 订阅：接上本机存储（只第一次有用）
+    val graphNow = com.gugugaga.app.ui.LocalGraph.current
+    remember(graphNow) { com.gugaart.ui.tvbox.TvBoxHub.bind(graphNow) }
+    val sessionNow by graphNow.session.session.collectAsState()
     CompositionLocalProvider(LocalDesktopShell provides shell) {
         Box(Modifier.fillMaxSize().onFocusChanged { DesktopFocus.pages = it.hasFocus }.desktopKeys()) {
+            // TVBox 模式（服务器切换里选了一个 TVBox 订阅，tvbox/TvBoxHub.kt）：首页 / 直播 / 站点 / 搜索换成站点那一套；「我的」、设置、播放器不变
+            val tvbox = com.gugaart.ui.tvbox.TvBoxHub.active != null
             pages.Page(navController, if (route == Route.Home) nav.tab.ordinal else 7) { when (route) {
-                Route.Home -> when (nav.tab) {
+                Route.Home -> if (tvbox) when (nav.tab) {
+                    WideTab.Home -> com.gugaart.ui.tvbox.TvBoxDesktopHome(today)
+                    WideTab.Discover -> com.gugaart.ui.tvbox.TvBoxDesktopLive(today)
+                    WideTab.Libs -> com.gugaart.ui.tvbox.TvBoxDesktopSites(today)
+                    WideTab.Me -> if (sessionNow == null) com.gugaart.ui.tvbox.TvBoxDesktopMe(today) else DesktopMeScreen(today, null)
+                } else when (nav.tab) {
                     WideTab.Home -> DesktopHomeScreen(today)
                     WideTab.Discover -> DesktopDiscoverScreen(today)
                     WideTab.Libs -> DesktopLibsScreen(today)
@@ -123,7 +135,7 @@ fun DesktopPages(route: Route, today: Today) {
                 }
                 Route.Discover -> DesktopDiscoverScreen(today)
                 is Route.Library -> DesktopLibraryScreen(route.id, today)
-                is Route.Search -> DesktopSearchScreen(route.q, today)
+                is Route.Search -> if (tvbox) com.gugaart.ui.tvbox.TvBoxDesktopSearch(route.q, today) else DesktopSearchScreen(route.q, today)
                 is Route.Item -> DesktopItemScreen(route.id, today)
                 is Route.History -> DesktopMeScreen(today, route.tab)
                 is Route.Settings -> DesktopSettingsScreen(route.section, today)
@@ -131,6 +143,10 @@ fun DesktopPages(route: Route, today: Today) {
                 else -> DesktopComing(today, "这一页")
             } }
             DesktopMasthead(today.copy(volume = today.volume + shell.reprints))
+            // 网盘没登录时「播放前弹出来」的扫码框（tvbox/TvBoxPan.kt）
+            com.gugaart.ui.tvbox.PanLoginHost()
+            com.gugaart.ui.tvbox.TvBoxDesktopActionHost()
+            com.gugaart.ui.tvbox.TvBoxActionToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp), tv = false)
         }
     }
 }

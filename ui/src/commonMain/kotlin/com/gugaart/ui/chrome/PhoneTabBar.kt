@@ -186,12 +186,12 @@ fun PhoneTabBar(active: PhoneTab?, onSelect: (PhoneTab) -> Unit, onSearch: () ->
                                         scaleY = s
                                     }
                                     .semantics { selected = on }
-                                    .pressable(press, role = Role.Tab, label = tab.label, focusable = false) { if (!on) onSelect(tab) }
+                                    .pressable(press, role = Role.Tab, label = tabText(tab), focusable = false) { if (!on) onSelect(tab) }
                                     .testTag(if (on) "tab-on" else "tab-off"),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    BasicText(tab.label, style = Guga.song(15.sp, if (on) FontWeight.Black else FontWeight.Medium, colors.ink.copy(alpha = if (on) 1f else 0.82f)), maxLines = 1)
+                                    BasicText(tabText(tab), style = Guga.song(15.sp, if (on) FontWeight.Black else FontWeight.Medium, colors.ink.copy(alpha = if (on) 1f else 0.82f)), maxLines = 1)
                                     // 选中记号：专色小圆点（没选的格子留同样的高度，字不跳）；「我的」有没看的称号（P2-13）：同一个位置一个朱红点
                                     val dot = !on && tab == PhoneTab.Me && com.gugaart.ui.screens.me.RankBoard.unseen
                                     Box(Modifier.padding(top = 3.dp).size(4.dp).then(if (on) Modifier.background(colors.spot, CircleShape) else if (dot) Modifier.background(colors.seal, CircleShape).testTag("tab-me-dot") else Modifier))
@@ -217,3 +217,8 @@ fun PhoneTabBar(active: PhoneTab?, onSelect: (PhoneTab) -> Unit, onSearch: () ->
         }
     }
 }
+
+/** 标签格的字：TVBox 模式下「片库 / 发现」换成「站点 / 直播」（tvbox/TvBoxPhone.kt）。 */
+private fun tabText(tab: PhoneTab): String =
+    if (com.gugaart.ui.tvbox.TvBoxHub.active != null) com.gugaart.ui.tvbox.tvboxPhoneTabLabel(tab.name, tab.label) else tab.label
+

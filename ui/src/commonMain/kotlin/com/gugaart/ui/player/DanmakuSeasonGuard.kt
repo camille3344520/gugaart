@@ -71,8 +71,13 @@ object DanmakuSeasonGuard {
         return SeasonKey(input.title, season, f)
     }
 
-    /** 手动搜索框默认填的词（[danmakuSeasonQuery]）；null = 不填。 */
+    /**
+     * 手动搜索框默认填的词（[danmakuSeasonQuery]）；null = 不填。
+     * TVBox 的片子（主理人 2026-12-02：「弹幕面板里手动搜弹幕……搜索框不会自动填好片名……一起补了」）：不是多季的也填，
+     * 填交给匹配器的那个片名（已经去掉「（真彩）」「【国语】」这类标签，TvBoxMatch.kt）。Emby 的单季剧 / 电影照旧不填。
+     */
     fun manualQuery(itemId: String?): String? = seasonKey(itemId)?.let { danmakuSeasonQuery(it.series, it.season, it.facts?.name) }
+        ?: itemId?.takeIf { com.gugaart.ui.tvbox.TvBoxRef.isTvBox(it) }?.let { inputs[it]?.title?.trim()?.takeIf { t -> t.isNotEmpty() } }
 
     /** 匹配好以后看一眼；换了 / 拦了返回 true。 */
     suspend fun check(d: PlayerDanmaku, itemId: String?): Boolean {

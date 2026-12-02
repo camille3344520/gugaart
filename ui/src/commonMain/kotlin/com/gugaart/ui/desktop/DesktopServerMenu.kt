@@ -143,8 +143,10 @@ object DesktopServerMenu {
         val session by g.session.session.collectAsState()
         // 胶囊上的小点要有数：每换一次会话 ping 一遍（每台 2 秒超时，并行）
         LaunchedEffect(switcher, session?.serverId, session?.userId) { switcher.refreshPings() }
-        val name = currentServerTitle(switcher) ?: "服务器"
-        val ping = currentServerEntry(switcher)?.ping ?: PingState.Unknown
+        // TVBox 模式：胶囊上写订阅名，不画在线点
+        val tvbox = com.gugaart.ui.tvbox.TvBoxHub.active
+        val name = tvbox?.name ?: currentServerTitle(switcher) ?: "服务器"
+        val ping = if (tvbox != null) PingState.Unknown else currentServerEntry(switcher)?.ping ?: PingState.Unknown
         val press = rememberPressState()
         Row(
             modifier
@@ -178,6 +180,9 @@ object DesktopServerMenu {
         val state = rememberServerListState(switcher)
         live = state
         state.onClose = { close() }
+        // 点了一台 Emby（包括正在用的那台）= 回 Emby 模式
+        state.onPicked = { com.gugaart.ui.tvbox.TvBoxHub.setActive(null) }
+        state.otherSourceActive = com.gugaart.ui.tvbox.TvBoxHub.active != null
         state.onProblem = { open = true }
         val entries by switcher.entries.collectAsState()
         // 菜单栏点的那一台：直接切（成功不打开下拉；切不过去才打开，看那一行下面的原因）
@@ -240,8 +245,12 @@ object DesktopServerMenu {
                     state,
                     ServerListLook.Desktop,
                     Modifier.padding(top = Guga.rem(0.6f)),
-                    maxHeight = (room - Guga.rem(14f) - searchH).coerceAtLeast(Guga.rem(16f)),
+                    maxHeight = (room - Guga.rem(14f) - searchH - if (com.gugaart.tvbox.TvBoxFeature.enabled) Guga.rem(6f + 5f * com.gugaart.ui.tvbox.TvBoxHub.subs.size.coerceAtMost(4)) else 0.dp).coerceAtLeast(Guga.rem(12f)),
                 )
+                if (com.gugaart.tvbox.TvBoxFeature.enabled) {
+                    Rule()
+                    com.gugaart.ui.tvbox.TvBoxMenuSection(onDone = { close() })
+                }
                 Rule()
                 val mod = LocalDesktopHost.current.modifier
                 BasicText(

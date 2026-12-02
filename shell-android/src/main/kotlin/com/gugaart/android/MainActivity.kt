@@ -37,6 +37,10 @@ import com.gugugaga.app.platform.DebugOptions
 import com.gugugaga.app.platform.FileBlobCache
 import com.gugugaga.app.platform.LocalKeys
 import com.gugugaga.app.platform.PlatformDeps
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.statement.readRawBytes
+import io.ktor.http.isSuccess
 import com.gugugaga.app.platform.PrefsLocalStore
 import com.gugugaga.app.platform.installCrashReporting
 import com.gugugaga.app.platform.parseMockAccount
@@ -245,7 +249,12 @@ class MainActivity : ComponentActivity() {
         val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { scope = it }
         val graph = AppGraph(deps, appScope, route)
         appGraph = graph
-        // 电视先不开备用 CDN 连接（上游只在手机上量过）
+        // TVBox（只在 tvbox 版开，批次 ED）：普通版不装爬虫宿主、不读本机 TVBox 存储
+        com.gugaart.tvbox.TvBoxFeature.enabled = BuildConfig.TVBOX_ENABLED
+        if (BuildConfig.TVBOX_ENABLED) {
+            if (com.gugaart.tvbox.TvBoxSpiders.host == null) com.gugaart.tvbox.TvBoxSpiders.host = com.gugaart.tvbox.spider.AndroidSpiderHost(applicationContext)
+            com.gugaart.tvbox.TvBoxSpiders.bind(deps.local)
+        }
         if (tv) com.gugugaga.nativeapp.player.ExoNet.spare.enabled = false
         // 运行日志的每一行也进 logcat（标签 GuguPlayer；行里的地址和令牌上游已经打过码）
         graph.log.sink = { level, message -> Log.i(PLAYER_TAG, "[$level] $message") }
@@ -400,6 +409,10 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra("engine")?.let { graph.settings.patch("playback", "engine" to JsonPrimitive(it)) }
         if (intent.hasExtra("panel")) panelDriver.value = intent.getStringExtra("panel")?.takeIf { it != "none" }
         if (!first) intent.getStringExtra("route")?.takeIf { it.isNotEmpty() }?.let { graph.nav.navigate(parseRoute(it)) }
+        // TVBox jar 爬虫自测（docs/tvbox-spider.md §7）：--es gugaart.spiderTest <订阅文件> [--es gugaart.spiderSites k1,k2] [--es gugaart.spiderKeyword 词]
+        intent.getStringExtra("gugaart.spiderTest")?.takeIf { it.isNotEmpty() }?.let { path ->
+            com.gugaart.tvbox.spider.SpiderSelfTest.run(applicationContext, graph.scope, path, intent.getStringExtra("gugaart.spiderSites"), intent.getStringExtra("gugaart.spiderKeyword"))
+        }
     }
 
     /** 播放器显示时每个键先给它；返回是返回回调的事。遥控器 / 耳机上 Compose 不认识的键先换成播放器的媒体键。 */
@@ -602,6 +615,28 @@ class MainActivity : ComponentActivity() {
                 maxEntries = com.gugugaga.app.data.ImageDiskCache.MAX_ENTRIES,
                 maxBytes = com.gugugaga.app.data.ImageDiskCache.MAX_BYTES,
             ),
+            // LPD：TVBox 海报——data: 直接解码；登记过头的图按站点要的头（UA/Referer/Cookie）抓；其余退回默认抓取
+            fetchImageBytes = if (!BuildConfig.TVBOX_ENABLED) null else { url ->
+                if (url.startsWith("data:image/", true)) {
+                    val b64 = url.substringAfter("base64,", "")
+                    if (b64.isEmpty()) null else runCatching { android.util.Base64.decode(b64, android.util.Base64.DEFAULT) }.getOrNull()
+                } else {
+                    // 登记过的头 + 图床默认头（豆瓣图要 Referer）。带超时的客户端（默认那套读超时是无限，给 Emby 长请求用的；
+                    // 电视连不顺的图床会一直挂着，把图片加载的几个并发位占满，整面墙一张都出不来）。抓不到就抛出去：
+                    // 不退回默认抓取（没这些头肯定不行，还是无超时的）。
+                    val headers = com.gugaart.ui.tvbox.TvBoxPicHeaders.of(url)
+                    if (headers == null) {
+                        null
+                    } else {
+                        val r = picClient.get(url) {
+                            header("Accept", "image/*,*/*;q=0.5")
+                            headers.forEach { (k, v) -> header(k, v) }
+                        }
+                        if (!r.status.isSuccess()) throw java.io.IOException("封面 HTTP ${r.status.value}")
+                        r.readRawBytes()
+                    }
+                }
+            },
             danmakuComments = CommentBlobStore(
                 FileBlobCache(File(cacheDir, "danmaku-comments"), maxEntries = Int.MAX_VALUE, maxBytes = com.gugugaga.danmaku.match.COMMENT_CACHE_MAX_BYTES),
             ),
@@ -610,8 +645,11 @@ class MainActivity : ComponentActivity() {
             // 应用内更新走 GitHub（com.gugaart.ui.update.GithubUpdate）：只在正式包里开；debug 包的包名不同（.debug），装正式包会变成另一个应用
             updateHost = if (BuildConfig.DEBUG) null else com.gugaart.ui.update.GithubUpdate.wrap(com.gugugaga.app.update.AndroidUpdateHost(this, tv)),
             updateConfig = if (BuildConfig.DEBUG) com.gugugaga.app.update.UpdateConfig(versionName = BuildConfig.VERSION_NAME, versionCode = BuildConfig.VERSION_CODE)
-            else com.gugaart.ui.update.GithubUpdate.config(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, if (tv) "android-tv" else "android-mobile"),
-            // 更新检查的传输层：国内备用镜像 + 超时转普通异常（修「检查中…」卡死；ui/update/UpdateMirrors.kt）
+            else com.gugaart.ui.update.GithubUpdate.config(
+                BuildConfig.VERSION_NAME,
+                BuildConfig.VERSION_CODE,
+                com.gugaart.ui.update.GithubUpdate.androidAssetKey(tv, BuildConfig.TVBOX_ENABLED),
+            ),
             updateTransport = if (BuildConfig.DEBUG) null else com.gugaart.ui.update.UpdateCheckTransport(com.gugugaga.core.KtorTransport(com.gugugaga.core.platformHttpClient())),
             meteredNetwork = {
                 runCatching { (getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered }.getOrDefault(false)
@@ -621,5 +659,8 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "GugaArt"
+
+        /** TVBox 封面要带头的那些图用（整个进程一个；连 6 秒、整次 15 秒，同 TMDB 那套）。 */
+        val picClient by lazy { com.gugugaga.core.platformTmdbHttpClient() }
     }
 }

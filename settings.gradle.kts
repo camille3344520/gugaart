@@ -55,7 +55,9 @@ dependencyResolutionManagement {
 rootProject.name = "gugaart"
 
 // ---- 上游模块（只读挂载；工程路径必须和上游一致，它们的构建脚本互相写的是 project(":core") 这样的名字） ----
-val upstreamModules = listOf("core", "designsystem", "danmaku", "app", "player-desktop", "player-android")
+// :accelerator（strm / 302 多连接下载，2026-12-02 回到上游；:app 依赖它）：上游有这个目录才挂——挂着更早的上游时和原来一样。
+val upstreamModules = listOf("core", "designsystem", "danmaku", "app", "player-desktop", "player-android") +
+    listOfNotNull("accelerator".takeIf { File(nativeDir, "accelerator/build.gradle.kts").isFile })
 // player-android 需要 Android SDK + 它自己的 AAR 依赖；只有带 Android 壳时才挂（-Pgugaart.android=false 可关掉，只编桌面）
 val withAndroid = providers.gradleProperty("gugaart.android").orNull?.trim()?.lowercase() != "false"
 val mounted = upstreamModules.filter { withAndroid || it != "player-android" }
