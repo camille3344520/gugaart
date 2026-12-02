@@ -11,6 +11,14 @@
       "iconURL": "https://raw.githubusercontent.com/camille3344520/gugaart/main/shell-ios/xcode/Gugaart/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
       "versions": [
         {
+          "version": "2.0.0",
+          "date": "2026-12-02T03:52:34Z",
+          "localizedDescription": "这一版多了安卓的「TVBox 订阅版」：不登录 Emby 也能看订阅里的片子，网盘扫码就能放。\n播放 strm 指向的网盘直链时，单连接慢了会自动多开连接。",
+          "downloadURL": "https://github.com/camille3344520/gugaart/releases/download/v2.0.0/gugaart-2.0.0-ios-unsigned.ipa",
+          "size": 60486159,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "1.6.3",
           "date": "2026-11-28T17:40:06Z",
           "localizedDescription": "这一版让片库在大库上打开得快：几千、上万部的库不用再等「正在排片」。",
