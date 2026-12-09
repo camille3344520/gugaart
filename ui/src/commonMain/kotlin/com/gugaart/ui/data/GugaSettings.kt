@@ -147,6 +147,10 @@ data class GugaPrefs(
     val matchFrameRate: Boolean = true,
     /** 离线下载只在不按流量计费的网络（Wi-Fi）上走（1.6 批次 E；设置 › 高级 › 缓存）。默认开。 */
     val downloadWifiOnly: Boolean = true,
+    /** 首页栏目的顺序（[com.gugaart.ui.screens.home.HomeRows] 的 id）；null = 没排过，每一端按自己原来的顺序。 */
+    val homeRowOrder: List<String>? = null,
+    /** 首页不显示的栏目。 */
+    val homeHidden: Set<String> = emptySet(),
 ) {
     /** 她的格子出不出现。 */
     val showMascot: Boolean get() = mascot != MascotPref.Off
@@ -203,9 +207,14 @@ data class GugaPrefs(
                 audioPassthrough = (o["audioPassthrough"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull,
                 matchFrameRate = bool("matchFrameRate", true),
                 downloadWifiOnly = bool("downloadWifiOnly", true),
+                homeRowOrder = strings(o["homeRowOrder"]),
+                homeHidden = strings(o["homeHidden"])?.toSet().orEmpty(),
                 danmakuFont = (o["danmakuFont"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { id -> StyleFont.of(id)?.let { it.danmaku == null } == true },
             )
         }
+
+        private fun strings(e: kotlinx.serialization.json.JsonElement?): List<String>? =
+            (e as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
 
         internal fun parseObject(raw: String?): JsonObject? = try {
             raw?.takeIf { it.isNotBlank() }?.let { Json.parseToJsonElement(it).jsonObject }
@@ -217,7 +226,7 @@ data class GugaPrefs(
     /** 写回：在 [previous]（存着的原文）上只改自己认识的键。 */
     fun encode(previous: String? = null): String = buildJsonObject {
         // 认识的键下面都会重写；nullable / 空映射拿掉，不能留着旧值
-        parseObject(previous)?.forEach { (k, v) -> if (k != "danmakuFont" && k != "itemShaders" && k != "idleHome" && k != "editorNotes" && k != "audioPassthrough") put(k, v) }
+        parseObject(previous)?.forEach { (k, v) -> if (k != "danmakuFont" && k != "itemShaders" && k != "idleHome" && k != "editorNotes" && k != "audioPassthrough" && k != "homeRowOrder") put(k, v) }
         put("spotColorFollowsCover", spotColorFollowsCover)
         put("mascot", mascot.id)
         put("subtitleDefault", subtitleDefault.id)
@@ -236,6 +245,8 @@ data class GugaPrefs(
         audioPassthrough?.let { put("audioPassthrough", it) }
         put("matchFrameRate", matchFrameRate)
         put("downloadWifiOnly", downloadWifiOnly)
+        homeRowOrder?.let { order -> put("homeRowOrder", kotlinx.serialization.json.buildJsonArray { order.forEach { add(JsonPrimitive(it)) } }) }
+        put("homeHidden", kotlinx.serialization.json.buildJsonArray { homeHidden.forEach { add(JsonPrimitive(it)) } })
         danmakuFont?.let { put("danmakuFont", it) }
     }.toString()
 }

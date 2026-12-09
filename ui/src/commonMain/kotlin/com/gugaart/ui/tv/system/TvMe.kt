@@ -138,7 +138,9 @@ fun TvMe(today: Today, tab: String?) {
                     }
                     Spacer(Modifier.height(30.dp))
                     val rank = watched.value?.let { n -> listOf("称号" to (Ranks.of(Ranks.levelOf(n))?.let { "第 ${it.level} 级 · ${it.title}" } ?: "还没有"), "已看" to "$n 部", "特别称号" to "${RankBoard.owned.size} / ${Specials.COUNT}") }.orEmpty()
-                    for ((k, v) in listOfNotNull(session?.serverName?.let { "服务器" to it }) + rank + listOfNotNull(history.value?.let { "记录" to "${it.size} 条" }, favs.value?.let { "收藏" to "${it.size} 条" })) {
+                    // 观影统计（2026-12-08）：电视这一栏地方不够画日历，只写看完的片长合计
+                    val hours = com.gugaart.ui.screens.me.rememberWatchStats()?.let { "观影时长" to "${it.hours} 小时" }
+                    for ((k, v) in listOfNotNull(session?.serverName?.let { "服务器" to it }) + rank + listOfNotNull(hours, history.value?.let { "记录" to "${it.size} 条" }, favs.value?.let { "收藏" to "${it.size} 条" })) {
                         Row(Modifier.fillMaxWidth().height(52.dp).drawBehind { drawLine(colors.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }, verticalAlignment = Alignment.CenterVertically) {
                             BasicText(k, Modifier.weight(1f), style = Guga.song(25.sp, color = colors.dim), maxLines = 1)
                             // 称号那一行带这一级的徽章

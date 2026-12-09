@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -232,10 +233,16 @@ fun HomePhone(data: HomeData, volume: Int, date: String, day: Int, offline: Bool
 
             // 断网：下好的片在目录区最前面一栏（1.6 批次 E；没有下好的 = 不出现）
             if (offline) com.gugaart.ui.download.DownloadsShelf(Modifier.padding(top = 26.dp))
-            // ---- 目录区 ----
-            Column(Modifier.padding(horizontal = dimens.margin).onGloballyPositioned { tocAt[0] = it }) {
+            // ---- 目录区 ----（栏的顺序、隐藏的栏 = 设置 › 外观与界面 › 首页栏目，2026-12-08；默认：继续观看 / 电视剧 / 电影 / 动漫 / 综艺）
+            val homePrefs by com.gugaart.ui.screens.settings.rememberGugaStore().prefs.collectAsState()
+            Box(Modifier.fillMaxWidth().onGloballyPositioned { tocAt[0] = it })
+            var firstRow = true
+            for (id in HomeRows.shown(homePrefs, HomeRows.PHONE)) androidx.compose.runtime.key(id) {
+                val top = if (firstRow) 26.dp else dimens.sectionGap
+                if (id == HomeRows.RESUME) Column(Modifier.padding(horizontal = dimens.margin)) {
                 if (data.resume.isNotEmpty()) {
-                    SectionHeader("片单", "LINEUP", Modifier.padding(top = 26.dp), trailing = "继续观看 · ${data.resumeTotal}")
+                    firstRow = false
+                    SectionHeader("片单", "LINEUP", Modifier.padding(top = top), trailing = "继续观看 · ${data.resumeTotal}")
                     for ((i, t) in data.resume.take(TOC_ROWS).withIndex()) {
                         TocRow(
                             number = i + 1,
@@ -254,13 +261,15 @@ fun HomePhone(data: HomeData, volume: Int, date: String, day: Int, offline: Bool
                         }
                     }
                 }
-            }
-            // 按类排的栏：电视剧 / 电影 / 动漫 / 综艺（空的不出现）
-            for (band in data.shelves) {
-                SectionHeader("${band.name}", band.kind.english, Modifier.padding(top = dimens.sectionGap).padding(horizontal = dimens.margin).testTag("home-shelf-${band.key}"), trailing = "最近添加")
-                // 横向海报带：第一张对齐页边，最后一张露半张提示可滑
-                Row(Modifier.padding(top = 16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    for (t in band.titles) PosterCard(t, 128.dp, { graph.open(t.id) })
+                }
+                // 按类排的栏：电视剧 / 电影 / 动漫 / 综艺（空的不出现）
+                else data.shelves.firstOrNull { it.key == id }?.let { band ->
+                    firstRow = false
+                    SectionHeader("${band.name}", band.kind.english, Modifier.padding(top = top).padding(horizontal = dimens.margin).testTag("home-shelf-${band.key}"), trailing = "最近添加")
+                    // 横向海报带：第一张对齐页边，最后一张露半张提示可滑
+                    Row(Modifier.padding(top = 16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        for (t in band.titles) PosterCard(t, 128.dp, { graph.open(t.id) })
+                    }
                 }
             }
             EndOfPage(seed = day)

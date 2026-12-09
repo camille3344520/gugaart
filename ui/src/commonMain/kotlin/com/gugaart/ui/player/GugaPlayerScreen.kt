@@ -168,7 +168,7 @@ fun GugaPlayerScreen(route: Route.Play) {
             UiMode.Desktop -> com.gugaart.ui.desktop.DesktopPlayer(play, danmaku, slots)
             UiMode.Tv -> {
                 // 1.6 B1：匹配片源帧率（只在电视上；切模式是壳的事，FrameRateMatch.host）
-                RememberFrameRateMatch(play)
+                RememberFrameRateMatch(play, danmaku)
                 com.gugaart.ui.tv.TvPlayer(play, danmaku, slots)
             }
         }
@@ -214,7 +214,7 @@ fun specOf(snap: PlayerSnapshot): String {
 @Composable
 fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
     val g = LocalGraph.current
-    // P2-9：能选的内核不到两个（iOS 只有 MPV）时不显示「内核」
+    // P2-9：能选的内核不到两个（iOS 只有 MPV）时这一格不叫「内核」，叫「信息」（2026-12-08：面板里只有播放信息）
     val coreVisible = remember(play) { coreWordVisible(coreOptionsFor(play, g)) }
     val controller = play.controller
     val colors = Guga.colors
@@ -344,14 +344,13 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 for (p in PlayerPanel.WORDS) {
                     if (p == PlayerPanel.Eps && LocalPlayerEpisodes.current == null && snap.episodes.isEmpty()) continue
-                    if (p == PlayerPanel.Core && !coreVisible) continue
                     val value = when (p) {
                         PlayerPanel.Eps -> snap.item?.indexNumber?.let { "第 $it 集" }
                         PlayerPanel.Sub -> subtitleWordValue(snap)
                         PlayerPanel.Audio -> audioWordValue(snap)
                         PlayerPanel.Speed -> rateLabel(snap.rate)
                         PlayerPanel.Quality -> if (snap.maxBitrateMbps > 0) "${snap.maxBitrateMbps.toInt()} Mbps" else specLine(snap.resolved?.mediaSource)?.substringBefore(" · ") ?: "原画"
-                        PlayerPanel.Core -> engineShort(snap.engineId)
+                        PlayerPanel.Core -> if (coreVisible) engineShort(snap.engineId) else null
                         PlayerPanel.Dm -> if (danmakuUnconfigured) "未配置" else if (render.enabled) "开" else "关"
                         PlayerPanel.Next, PlayerPanel.Cast -> null
                     }
@@ -368,6 +367,7 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
                                 controls.bump()
                             }
                         },
+                        word = if (p == PlayerPanel.Core && !coreVisible) INFO_WORD else p.word,
                     )
                 }
             }

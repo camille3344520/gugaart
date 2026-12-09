@@ -1,5 +1,6 @@
 package com.gugaart.ui.tv.system
 
+import com.gugaart.ui.screens.home.HomeRows
 import com.gugaart.ui.update.updater
 import com.gugaart.ui.data.GugaPrefs
 import com.gugaart.ui.data.GugaSettingsStore
@@ -46,7 +47,6 @@ import com.gugugaga.app.settings.keysFromCodes
 import com.gugugaga.app.settings.playbackPrefs
 import com.gugugaga.app.settings.uiSettings
 import com.gugugaga.danmaku.settings.DanmakuFont
-import com.gugugaga.danmaku.settings.DanmakuWeight
 import com.gugugaga.ds.theme.UiMode
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -226,6 +226,32 @@ private fun toggledLangs(options: List<LangOption>, codes: List<String>, key: St
     return codesFromKeys(options, next, extraCodes(options, codes))
 }
 
+/** 首页栏目（2026-12-08）：显示哪几栏（多选）+ 栏目顺序（排顺序那一列）。电视的栏 = [HomeRows.TV]。 */
+private fun tvHomeRows(prefs: GugaPrefs, store: GugaSettingsStore): List<TvSetting> {
+    val rows = HomeRows.TV
+    val order = HomeRows.order(prefs.homeRowOrder, rows)
+    val shown = HomeRows.shown(prefs, rows)
+    fun name(id: String) = HomeRows.LABELS[id] ?: id
+    return listOf(
+        TvChoice(
+            "homeRows", "首页栏目", shown.joinToString(" › ") { name(it) }.ifEmpty { "都不显示" },
+            "${shown.size} 栏",
+            order.map { TvPick(name(it)) },
+            order.indices.filter { order[it] !in prefs.homeHidden }.toSet(),
+            "ROWS",
+            multi = true,
+        ) { i ->
+            val id = order[i]
+            store.update { it.copy(homeHidden = if (id in it.homeHidden) it.homeHidden - id else it.homeHidden + id) }
+        },
+        TvOrder(
+            "homeRowOrder", "栏目顺序", null,
+            order.map { it to name(it) }, "ORDER",
+            reset = { store.update { it.copy(homeRowOrder = null) } },
+        ) { list -> store.update { it.copy(homeRowOrder = list) } },
+    )
+}
+
 private fun langs(id: String, label: String, options: List<LangOption>, codes: List<String>, english: String, write: (List<String>) -> Unit): TvChoice {
     val keys = keysFromCodes(options, codes)
     return TvChoice(
@@ -277,7 +303,7 @@ fun tvSettingRows(
             one("mascot", "咕咕嘎嘎", null, MascotPref.entries.map { it to it.label }, prefs.mascot, "MASCOT") { m -> store.update { it.copy(mascot = m) } },
             TvHead("首页", "HOME"),
             TvToggle("coverAutoFlip", "封面自动轮播", null, prefs.coverAutoFlip) { on -> store.update { it.copy(coverAutoFlip = on) } },
-        )
+        ) + tvHomeRows(prefs, store)
     }
     GugaSection.Playback -> {
         val p = settings.playbackPrefs
@@ -299,6 +325,11 @@ fun tvSettingRows(
                 com.gugugaga.app.player.PLAYBACK_CACHE_CHOICES.map { it to com.gugugaga.app.player.playbackCacheLabel(it) },
                 com.gugugaga.app.player.PlaybackSettings.of(settings).cacheMiB ?: 0, "CACHE",
             ) { put(com.gugugaga.app.player.PLAYBACK_CACHE_KEY, JsonPrimitive(it)) },
+            one(
+                "prebufferSec", "预缓冲", "重开后生效",
+                com.gugugaga.app.player.PLAYBACK_PREBUFFER_CHOICES.map { it to com.gugugaga.app.player.playbackPrebufferLabel(it) },
+                com.gugugaga.app.player.PlaybackSettings.of(settings).prebufferSec ?: 0, "PREBUFFER",
+            ) { put(com.gugugaga.app.player.PLAYBACK_PREBUFFER_KEY, JsonPrimitive(it)) },
             TvChoice(
                 "defaultShader",
                 "默认着色器",
@@ -314,6 +345,8 @@ fun tvSettingRows(
             TvToggle("autoPlayNext", "自动播放下一集", null, p.autoPlayNext) { put("autoPlayNext", JsonPrimitive(it)) },
             TvToggle("creditsAutoNext", "片尾自动播下一集", null, prefs.creditsAutoNext) { on -> store.update { it.copy(creditsAutoNext = on) } },
             one("skipMarkers", "跳过片头 / 片尾", null, listOf("off" to "关闭", "button" to "显示按钮", "auto" to "自动跳过"), p.skipMarkers, "SKIP") { put("skipMarkers", JsonPrimitive(it)) },
+            // 片头片尾在线补齐（2026-12-08）：Emby 没有片头 / 片尾标记时查 TheIntroDB / IntroDB
+            TvToggle("onlineMarkers", "在线片头片尾", "Emby 没标记时在线查", com.gugugaga.app.player.PlaybackSettings.of(settings).onlineMarkers) { put("onlineMarkers", JsonPrimitive(it)) },
             one("seekStep", "快进 / 快退步长", null, SEEK_STEP_CHOICES_SEC.map { it to "$it 秒" }, p.seekStepSec, "STEP") { put("seekStepSec", JsonPrimitive(it)) },
             steps("defaultRate", "默认倍速", null, RATE_CHOICES, p.defaultRate, ::scaleText, "SPEED") { put("defaultRate", num(it)) },
             // 1.6 B1：播放时电视的刷新率跟片源帧率（只有电视有这一行；画报自己的键 matchFrameRate，默认开）
@@ -384,22 +417,20 @@ fun tvSettingRows(
             TvText("tmdb", "TMDB 令牌", "存在系统安全存储中", secrets?.tmdbToken.orEmpty(), "TMDB TOKEN", secret = true) { saveSecret(it, null) },
             TvHead("显示", "DISPLAY"),
             TvToggle("dm-enabled", "显示弹幕", null, r.enabled) { render("enabled", JsonPrimitive(it)) },
-            steps("dm-opacity", "不透明度", null, stepValues(0.1, 1.0, 0.05), r.opacity, ::percentText, "OPACITY") { render("opacity", num(it)) },
             steps("dm-fontScale", "字号", null, stepValues(0.5, 2.0, 0.05), r.fontScale, ::scaleText, "SIZE") { render("fontScale", num(it)) },
             steps("dm-speed", "滚动速度", null, stepValues(0.5, 2.0, 0.05), r.speed, ::scaleText, "SPEED") { render("speed", num(it)) },
             TvChoice(
                 "dm-area", "显示区域", if (areaChoice(r.area) == null) "现在是 ${percentText(r.area)}" else null, AREA_CHOICES.firstOrNull { it.first == areaChoice(r.area) }?.second ?: percentText(r.area),
                 AREA_CHOICES.map { TvPick(it.second) }, setOf(AREA_CHOICES.indexOfFirst { it.first == areaChoice(r.area) }).filter { it >= 0 }.toSet(), "AREA",
             ) { render("area", num(AREA_CHOICES[it].first)) },
-            steps("dm-max", "同屏上限", null, stepValues(0.0, 300.0, 10.0), r.maxOnScreen.toDouble(), { if (it == 0.0) "自动" else it.toInt().toString() }, "LIMIT") { render("maxOnScreen", JsonPrimitive(it.toInt())) },
             TvToggle("dm-scroll", "滚动弹幕", null, r.scroll) { mode("scroll", it) },
             TvToggle("dm-top", "顶部弹幕", null, r.top) { mode("top", it) },
             TvToggle("dm-bottom", "底部弹幕", null, r.bottom) { mode("bottom", it) },
+            // 电视弹幕的画法固定流畅优先（2026-12-08，上游 PlayerDanmaku forMode）：不透明度、粗细、描边阴影、同屏上限、性能档位、帧率上限都不给改，只留字号、字体
             TvHead("样式", "STYLE"),
             fonts?.danmaku?.let { list ->
                 TvChoice("dm-font", "字体", null, list.currentLabel(), list.map { TvPick(it.label, it.note) }, list.indices.filter { list[it].selected }.toSet(), "FONT") { list[it].pick() }
             } ?: one("dm-font", "字体", null, DanmakuFont.entries.map { it to it.label }, r.font, "FONT") { render("font", JsonPrimitive(it.id)) },
-            one("dm-weight", "粗细", null, DanmakuWeight.entries.map { it to it.label }, r.weight, "WEIGHT") { render("weight", JsonPrimitive(it.id)) },
             TvHead("匹配", "MATCHING"),
             TvToggle("autoMatch", "播放时自动匹配弹幕", null, dm.autoMatch) { put("autoMatch", JsonPrimitive(it)) },
             TvOrder(
@@ -408,11 +439,6 @@ fun tvSettingRows(
                 reset = { put("sourcePriority", jsonStrings(DEFAULT_DANMAKU_SOURCES)) },
             ) { put("sourcePriority", jsonStrings(it)) },
             steps("dm-offset", "时间偏移", null, stepValues(-30.0, 30.0, 0.5), r.offsetMs / 1000.0, { "${if (it > 0) "+" else ""}$it 秒" }, "OFFSET") { render("offsetMs", JsonPrimitive((it * 1000).toInt())) },
-            TvHead("性能", "PERFORMANCE"),
-            one("dm-perfTier", "性能档位", null, listOf("auto" to "自动", "low" to "低", "mid" to "中", "high" to "高"), r.perfTier, "TIER") { render("perfTier", JsonPrimitive(it)) },
-            one("dm-fpsCap", "帧率上限", null, listOf("auto", "30", "60", "90", "120").map { it to if (it == "auto") "自动" else "$it 帧" }, r.fpsCap, "FPS") {
-                render("fpsCap", if (it == "auto") JsonPrimitive("auto") else JsonPrimitive(it.toInt()))
-            },
             TvAction("dm-reset", "恢复默认的弹幕显示", null, "恢复默认", confirm = "再按一次确定：恢复默认") { put("render", DEFAULT_DANMAKU_RENDER_JSON) },
             TvInfo("dm-blockWords", "屏蔽词", if (r.blockWords.isEmpty()) "没有" else "${r.blockWords.size} 个", "在手机或电脑上编辑"),
         )

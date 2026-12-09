@@ -135,18 +135,26 @@ fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapshot, danma
             }
         }
         PlayerPanel.Core -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("panel-core")) {
-            PanelHeader(panel)
-            // 自动 · EXO · VLC · MPV（只列这台设备上真有的）；选了 = 只对这一部生效（按片记住，P1-1），在当前位置用它接着放
-            val settingsNow by g.settings.state.collectAsState()
-            val global = remember(settingsNow) { currentEnginePref(g) }
-            val pref = remember(settingsNow, snap.itemId, PlayerRestart.tick) { filmEnginePref(play, g) }
-            val running = engineShort(snap.engineId)
             val options = remember(play) { coreOptionsFor(play, g) }
-            for (o in options) {
-                PanelOption(o.label, o.pref == shownEnginePref(pref, snap.engineId), { PlayerRestart.switchEngine(play, g, o.pref) }, note = if (o.pref == com.gugugaga.app.player.EnginePref.Auto) "现在 $running" else o.note)
+            // 只有一个内核（iOS / macOS 只有 MPV）：这一格叫「信息」，面板里只有播放信息
+            val choosable = coreWordVisible(options)
+            if (choosable) PanelHeader(panel) else PanelHeader(panel, title = INFO_WORD, kicker = "INFO")
+            if (choosable) {
+                // 自动 · EXO · VLC · MPV（只列这台设备上真有的）；选了 = 只对这一部生效（按片记住，P1-1），在当前位置用它接着放
+                val settingsNow by g.settings.state.collectAsState()
+                val global = remember(settingsNow) { currentEnginePref(g) }
+                val pref = remember(settingsNow, snap.itemId, PlayerRestart.tick) { filmEnginePref(play, g) }
+                val running = engineShort(snap.engineId)
+                for (o in options) {
+                    PanelOption(o.label, o.pref == shownEnginePref(pref, snap.engineId), { PlayerRestart.switchEngine(play, g, o.pref) }, note = if (o.pref == com.gugugaga.app.player.EnginePref.Auto) "现在 $running" else o.note)
+                }
+                // 这一部和默认不一样时，底下一行「设为默认」：点了才改全局首选
+                if (pref != global) PanelLink("设为默认") { setEngineDefault(play, g, pref) }
+                PanelSection("播放信息")
             }
-            // 这一部和默认不一样时，底下一行「设为默认」：点了才改全局首选
-            if (pref != global) PanelLink("设为默认") { setEngineDefault(play, g, pref) }
+            // 播放信息（2026-12-08，PlayInfo.kt）：面板开着时每秒刷新
+            val speed by rememberNetSpeed(controller)
+            PanelInfo(rememberPlayInfo(controller, snap, speed))
         }
         PlayerPanel.Dm -> {
             val settings by danmaku.settingsState.collectAsState()

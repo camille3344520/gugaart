@@ -38,7 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -144,6 +146,15 @@ class TvRowState(lead: Int = 0) {
     var hasFocus by mutableStateOf(false)
         internal set
     internal val scroll = ScrollState(0)
+    /** 停着的那张的 key（[TvRow] 给了 `key` 才记）：列表重排后跟着它走。 */
+    internal var leadKey: Any? = null
+}
+
+/** 列表变了：停着的那张（[leadKey]）现在在第几张；不在了 / 没记 = null（照旧按序号）。纯函数，有单测。 */
+fun tvRowLeadAfter(keys: List<Any?>, leadKey: Any?, lead: Int): Int? {
+    if (leadKey == null) return null
+    val at = keys.indexOf(leadKey)
+    return at.takeIf { it >= 0 && it != lead }
 }
 
 /**
@@ -153,6 +164,9 @@ class TvRowState(lead: Int = 0) {
  *
  * 通栏放置（自己带左边 136 的页边）。[content] 画一张卡：`index`、条目、`lead`（是不是停在左起第一格的那张）。
  * 卡片用 [TvPosterCard] / [TvLandscapeCard]（或任何 `TvFocusable`）。
+ *
+ * [key]（2026-12-09）：列表会重排的栏（继续观看：刚看的那集排到最前）给它。停着的那张挪了位置，就跟着它走；焦点在这一栏就把焦点
+ * 也挪过去（滚到左起第一格、上面的介绍跟着换）。不给 = 照旧按序号。
  */
 @Composable
 fun <T> TvRow(
@@ -162,8 +176,16 @@ fun <T> TvRow(
     gap: Dp = TvKitSpec.ROW_GAP,
     start: Dp = TvSpec.LEFT,
     tag: String = "tv-row",
+    key: ((T) -> Any)? = null,
     content: @Composable (index: Int, item: T, lead: Boolean) -> Unit,
 ) {
+    val keys = if (key == null) null else items.map(key)
+    val requesters = remember { HashMap<Int, FocusRequester>() }
+    if (keys != null) LaunchedEffect(keys) {
+        val at = tvRowLeadAfter(keys, state.leadKey, state.lead) ?: return@LaunchedEffect
+        state.lead = at
+        if (state.hasFocus) runCatching { requesters[at]?.requestFocus() }
+    }
     TvSnap(start) {
         Row(
             modifier
@@ -180,7 +202,8 @@ fun <T> TvRow(
                 val a by animateFloatAsState(if (past) 0f else 1f, tween(remember(past) { if (TvPerfGovernor.degraded) 0 else TvKitSpec.FADE_MS }), label = "tv-row-fade")
                 Box(
                     Modifier
-                        .onFocusChanged { if (it.hasFocus) state.lead = i }
+                        .then(if (keys != null) Modifier.focusRequester(requesters.getOrPut(i) { FocusRequester() }) else Modifier)
+                        .onFocusChanged { if (it.hasFocus) { state.lead = i; state.leadKey = keys?.getOrNull(i) } }
                         .focusProperties { canFocus = state.hasFocus || i >= state.lead }
                         .then(if (past || a < 1f) Modifier.graphicsLayer { alpha = a } else Modifier)
                         .drawWithContent {

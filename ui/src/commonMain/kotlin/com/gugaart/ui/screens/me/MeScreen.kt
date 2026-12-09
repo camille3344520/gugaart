@@ -229,6 +229,14 @@ fun MeScreen(today: Today, onOpenFavs: (() -> Unit)? = null, onOpenSets: (() -> 
                 PageRow(++n, "下载", com.gugaart.ui.download.downloadsHint(dl.mine.map { it.entry })) { graph.nav.navigate(Route.History(com.gugaart.ui.download.DOWNLOADS_TAB)) }
                 Rule()
             }
+            // 观影统计（2026-12-08）：看完的片子多少小时、几部电影、几集剧 + 近 16 周的观影日历；取不到就不出
+            rememberWatchStats()?.let { st ->
+                SectionHeader("观影统计", "STATS", Modifier.padding(top = 26.dp))
+                WatchNumbers(st, MeSpec.STAT, Guga.type.caption, 28.dp, Modifier.padding(top = 14.dp))
+                WatchCalendar(st, 13.dp, 3.dp, Modifier.padding(top = 16.dp))
+                BasicText(calendarCaption(st), Modifier.padding(top = 8.dp, bottom = 18.dp), style = Guga.song(Guga.type.caption, color = colors.dim), maxLines = 1)
+                Rule()
+            }
             // 特别称号：一页两排六枚，左右滑翻页（拿到的排前面、彩色）；点一枚看拿法
             SectionHeader("特别称号", "SPECIAL", Modifier.padding(top = 26.dp), trailing = "${RankBoard.owned.size} / ${Specials.COUNT}")
             SpecialGrid(RankBoard.owned, Modifier.padding(top = 16.dp).testTag("me-specials"), columns = 6, badge = 46.dp, nameSize = 11.sp, rows = 2) { id -> RankBoard.special = SpecialNews(listOf(id), browse = true) }

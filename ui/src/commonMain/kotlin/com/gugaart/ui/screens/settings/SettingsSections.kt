@@ -3,6 +3,9 @@ package com.gugaart.ui.screens.settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import com.gugaart.ui.data.GugaSettingsStore
+import com.gugaart.ui.data.GugaPrefs
+import com.gugaart.ui.screens.home.HomeRows
 import com.gugaart.ui.update.updater
 import com.gugaart.ui.components.ConfirmSheet
 import com.gugaart.ui.screens.LocalPageState
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -163,6 +167,37 @@ internal fun AppearanceSection(pick: String?) {
     SettingRow("封面自动轮播", tag = "set-coverAutoFlip") {
         OnOff(prefs.coverAutoFlip, { on -> store.update { it.copy(coverAutoFlip = on) } })
     }
+    HomeRowsSetting(prefs, store, pick == "homeRows")
+}
+
+/** 首页栏目（2026-12-08）：每一栏 显示 / 不显示 + 上移 / 下移；这一端有的栏（[HomeRows.defaults]）。 */
+@Composable
+private fun HomeRowsSetting(prefs: GugaPrefs, store: GugaSettingsStore, startOpen: Boolean) {
+    val colors = Guga.colors
+    val type = Guga.type
+    val rows = HomeRows.defaults(Guga.uiMode)
+    val order = HomeRows.order(prefs.homeRowOrder, rows)
+    val shown = HomeRows.shown(prefs, rows)
+    var open by remember { mutableStateOf(startOpen) }
+    SettingRow("首页栏目", note = shown.joinToString(" › ") { HomeRows.LABELS[it] ?: it }.ifEmpty { "都不显示" }, tag = "set-homeRows", onClick = { open = !open }) {
+        ValueChevron("${shown.size} 栏", open)
+    }
+    if (!open) return
+    order.forEachIndexed { i, id ->
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 20.dp).testTag("home-row-$id"), verticalAlignment = Alignment.CenterVertically) {
+            BasicText((i + 1).toString(), Modifier.width(30.dp), style = Guga.numeral(type.row, colors.spot), maxLines = 1)
+            BasicText(HomeRows.LABELS[id] ?: id, Modifier.weight(1f), style = Guga.song(type.row * 0.96f), maxLines = 1)
+            OnOff(id !in prefs.homeHidden, { on -> store.update { it.copy(homeHidden = if (on) it.homeHidden - id else it.homeHidden + id) } })
+            Spacer(Modifier.width(12.dp))
+            MoveKeys(
+                i > 0, i < order.lastIndex,
+                { store.update { it.copy(homeRowOrder = HomeRows.moved(it, rows, id, -1)) } },
+                { store.update { it.copy(homeRowOrder = HomeRows.moved(it, rows, id, 1)) } },
+            )
+        }
+        Rule()
+    }
+    SettingRow("恢复默认") { ActionWord("恢复", { store.update { it.copy(homeRowOrder = null, homeHidden = emptySet()) } }) }
 }
 
 /* ------------------------------------------------------------------ 03 播放 */
@@ -235,6 +270,18 @@ internal fun PlaybackSection(pick: String?) {
         tag = "set-cacheMiB",
         startOpen = pick == "cache",
     )
+    // 预缓冲：上游的原生键 playback.prebufferSec（自动 = 各内核原来的；缓存满了就停）
+    val prebufferSec = com.gugugaga.app.player.PlaybackSettings.of(settings).prebufferSec ?: 0
+    PickRow(
+        "预缓冲",
+        com.gugugaga.app.player.playbackPrebufferLabel(prebufferSec),
+        com.gugugaga.app.player.PLAYBACK_PREBUFFER_CHOICES.map { PickOption(it, com.gugugaga.app.player.playbackPrebufferLabel(it)) },
+        listOf(prebufferSec),
+        { put(com.gugugaga.app.player.PLAYBACK_PREBUFFER_KEY, JsonPrimitive(it)) },
+        note = if (android && !ios) "重开后生效" else null,
+        tag = "set-prebufferSec",
+        startOpen = pick == "prebuffer",
+    )
     val gugaStore = rememberGugaStore()
     val gp by gugaStore.prefs.collectAsState()
     PickRow(
@@ -257,6 +304,10 @@ internal fun PlaybackSection(pick: String?) {
     SettingRow("片尾自动播下一集", tag = "set-creditsAutoNext") { OnOff(gp.creditsAutoNext, { on -> gugaStore.update { it.copy(creditsAutoNext = on) } }) }
     SettingRow("跳过片头 / 片尾", tag = "set-skipMarkers") {
         Segmented(listOf("off" to "关闭", "button" to "显示按钮", "auto" to "自动跳过"), p.skipMarkers, { put("skipMarkers", JsonPrimitive(it)) })
+    }
+    // 片头片尾在线补齐（2026-12-08）：Emby 没有片头 / 片尾标记时查 TheIntroDB / IntroDB（上游 OnlineMarkers.kt）
+    if (p.skipMarkers != "off") SettingRow("在线片头片尾", note = "Emby 没标记时在线查", tag = "set-onlineMarkers") {
+        OnOff(com.gugugaga.app.player.PlaybackSettings.of(settings).onlineMarkers, { put("onlineMarkers", JsonPrimitive(it)) })
     }
     SettingRow("快进 / 快退步长", tag = "set-seekStep") {
         Stepper(

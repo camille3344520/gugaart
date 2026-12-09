@@ -294,7 +294,7 @@ private val SEEK_THUMB_PHONE_W = 128.dp
 
 /** 一个功能词：宋体 700 的词 + 斜体的当前值。打开着的那个：专色 + 下划线（不靠颜色单独表达）。 */
 @Composable
-fun FunctionWord(panel: PlayerPanel, value: String?, active: Boolean, warn: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun FunctionWord(panel: PlayerPanel, value: String?, active: Boolean, warn: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, word: String = panel.word) {
     val colors = Guga.colors
     val press = rememberPressState()
     val ink = if (active) colors.spot else colors.ink
@@ -302,13 +302,13 @@ fun FunctionWord(panel: PlayerPanel, value: String?, active: Boolean, warn: Bool
         modifier
             .pressGraphics(press)
             .heightIn(min = 40.dp)
-            .pressable(press, label = panel.word + (value?.let { " $it" } ?: ""), onClick = onClick)
+            .pressable(press, label = word + (value?.let { " $it" } ?: ""), onClick = onClick)
             .drawBehind { if (active) drawLine(colors.spot, Offset(0f, size.height - 2.dp.toPx()), Offset(size.width, size.height - 2.dp.toPx()), 1.5.dp.toPx()) }
             .testTag(if (active) "word-on" else "word"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        BasicText(panel.word, style = Guga.song(15.sp, FontWeight.Bold, ink, letterSpacing = 0.12.em), maxLines = 1)
+        BasicText(word, style = Guga.song(15.sp, FontWeight.Bold, ink, letterSpacing = 0.12.em), maxLines = 1)
         if (value != null) BasicText(value, style = Guga.note(12.sp, if (active) colors.spot else colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
         // 弹幕匹配失败 / 没有弹幕：一个朱红小点（上游的 danmakuWarns）
         if (warn) Box(Modifier.size(5.dp).background(colors.seal, androidx.compose.foundation.shape.CircleShape))

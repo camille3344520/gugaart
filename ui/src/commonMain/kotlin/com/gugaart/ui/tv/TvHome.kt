@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.gugaart.ui.screens.home.HomeRows
 import com.gugaart.ui.Today
 import com.gugaart.ui.components.CoverFlow
 import com.gugaart.ui.components.CoverImage
@@ -610,62 +611,80 @@ private fun TvHomeDirectory(
             var first = true
             fun rowState(s: TvRowState): TvRowState = if (first) firstRow.also { first = false } else s
             fun number() = (++no).let { if (it < 10) "0$it" else it.toString() }
-            val hasResume = data.resume.isNotEmpty()
             val entryMem = g.focusMemory.recall(LocalWideNav.current.tv.entry)
             var rowsExpanded by remember { mutableStateOf(false) }
             if (inRows || (entryMem != null && !entryMem.startsWith("home-") && !entryMem.startsWith("cw-") && !entryMem.startsWith("new0-"))) {
                 rowsExpanded = true
             }
-            if (data.resume.isNotEmpty()) {
-                TvHomeSection(number(), "继续观看", "CONTINUE", "${data.resumeTotal} 部") {
-                    TvRow(data.resume, state = rowState(remember { TvRowState() }), tag = "tv-row-resume") { _, t, _ ->
-                        TvLandscapeCard(
-                            image = t.art.thumb ?: t.art.backdrop,
-                            title = t.displayName,
-                            sub = tocSubtitle(t, phone = false) + (t.pct?.let { " · $it%" } ?: ""),
-                            onClick = remember(t.id, t.positionSec) { { g.play(t.id, t.positionSec?.times(1000)) } },
-                            key = "cw-${t.id}",
-                            onLongClick = remember(t) { { TvLongPressMenu.open(t) } },
-                            onFocus = remember(t) { { onPreview(previewOfResume(t)) } },
-                            number = t.episodeNo?.let { "E$it" },
-                            progress = t.progress,
-                            caption = inRows,
-                            origin = TvKitSpec.LEAD_ORIGIN,
-                        )
-                    }
-                }
-            }
-            for ((b, band) in data.shelves.withIndex()) {
-                val n = number()
-                val st = rowState(remember { TvRowState() })
-                if (com.gugaart.ui.idle.LocalIdleClock.current == null || rowsExpanded || (!hasResume && b == 0)) {
-                    TvHomeSection(n, "${band.name}", band.kind.english, band.library?.titles?.let { "$it 部" } ?: "最近添加") {
-                        TvRow(band.titles, state = st, tag = "tv-row-new$b") { _, t, _ ->
-                            TvPosterCard(
-                                t, remember(t.id) { { g.open(t.id) } },
-                                key = "new$b-${t.id}",
-                                onLongClick = remember(t) { { TvLongPressMenu.open(t) } },
-                                onFocus = remember(t) { { onPreview(previewOfTitle(t)) } },
-                                origin = TvKitSpec.LEAD_ORIGIN,
-                            )
+            // 栏的顺序、隐藏的栏 = 设置 › 外观与界面 › 首页栏目（2026-12-08；默认：继续观看 / 电视剧 / 电影 / 动漫 / 综艺 / 媒体库）。
+            // 闲置钟表那一屏收着的时候只露第一栏（原来：继续观看，没有就第一个按类的栏）；媒体库照旧展开后才有
+            val homePrefs by com.gugaart.ui.screens.settings.rememberGugaStore().prefs.collectAsState()
+            val collapsed = com.gugaart.ui.idle.LocalIdleClock.current != null && !rowsExpanded
+            var anyRow = false
+            for (id in HomeRows.shown(homePrefs, HomeRows.TV)) androidx.compose.runtime.key(id) {
+                when (id) {
+                    HomeRows.RESUME -> {
+                        if (data.resume.isNotEmpty() && (!collapsed || !anyRow)) {
+                            anyRow = true
+                            TvHomeSection(number(), "继续观看", "CONTINUE", "${data.resumeTotal} 部") {
+                                TvRow(data.resume, state = rowState(remember { TvRowState() }), tag = "tv-row-resume", key = { it.id }) { _, t, _ ->
+                                    TvLandscapeCard(
+                                        image = t.art.thumb ?: t.art.backdrop,
+                                        title = t.displayName,
+                                        sub = tocSubtitle(t, phone = false) + (t.pct?.let { " · $it%" } ?: ""),
+                                        onClick = remember(t.id, t.positionSec) { { g.play(t.id, t.positionSec?.times(1000)) } },
+                                        key = "cw-${t.id}",
+                                        onLongClick = remember(t) { { TvLongPressMenu.open(t) } },
+                                        onFocus = remember(t) { { onPreview(previewOfResume(t)) } },
+                                        number = t.episodeNo?.let { "E$it" },
+                                        progress = t.progress,
+                                        caption = inRows,
+                                        origin = TvKitSpec.LEAD_ORIGIN,
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-            }
-            if (rowsExpanded && data.libraries.isNotEmpty()) {
-                TvHomeSection(number(), "媒体库", "LIBRARIES", "${data.libraries.size} 个") {
-                    TvRow(data.libraries, state = rowState(remember { TvRowState() }), tag = "tv-row-libs") { _, lib, _ ->
-                        val image = session?.client?.imageUrl(lib.id, ImageType.Primary, ImageUrlOptions(maxWidth = 960))
-                        TvLandscapeCard(
-                            image = image,
-                            title = lib.name,
-                            sub = lib.titles?.let { "$it 部" },
-                            onClick = remember(lib.id) { { g.nav.navigate(Route.Library(lib.id)) } },
-                            key = "lib-${lib.id}",
-                            onFocus = remember(lib, image) { { onPreview(previewOfLibrary(lib, image)) } },
-                            framing = Framing(0.5f, 0.3f),
-                            origin = TvKitSpec.LEAD_ORIGIN,
-                        )
+                    HomeRows.LIBS -> {
+                        if (rowsExpanded && data.libraries.isNotEmpty()) {
+                            TvHomeSection(number(), "媒体库", "LIBRARIES", "${data.libraries.size} 个") {
+                                TvRow(data.libraries, state = rowState(remember { TvRowState() }), tag = "tv-row-libs") { _, lib, _ ->
+                                    val image = session?.client?.imageUrl(lib.id, ImageType.Primary, ImageUrlOptions(maxWidth = 960))
+                                    TvLandscapeCard(
+                                        image = image,
+                                        title = lib.name,
+                                        sub = lib.titles?.let { "$it 部" },
+                                        onClick = remember(lib.id) { { g.nav.navigate(Route.Library(lib.id)) } },
+                                        key = "lib-${lib.id}",
+                                        onFocus = remember(lib, image) { { onPreview(previewOfLibrary(lib, image)) } },
+                                        framing = Framing(0.5f, 0.3f),
+                                        origin = TvKitSpec.LEAD_ORIGIN,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        val b = data.shelves.indexOfFirst { it.key == id }
+                        val band = data.shelves.getOrNull(b)
+                        if (band != null) {
+                            val n = number()
+                            val st = rowState(remember { TvRowState() })
+                            if (!collapsed || !anyRow) {
+                                anyRow = true
+                                TvHomeSection(n, "${band.name}", band.kind.english, band.library?.titles?.let { "$it 部" } ?: "最近添加") {
+                                    TvRow(band.titles, state = st, tag = "tv-row-new$b") { _, t, _ ->
+                                        TvPosterCard(
+                                            t, remember(t.id) { { g.open(t.id) } },
+                                            key = "new$b-${t.id}",
+                                            onLongClick = remember(t) { { TvLongPressMenu.open(t) } },
+                                            onFocus = remember(t) { { onPreview(previewOfTitle(t)) } },
+                                            origin = TvKitSpec.LEAD_ORIGIN,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

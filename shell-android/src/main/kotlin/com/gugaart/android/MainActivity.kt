@@ -278,7 +278,7 @@ class MainActivity : ComponentActivity() {
         }
         applyDebugExtras(intent, graph, first = true)
         // 1.6 B1：匹配片源帧率（只在电视上）——界面说要合哪个帧率，这里挑显示模式写进窗口；null = 写回进播放器之前的值
-        if (tv) com.gugaart.ui.player.FrameRateMatch.host = { fps -> runOnUiThread { applyFrameRate(fps) } }
+        if (tv) com.gugaart.ui.player.FrameRateMatch.host = { fps, minHz -> runOnUiThread { applyFrameRate(fps, minHz) } }
         if (tv) {
             // 1.6 B4：系统首页的「继续观看」（Watch Next）；没有 TvProvider 的电视上 host 自己什么都不做
             val watchNext = WatchNextHost(applicationContext)
@@ -359,8 +359,9 @@ class MainActivity : ComponentActivity() {
     /**
      * 1.6 B1：按片源帧率切显示模式（`preferredDisplayModeId`，API 23+；电视 minSdk 28）。[fps] = null：切回进播放器之前的模式。
      * 只在同分辨率的模式里挑（`pickDisplayMode`）；电视只报一个模式 / 没有合拍的 = 不切。每一次都打一行日志（`[fps]`），真机验收看它和 `dumpsys display`。
+     * [minHz]：低于它的模式不挑（弹幕开着 = `DANMAKU_MIN_HZ`）。
      */
-    private fun applyFrameRate(fps: Double?) {
+    private fun applyFrameRate(fps: Double?, minHz: Float = 0f) {
         val attrs = window.attributes
         if (fps == null) {
             val before = modeBeforePlay ?: run {
@@ -378,10 +379,10 @@ class MainActivity : ComponentActivity() {
         val cur = display.mode
         val modes = display.supportedModes.map { com.gugaart.ui.player.DisplayModeInfo(it.modeId, it.physicalWidth, it.physicalHeight, it.refreshRate) }
         val current = com.gugaart.ui.player.DisplayModeInfo(cur.modeId, cur.physicalWidth, cur.physicalHeight, cur.refreshRate)
-        val id = com.gugaart.ui.player.pickDisplayMode(modes, current, fps)
+        val id = com.gugaart.ui.player.pickDisplayMode(modes, current, fps, minHz)
         val list = modes.joinToString(" ") { "${it.id}:${it.width}x${it.height}@${it.refreshRate}" }
         if (id == null || (id == cur.modeId && modeBeforePlay == null)) {
-            Log.i(TAG, "[fps] source=$fps keep mode=${cur.modeId}@${cur.refreshRate} modes=[$list]")
+            Log.i(TAG, "[fps] source=$fps min=$minHz keep mode=${cur.modeId}@${cur.refreshRate} modes=[$list]")
             // 上一集切过、这一集没有合拍的模式：回到原来的
             if (id == null && modeBeforePlay != null) applyFrameRate(null)
             return
@@ -389,7 +390,7 @@ class MainActivity : ComponentActivity() {
         if (modeBeforePlay == null) modeBeforePlay = attrs.preferredDisplayModeId
         attrs.preferredDisplayModeId = id
         window.attributes = attrs
-        Log.i(TAG, "[fps] source=$fps switch ${cur.modeId}@${cur.refreshRate} -> $id modes=[$list]")
+        Log.i(TAG, "[fps] source=$fps min=$minHz switch ${cur.modeId}@${cur.refreshRate} -> $id modes=[$list]")
     }
 
     /** 没人接住的异常：写进运行日志；主线程上的仍然交还给系统（吞掉会留下一个死掉的窗口）。 */

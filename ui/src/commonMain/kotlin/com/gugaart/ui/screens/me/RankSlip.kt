@@ -108,6 +108,7 @@ fun RankHost(live: Boolean, tv: Boolean) {
             }
             val store = RankStore(g.deps.local)
             val account = RankStore.accountOf(s.serverId, s.userId)
+            RankBoard.keepFacts(account, facts)
             val before = store.announced(account)
             val total = facts.total
             val level = Ranks.levelOf(total)

@@ -218,6 +218,19 @@ class MpvBackend(
     /** 网速 (T06): mpv's own `cache-speed`, polled once a second by the engine; null while mpv cannot answer. */
     override suspend fun sampleThroughput(): Double? = host.engine.cacheSpeed()
 
+    /** 播放信息（2026-12-08）：mpv 的硬解 / 软解、丢帧、屏幕刷新率；mpv 答不上来 = null。 */
+    override suspend fun sampleStats(): com.gugugaga.app.player.EngineStats? {
+        suspend fun p(name: String): String? = try {
+            (host.engine.getProperty(name) as? kotlinx.serialization.json.JsonPrimitive)?.content
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+        val s = com.gugugaga.app.player.mpvStats(p("hwdec-current"), p("frame-drop-count"), p("decoder-frame-drop-count"), p("display-fps"))
+        return s.takeIf { it != com.gugugaga.app.player.EngineStats() }
+    }
+
     /** What this mpv starts with ([MPV_DEFAULT_SUB_FONT], its own defaults of the numeric sub options): read once. */
     private var subBase: MpvSubBase? = null
 
@@ -246,6 +259,7 @@ class MpvBackend(
                         httpProxy = o.httpProxy,
                         audioSpdif = passthrough?.let { on -> if (on()) MPV_SPDIF_CODECS else "" },
                         cacheMiB = o.cacheMiB,
+                        prebufferSec = o.prebufferSec,
                     ),
                 )
             }

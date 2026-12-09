@@ -180,6 +180,17 @@ class RankStore(private val local: LocalStore) {
 object RankBoard {
     var news: RankNews? by mutableStateOf(null)
 
+    /** 最近一次数的「看完的记录」（[factsFor] 那个账号的；观影统计用，[rememberWatchStats]）。 */
+    var facts: WatchFacts? by mutableStateOf(null)
+        private set
+    var factsFor: String? by mutableStateOf(null)
+        private set
+
+    fun keepFacts(account: String, f: WatchFacts) {
+        facts = f
+        factsFor = account
+    }
+
     /** 特别称号的纸片（等级纸片收起后再出）。 */
     var special: SpecialNews? by mutableStateOf(null)
 

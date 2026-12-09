@@ -461,11 +461,12 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
                 scope.launchFocus(g.focus, "pr-core")
             }, button = true) { },
         )
+        // 电视弹幕的画法固定流畅优先（2026-12-08）：这里只调字号、字体（粗细、透明度、描边阴影不给改）
         PlayerPanel.Dm -> listOf(
-            ExtraRow("pr-dm-font", "弹幕字体", "FONT", dmFonts.map { it.label }, dmFonts.indexOfFirst { it.selected }.coerceAtLeast(0), dmFonts.firstOrNull { it.selected }?.note) { i -> dmFonts.getOrNull(i)?.pick?.invoke() },
-            ExtraRow("pr-dm-weight", "弹幕粗细", "WEIGHT", com.gugugaga.danmaku.settings.DanmakuWeight.entries.map { it.label }, com.gugugaga.danmaku.settings.DanmakuWeight.entries.indexOf(render.weight).coerceAtLeast(0), null) { i ->
-                danmaku.updateRender("weight" to JsonPrimitive(com.gugugaga.danmaku.settings.DanmakuWeight.entries[i].id))
+            ExtraRow("pr-dm-size", "弹幕字号", "SIZE", com.gugaart.ui.data.SUB_SCALES.map { com.gugaart.ui.screens.settings.scaleText(it) }, nearestScale(render.fontScale), null) { i ->
+                danmaku.updateRender("fontScale" to JsonPrimitive(com.gugaart.ui.data.SUB_SCALES[i]))
             },
+            ExtraRow("pr-dm-font", "弹幕字体", "FONT", dmFonts.map { it.label }, dmFonts.indexOfFirst { it.selected }.coerceAtLeast(0), dmFonts.firstOrNull { it.selected }?.note) { i -> dmFonts.getOrNull(i)?.pick?.invoke() },
         )
         else -> emptyList()
     }
@@ -811,6 +812,8 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
                             for (x in extrasOf(p)) {
                                 TvPanelRow(p, x.values, x.index, x.detail, deferred = x.pick != null && x.index != x.current, onOk = { x.ok?.invoke() ?: x.apply(x.index) }, rowKey = x.key, word = x.word, english = x.english, sub = true, free = x.step != null, button = x.button)
                             }
+                            // 播放信息（2026-12-08，PlayInfo.kt）：焦点在「内核」那几行时列在它下面；只读，遥控器不停在这里
+                            if (p == PlayerPanel.Core && g.focus.lastFocusedKey?.startsWith("pr-core") == true) TvPlayInfo(controller, snap, speed.value)
                         }
                         }
                     }
@@ -1431,3 +1434,19 @@ private fun TvPlayerError(play: PlaySession, snap: PlayerSnapshot, onManualRetry
 }
 /** 字号的那一列里，[scale] 落在第几档。 */
 private fun nearestScale(scale: Double): Int = com.gugaart.ui.data.SUB_SCALES.indices.minBy { kotlin.math.abs(com.gugaart.ui.data.SUB_SCALES[it] - scale) }
+
+/** 播放信息（2026-12-08）：「内核」一行下面的只读几行——左边名、右边值。每秒刷新（[com.gugaart.ui.player.rememberPlayInfo]）。 */
+@Composable
+private fun TvPlayInfo(controller: com.gugugaga.app.player.PlayController, snap: PlayerSnapshot, speed: String?) {
+    val colors = Guga.colors
+    val rows = com.gugaart.ui.player.rememberPlayInfo(controller, snap, speed)
+    // 「内核」常在页边最底下：信息一出来就把这一栏滚上来（焦点行跟着上移，还看得见）
+    val into = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(rows.size) { into.bringIntoView() }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(into).padding(start = 24.dp, top = 10.dp, bottom = 14.dp).testTag("play-info")) {
+        for (r in rows) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("play-info-${r.key}"), verticalAlignment = Alignment.CenterVertically) {
+            BasicText(r.label, Modifier.width(96.dp), style = Guga.song(20.sp, color = colors.dim), maxLines = 1)
+            BasicText(r.value, Modifier.weight(1f), style = Guga.song(22.sp, color = colors.ink), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
+}

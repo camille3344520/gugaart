@@ -220,11 +220,11 @@ private fun GugaartRoot(graph: AppGraph, windowSize: DpSize?) {
     val settingsSink = com.gugaart.ui.screens.settings.LocalGugaSettingsSink.current
     androidx.compose.runtime.SideEffect { settingsSink?.invoke(store) }
     val prefs by store.prefs.collectAsState()
-    // 弹幕的画报默认（区域 10 %、字号 150 %）：只在第一次启动、这两项还是上游默认时写一次（data/DanmakuDefaults.kt）
+    // 弹幕的画报默认（区域 10 %、字号 150 %；电视再加不透明度 100 %、描边）：只在第一次启动、这几项还是上游默认时写一次（data/DanmakuDefaults.kt）
     LaunchedEffect(store) {
         if (!store.prefs.value.danmakuSeeded) {
             val stored = (graph.settings.value["danmaku"] as? kotlinx.serialization.json.JsonObject)?.get("render") as? kotlinx.serialization.json.JsonObject
-            com.gugaart.ui.data.DanmakuDefaults.seed(stored)?.let { graph.settings.patch("danmaku", "render" to it) }
+            com.gugaart.ui.data.DanmakuDefaults.seed(stored, tv = graph.deps.uiMode == UiMode.Tv)?.let { graph.settings.patch("danmaku", "render" to it) }
             store.update { it.copy(danmakuSeeded = true) }
         }
         if (!store.prefs.value.subLangsSeeded) {

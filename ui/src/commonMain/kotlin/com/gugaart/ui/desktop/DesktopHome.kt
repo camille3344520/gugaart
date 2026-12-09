@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.min
 import com.gugaart.ui.Today
+import com.gugaart.ui.screens.home.HomeRows
 import com.gugaart.ui.components.CoverFlow
 import com.gugaart.ui.components.CoverImage
 import com.gugaart.ui.components.FullBleed
@@ -284,6 +286,10 @@ private fun DesktopHome(data: HomeData, today: Today, onRefresh: () -> Unit) {
 
     // 预置状态（测试 / 截图）
     val state = preset.state
+    // 首页栏目（2026-12-08）：设置里排的顺序、隐藏的栏
+    val homePrefs by com.gugaart.ui.screens.settings.rememberGugaStore().prefs.collectAsState()
+    val shown = com.gugaart.ui.screens.home.HomeRows.shown(homePrefs, com.gugaart.ui.screens.home.HomeRows.DESKTOP)
+    val sections = remember(data, shown) { homeSections(data, shown) }
     LaunchedEffect(state) { if (state == "mid") flow.anim.snapTo((preset.homeIssue + 0.45f).coerceAtMost((covers.size - 1).toFloat())) }
     LaunchedEffect(state, issue?.id) { if (state == "fav" && issue != null) chrome.favorites[issue.seriesId ?: issue.id] = true }
     val stateAnchor = when (state) {
@@ -300,7 +306,7 @@ private fun DesktopHome(data: HomeData, today: Today, onRefresh: () -> Unit) {
         LaunchedEffect(scroll) {
             snapshotFlow { scroll.isScrollInProgress to scroll.value }.collectLatest { (moving, v) ->
                 if (moving) return@collectLatest
-                val toc = anchors["toc"]?.let { it - navPx } ?: return@collectLatest
+                val toc = anchors[sections.firstOrNull()?.key ?: "toc"]?.let { it - navPx } ?: return@collectLatest
                 val to = homeSnapTarget(v.toFloat(), toc) ?: return@collectLatest
                 delay(140)
                 scroll.animateScrollTo(to.toInt())
@@ -309,7 +315,6 @@ private fun DesktopHome(data: HomeData, today: Today, onRefresh: () -> Unit) {
     }
 
     val spreadH = win.height.coerceAtLeast(Guga.rem(DeskHomeSpec.SPREAD_MIN))
-    val sections = remember(data) { homeSections(data) }
 
     DesktopPage(bleed = issue != null, scroll = scroll, bottom = Guga.rem(12f), modifier = Modifier.testTag("desktop-home")) {
         if (issue != null) {
@@ -453,7 +458,7 @@ private fun DesktopHome(data: HomeData, today: Today, onRefresh: () -> Unit) {
         // ---- 目录区 ----
         Column(Modifier.fillMaxWidth()) {
             var first = true
-            for (s in sections) {
+            for (s in sections) androidx.compose.runtime.key(s.key) {
                 val top = if (first) 0.dp else dimens.sectionGap
                 first = false
                 when (s) {
@@ -538,14 +543,16 @@ private sealed interface HomeSection {
     }
 }
 
-private fun homeSections(data: HomeData): List<HomeSection> {
+private fun homeSections(data: HomeData, shown: List<String>): List<HomeSection> {
     val out = ArrayList<HomeSection>()
     fun no() = Rules.episodeNo(out.size + 1)
-    if (data.resume.isNotEmpty()) out += HomeSection.Resume(no(), data.resumeTotal)
-    if (data.arrivals.isNotEmpty()) out += HomeSection.Latest(no())
-    if (data.libraries.isNotEmpty()) out += HomeSection.Libraries(no(), data.libraries.size)
-    // 按类排的栏：电视剧 / 电影 / 动漫 / 综艺（空的不出现）
-    for (sh in data.shelves) out += HomeSection.Shelf(no(), sh)
+    // 按设置里的顺序（默认：继续观看 / 最近添加 / 媒体库 / 电视剧 / 电影 / 动漫 / 综艺）；空的、隐藏的不出现
+    for (id in shown) when (id) {
+        HomeRows.RESUME -> if (data.resume.isNotEmpty()) out += HomeSection.Resume(no(), data.resumeTotal)
+        HomeRows.LATEST -> if (data.arrivals.isNotEmpty()) out += HomeSection.Latest(no())
+        HomeRows.LIBS -> if (data.libraries.isNotEmpty()) out += HomeSection.Libraries(no(), data.libraries.size)
+        else -> data.shelves.firstOrNull { it.key == id }?.let { out += HomeSection.Shelf(no(), it) }
+    }
     return out
 }
 

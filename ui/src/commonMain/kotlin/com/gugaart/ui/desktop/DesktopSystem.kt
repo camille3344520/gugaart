@@ -176,6 +176,18 @@ fun DesktopMeScreen(today: Today, tab: String?) {
                     }
                 }
             }
+            // ---- 观影统计（2026-12-08）：小时 / 电影 / 剧集 + 近 16 周的观影日历；取不到就不出
+            com.gugaart.ui.screens.me.rememberWatchStats()?.let { st ->
+                Rule()
+                Row(Modifier.fillMaxWidth().padding(vertical = Guga.rem(1.8f)).testTag("me-watch"), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.width(Guga.rem(16f))) {
+                        BasicText("观影统计", style = Guga.song(rsp(2.2f), FontWeight.Black, letterSpacing = 0.1.em), maxLines = 1)
+                        BasicText(com.gugaart.ui.screens.me.calendarCaption(st), Modifier.padding(top = Guga.rem(0.4f)), style = Guga.note(rsp(1.3f), colors.dim), maxLines = 1)
+                    }
+                    com.gugaart.ui.screens.me.WatchNumbers(st, rsp(3.2f), rsp(1.3f), Guga.rem(3.6f), Modifier.weight(1f))
+                    com.gugaart.ui.screens.me.WatchCalendar(st, Guga.rem(1.3f), Guga.rem(0.3f))
+                }
+            }
             // ---- 特别称号：一页一排十二枚，左右翻页（拿到的排前面、彩色）；点一枚看拿法
             Rule()
             Row(Modifier.fillMaxWidth().padding(vertical = Guga.rem(1.8f)).testTag("me-specials"), verticalAlignment = Alignment.CenterVertically) {
@@ -351,8 +363,8 @@ fun DesktopSettingsScreen(section: String?, today: Today) {
     )
     var advOpen by remember { mutableStateOf(sec.advanced || licenses) }
     LaunchedEffect(sec, licenses) { if (sec.advanced || licenses) advOpen = true }
-    // 截图预置 `dd`：首选引擎的选择器推开着（纸面语言，推开不盖）
-    val pageState = LocalPageState.current ?: "pick=engine".takeIf { preset.state == "dd" }
+    // 截图预置 `dd`：首选引擎的选择器推开着（纸面语言，推开不盖）；`pick=<哪一个>`：那一个推开着
+    val pageState = LocalPageState.current ?: "pick=engine".takeIf { preset.state == "dd" } ?: preset.state?.takeIf { it.startsWith("pick=") }
     val pick = pageStateOf(pageState, "pick")
     DesktopPage(Modifier.testTag(if (licenses) "desktop-settings-licenses" else "desktop-settings-${sec.key}")) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Guga.dimens.margin)) {

@@ -205,7 +205,7 @@ fun chapterAt(ms: Double, introEndMs: Double?, creditsStartMs: Double?): String?
 @Composable
 fun DesktopPlayer(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
     val g = LocalGraph.current
-    // P2-9：能选的内核不到两个（macOS 只有 MPV）时不显示「内核」
+    // P2-9：能选的内核不到两个（macOS 只有 MPV）时这一格不叫「内核」，叫「信息」（2026-12-08：面板里只有播放信息）
     val coreVisible = remember(play) { com.gugaart.ui.player.coreWordVisible(com.gugaart.ui.player.coreOptionsFor(play, g)) }
     val controller = play.controller
     val colors = Guga.colors
@@ -573,14 +573,13 @@ fun DesktopPlayer(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
                             for (p in PlayerPanel.WORDS) {
                                 if (p == PlayerPanel.Eps && com.gugaart.ui.player.LocalPlayerEpisodes.current == null && snap.episodes.isEmpty()) continue
-                                if (p == PlayerPanel.Core && !coreVisible) continue
                                 val value = when (p) {
                                     PlayerPanel.Eps -> snap.item?.indexNumber?.let { n -> com.gugaart.ui.player.LocalPlayerEpisodes.current?.season?.number?.let { s -> "第 $s 季 · 第 $n 集" } ?: "第 $n 集" }
                                     PlayerPanel.Sub -> com.gugaart.ui.player.subtitleWordValue(snap)
                                     PlayerPanel.Audio -> com.gugaart.ui.player.audioWordValue(snap)
                                     PlayerPanel.Speed -> rateLabel(snap.rate)
                                     PlayerPanel.Quality -> if (snap.maxBitrateMbps > 0) "${snap.maxBitrateMbps.toInt()} Mbps" else specLine(snap.resolved?.mediaSource)?.substringBefore(" · ") ?: "原画"
-                                    PlayerPanel.Core -> com.gugaart.ui.player.engineShort(snap.engineId)
+                                    PlayerPanel.Core -> if (coreVisible) com.gugaart.ui.player.engineShort(snap.engineId) else null
                                     PlayerPanel.Dm -> if (danmakuUnconfigured) "未配置" else if (render.enabled) "开" else "关"
                                     PlayerPanel.Next, PlayerPanel.Cast -> null
                                 }
@@ -592,6 +591,7 @@ fun DesktopPlayer(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots)
                                     iconOnly = win.width.value < 1280f,
                                     warn = p == PlayerPanel.Dm && (danmakuUnconfigured || slots.danmakuWarns?.invoke() == true),
                                     forceValue = p == PlayerPanel.Dm && danmakuUnconfigured,
+                                    word = if (p == PlayerPanel.Core && !coreVisible) com.gugaart.ui.player.INFO_WORD else p.word,
                                 ) {
                                     if (p == PlayerPanel.Dm && danmakuUnconfigured) {
                                         g.nav.navigate(Route.Settings("danmaku"))
@@ -780,7 +780,7 @@ private fun DockKey(label: String, big: Boolean = false, enabled: Boolean = true
 
 /** 一个功能词：图标 + 词 + 斜体的当前值；打开着的 / 悬停 = 反白。[compact] 不写当前值；[iconOnly]（很窄）只剩图标。 */
 @Composable
-private fun DockWord(panel: PlayerPanel, value: String?, active: Boolean, compact: Boolean, iconOnly: Boolean, warn: Boolean, forceValue: Boolean = false, onClick: () -> Unit) {
+private fun DockWord(panel: PlayerPanel, value: String?, active: Boolean, compact: Boolean, iconOnly: Boolean, warn: Boolean, forceValue: Boolean = false, word: String = panel.word, onClick: () -> Unit) {
     val colors = Guga.colors
     val press = rememberPressState()
     val hover = rememberHover()
@@ -788,13 +788,13 @@ private fun DockWord(panel: PlayerPanel, value: String?, active: Boolean, compac
     val ink = if (on) colors.onInk else colors.ink
     Row(
         Modifier.height(Guga.rem(4f)).hover(hover).pressGraphics(press).then(if (on) Modifier.background(colors.ink) else Modifier)
-            .deskFocusRing(press).pressable(press, label = panel.word + (value?.let { " $it" } ?: ""), onClick = onClick).padding(horizontal = Guga.rem(if (iconOnly) 0.55f else if (compact) 0.55f else 1.2f)).testTag(if (active) "word-on" else "word"),
+            .deskFocusRing(press).pressable(press, label = word + (value?.let { " $it" } ?: ""), onClick = onClick).padding(horizontal = Guga.rem(if (iconOnly) 0.55f else if (compact) 0.55f else 1.2f)).testTag(if (active) "word-on" else "word"),
         verticalAlignment = Alignment.CenterVertically,
         // 七个功能词（多了「内核」）：窄一点的窗口里字和图标挨近些，免得最后一个被挤掉
         horizontalArrangement = Arrangement.spacedBy(Guga.rem(if (compact) 0.35f else 0.7f)),
     ) {
         Icon(WORD_ICONS.getValue(panel), ink, Guga.rem(2f))
-        if (!iconOnly) BasicText(panel.word, style = Guga.song(Guga.player.dock, FontWeight.SemiBold, ink), maxLines = 1)
+        if (!iconOnly) BasicText(word, style = Guga.song(Guga.player.dock, FontWeight.SemiBold, ink), maxLines = 1)
         if (!iconOnly && (!compact || forceValue) && value != null) BasicText(value, style = Guga.note(Guga.player.dockValue, if (on) colors.onInk else colors.dim), maxLines = 1)
         if (warn) Box(Modifier.size(Guga.rem(0.5f)).background(colors.seal, CircleShape))
     }

@@ -257,6 +257,8 @@ fun rememberPlaySession(route: Route.Play): PlaySession? {
                 },
                 log = { level, message -> g.log.add(level, message) },
                 scrubDwellMs = { g.scrubDwellMs },
+                // 片头片尾在线补齐：Emby 没有标记时按 TMDB / IMDb 编号查 TheIntroDB / IntroDB（TVBox 的片子没有编号，不查）
+                onlineMarkers = if (tvbox != null) null else com.gugugaga.app.player.OnlineMarkersSource::fetch,
             ),
             restart ?: (if (remote != null && handoff != null) PlayRequest(remote.itemId, handoff.mediaSourceId, handoff.startMs) else null)
                 ?: PlayRequest(route.id, route.mediaSourceId, route.startMs, route.audio, route.subtitle),
