@@ -11,6 +11,14 @@
       "iconURL": "https://raw.githubusercontent.com/camille3344520/gugaart/main/shell-ios/xcode/Gugaart/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
       "versions": [
         {
+          "version": "2.2.0",
+          "date": "2026-12-11T19:42:05Z",
+          "localizedDescription": "这一版加了定时关闭、AI 字幕翻译、简繁转换、应用锁、花絮与防剧透、手机扫码登录电视、只听声音和弹幕避开人物，还修了几处老问题。",
+          "downloadURL": "https://github.com/camille3344520/gugaart/releases/download/v2.2.0/gugaart-2.2.0-ios-unsigned.ipa",
+          "size": 60780590,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "2.1.1",
           "date": "2026-12-09T00:58:28Z",
           "localizedDescription": "这一版加了在线片头片尾、播放信息、预缓冲、首页栏目和观影统计；电视的弹幕改成固定的流畅画法。\n2.1.0 打了标签但没有单独发布，内容都在这一版里。",
