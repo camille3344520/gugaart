@@ -36,6 +36,8 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSFaceIDUsageDescription</key>
+	<string>用面容 ID 解开应用锁</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>用来连接你家里局域网上的 Emby 服务器，以及找到可以投屏的电视。</string>
 	<key>UIApplicationSceneManifest</key>

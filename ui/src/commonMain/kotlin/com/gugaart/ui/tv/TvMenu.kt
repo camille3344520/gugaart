@@ -1,5 +1,6 @@
 package com.gugaart.ui.tv
 
+import com.gugaart.ui.screens.hideFromResume
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -177,6 +178,8 @@ object TvLongPressMenu {
             if (t.kind != Kind.Person) {
                 add(TvMenuAction("fav", if (fav) "取消收藏" else "收藏", GuguIcon.Heart, stay = true) { g.toggleFavorite(chrome, favId, fav) })
                 if (t.kind != Kind.BoxSet) add(TvMenuAction("played", if (played) "标记未看" else "标记已看", GuguIcon.Check, stay = true) { g.togglePlayed(chrome, t.id, played) })
+                // 2.2：看了一半的才有；进度留着，只是首页不再列它
+                if (playable && t.progress > 0f && !played) add(TvMenuAction("hide-resume", "从继续观看移除", GuguIcon.X) { g.hideFromResume(chrome, t.id) })
             }
             addAll(more)
             if (manage) {

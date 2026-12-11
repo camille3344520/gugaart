@@ -24,7 +24,7 @@ internal object AcceptScenarios {
     /** 输入框里打的：一个带 `/` `:` `?` `=` `.` 的地址 + 三个字母（j f k 在播放器里是快进 / 全屏 / 暂停——漏出去了一看就知道，也不写服务器）。 */
     const val PROBE_TEXT = "http://a.b/c?d=1jfk"
 
-    val NAMES = listOf("window", "input", "keys", "browse", "play", "nowplaying", "menu", "dock", "keychain", "pip", "error-nolib", "subs-first", "sub-switch", "shader", "subtitle-search", "search141", "sub-style", "specials141", "servers150", "sources150", "switchback150", "serversettings150", "remote150", "season151", "dmjit") // DMJIT-TEMP
+    val NAMES = listOf("window", "input", "keys", "browse", "play", "nowplaying", "menu", "dock", "keychain", "pip", "error-nolib", "subs-first", "sub-switch", "shader", "subtitle-search", "search141", "sub-style", "specials141", "servers150", "sources150", "switchback150", "serversettings150", "remote150", "season151", "v22", "dmjit") // DMJIT-TEMP
 
     fun all(host: AcceptHost): List<Scenario> = listOf(
         Scenario("dmjit", "danmaku jitter probe (temp)", emptyList(), 900) { DmJitterProbe.run(it) }, // DMJIT-TEMP
@@ -52,6 +52,7 @@ internal object AcceptScenarios {
         Scenario("serversettings150", "1.5.0 设置 › 播放 › 多台服务器：关「从其它服务器找片源」后详情页只剩本台的源（要 --mock-servers 预存三台）", listOf("A2"), 300) { serverSettings150(it) },
         Scenario("remote150", "1.5.0 播放器画质面板「版本」：换到别台从当前位置接着放；停掉那台再换 → 「换到「X」失败」4 秒后消失（要 --mock-servers 预存三台 + GUGAART_ACCEPT_STOP）", listOf("A2"), 600) { remote150(it) },
         Scenario("season151", "1.5.1 多季的剧默认搜这一季：头文字D 第 6 季第 3 集，弹幕来源框里是「头文字D 第六季」、这一季的候选在前、快捷词；字幕「换个名字搜」带季集（要 Mock 里有六季的头文字D + GUGAART_ACCEPT_DANMAKU 假弹幕服务器）", listOf("D04", "P06"), 420) { season151(it) },
+        Scenario("v22", "2.2：转成简体、AI 翻译（本机假接口）、预告与花絮、防剧透、应用锁、弹幕避开人物（只在 Mock 上跑）", listOf("P06", "B07"), 600) { AcceptV22.run(it) },
     )
 
     // ================================================================== 1. 窗口外观

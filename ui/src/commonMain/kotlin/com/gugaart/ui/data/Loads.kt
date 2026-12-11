@@ -187,6 +187,8 @@ fun <T> rememberLoadSteps(vararg keys: Any?, loader: suspend (EmbyClient, emit: 
             throw e
         } catch (e: Exception) {
             load.error = friendlyError(e)
+            // 2.2：本台连不上（换了网络）——会话去主地址 / 备用线路里找一条通的，换过去后这里随客户端重新取
+            if (remote == null && com.gugugaga.app.session.isUnreachable(e)) graph.session.reportUnreachable()
         } finally {
             load.refreshing = false
             load.showSkeleton = false

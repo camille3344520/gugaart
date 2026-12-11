@@ -59,10 +59,20 @@ object LocalSubtitles {
         all = emptyList()
     }
 
+    /** 换掉一条的文字（2.2 AI 翻译边翻边换）；没有这一条 = null。 */
+    fun replace(index: Int, text: String): LocalSubtitle? {
+        val i = all.indexOfFirst { it.index == index }
+        if (i < 0) return null
+        val n = all[i].copy(text = text)
+        all = all.toMutableList().also { it[i] = n }
+        return n
+    }
+
     /** 这一条给内核的地址；回环服务起不来 = null（这一条就加不进去）。 */
     fun urlOf(sub: LocalSubtitle): String? {
         val b = base ?: startHost() ?: return null
-        return "$b/sub/${sub.index}.${sub.format.ext}"
+        // 文字换过（AI 翻译）就是新地址：内核那边不会拿到旧的
+        return "$b/sub/${sub.index}.${sub.format.ext}?v=${sub.text.length}-${sub.text.hashCode().toUInt()}"
     }
 
     private fun startHost(): String? {

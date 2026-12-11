@@ -92,25 +92,32 @@ fun tvSubtitleSummary(subs: List<MediaStream>, selected: Int?): String = when {
  */
 fun movieEdge(from: String, dir: TvDir, has: (String) -> Boolean): String? = when (from) {
     "cta" -> when (dir) {
-        TvDir.Down -> listOf("cast", "similar", "stills").firstOrNull(has) ?: TvGroups.STAY
+        TvDir.Down -> listOf("cast", "similar", "stills", "extras").firstOrNull(has) ?: TvGroups.STAY
         TvDir.Left -> null
         else -> TvGroups.STAY
     }
     "cast" -> when (dir) {
         TvDir.Up -> "cta"
-        TvDir.Down -> listOf("similar", "stills").firstOrNull(has) ?: TvGroups.STAY
+        TvDir.Down -> listOf("similar", "stills", "extras").firstOrNull(has) ?: TvGroups.STAY
         TvDir.Left -> null
         else -> TvGroups.STAY
     }
     "similar" -> when (dir) {
         TvDir.Up -> if (has("cast")) "cast" else "cta"
-        TvDir.Down -> if (has("stills")) "stills" else TvGroups.STAY
+        TvDir.Down -> listOf("stills", "extras").firstOrNull(has) ?: TvGroups.STAY
         TvDir.Left -> null
         else -> TvGroups.STAY
     }
-    // 最后一屏：剧照（≥ 2 张才有）
+    // 剧照（≥ 2 张才有）
     "stills" -> when (dir) {
         TvDir.Up -> listOf("similar", "cast").firstOrNull(has) ?: "cta"
+        TvDir.Down -> if (has("extras")) "extras" else TvGroups.STAY
+        TvDir.Left -> null
+        else -> TvGroups.STAY
+    }
+    // 最后一屏：预告与花絮（2.2，有才有）
+    "extras" -> when (dir) {
+        TvDir.Up -> listOf("stills", "similar", "cast").firstOrNull(has) ?: "cta"
         TvDir.Left -> null
         else -> TvGroups.STAY
     }
@@ -147,6 +154,8 @@ fun TvMovie(movie: Title, today: Today) {
     val similar = rememberLoad("tv-similar", movie.id) { loadSimilar(it, movie.id) }
     val stills = rememberItemStills(movie.id)
     val hasStills = showStills(stills)
+    val extras = com.gugaart.ui.screens.detail.rememberExtras(movie)
+    val hasExtras = extras.isNotEmpty()
 
     // 版本 = 「源」（本台的版本 + 没被合并的重复片）：选中的那个决定音轨 / 字幕 / 徽章 / 开播
     val sources = rememberSourcesState(movie)
@@ -169,6 +178,7 @@ fun TvMovie(movie: Title, today: Today) {
     val screen = when (groups.currentGroup) {
         "cast", "similar" -> 1
         TV_STILLS -> 2
+        TV_EXTRAS -> if (hasStills) 3 else 2
         else -> 0
     }
 
@@ -189,7 +199,7 @@ fun TvMovie(movie: Title, today: Today) {
                 closeSide()
                 true
             }
-            screen == 2 -> back.push { groups.enter(listOf("similar", "cast").firstOrNull(groups::has) ?: "cta", graph.focus) }
+            screen >= 2 -> back.push { groups.enter(movieEdge(groups.currentGroup ?: TV_STILLS, TvDir.Up, groups::has) ?: "cta", graph.focus) }
             screen == 1 -> back.push { groups.enter("cta", graph.focus) }
             else -> null
         }
@@ -217,7 +227,7 @@ fun TvMovie(movie: Title, today: Today) {
 
     TvGroupsRoot(groups, Modifier.testTag("tv-movie")) {
         TvBackdrop(movie.art, deep = screen > 0, sided = side != null)
-        TvScreens(screen, if (hasStills) 3 else 2) { index ->
+        TvScreens(screen, 2 + (if (hasStills) 1 else 0) + (if (hasExtras) 1 else 0)) { index ->
             if (index == 0) Box(Modifier.fillMaxSize()) {
                 TvRunHead(badges = formatBadges(source, audio, null), english = if (movie.kind == Kind.Episode) "EPISODE" else "FILM", caption = if (movie.art.backdrop != null) "剧照｜主视觉" else "海报｜主视觉", today = today)
                 Column(Modifier.align(Alignment.BottomStart).padding(start = TvSpec.LEFT, bottom = TvDetailSpec.HERO_BOTTOM).width(TvDetailSpec.HERO_WIDTH)) {
@@ -246,12 +256,15 @@ fun TvMovie(movie: Title, today: Today) {
                         }, icon = GuguIcon.Heart, onLongClick = menu) { TvSealSlot(fav, it) }
                     }
                 }
-                TvDownHint(listOfNotNull("规格".takeIf { source != null }, "演职人员 ${movie.people.size}".takeIf { movie.people.isNotEmpty() }, "相似".takeIf { similar.value?.isNotEmpty() == true }, "剧照 ${stills.size}".takeIf { hasStills }))
+                TvDownHint(listOfNotNull("规格".takeIf { source != null }, "演职人员 ${movie.people.size}".takeIf { movie.people.isNotEmpty() }, "相似".takeIf { similar.value?.isNotEmpty() == true }, "剧照 ${stills.size}".takeIf { hasStills }, "预告花絮 ${extras.size}".takeIf { hasExtras }))
             } else if (index == 1) Box(Modifier.fillMaxSize()) {
                 TvCastScreen(movie, similar.value.orEmpty(), today, "规格 · 演职人员 · 相似") { if (source != null) TvSpecTable(source, audios, subs) }
-                if (hasStills) TvDownHint(listOf("剧照 ${stills.size}"))
-            } else {
+                if (hasStills || hasExtras) TvDownHint(listOfNotNull("剧照 ${stills.size}".takeIf { hasStills }, "预告花絮 ${extras.size}".takeIf { hasExtras }))
+            } else if (index == 2 && hasStills) Box(Modifier.fillMaxSize()) {
                 TvStillsScreen(movie, stills, today)
+                if (hasExtras) TvDownHint(listOf("预告花絮 ${extras.size}"))
+            } else {
+                TvExtrasScreen(movie, extras, today)
             }
         }
         // ---- 右边页边的选项栏（纸面，不是玻璃）----

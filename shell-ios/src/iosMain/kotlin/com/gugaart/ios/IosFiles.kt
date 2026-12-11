@@ -18,6 +18,7 @@ import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
 import platform.UIKit.UIViewController
 import platform.UniformTypeIdentifiers.UTTypeFont
+import platform.UniformTypeIdentifiers.UTTypeItem
 import platform.UniformTypeIdentifiers.UTTypeJSON
 import platform.darwin.NSObject
 import kotlin.coroutines.resume
@@ -148,5 +149,18 @@ internal fun iosFontImportHost(): FontImportHost {
         },
         delete = { path -> if (isInside(dir, path)) NSFileManager.defaultManager.removeItemAtPath(path, null) },
         exists = { path -> NSFileManager.defaultManager.fileExistsAtPath(path) },
+        // 2.2：选本地字幕文件（srt / ass / zip 没有统一的系统类型：列所有文件，界面那一半按内容认）
+        pickSubtitle = {
+            val url = present { UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeItem), asCopy = true) }?.firstOrNull()
+            val path = url?.path
+            if (path == null) {
+                null
+            } else {
+                val name = url.lastPathComponent ?: "subtitle.srt"
+                val picked = if (sizeOf(path) > com.gugaart.ui.subtitle.LocalSubtitleFile.MAX_BYTES) PickedFont(name, ByteArray(0), tooLarge = true) else PickedFont(name, readBytes(path) ?: ByteArray(0))
+                NSFileManager.defaultManager.removeItemAtPath(path, null)
+                picked
+            }
+        },
     )
 }

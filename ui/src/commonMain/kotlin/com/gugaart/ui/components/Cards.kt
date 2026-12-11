@@ -173,12 +173,23 @@ fun Thumb(url: String?, fallback: String, width: Dp, modifier: Modifier = Modifi
  * 画报目录行（首页「目录」）：斜体专色编号栏 40 + 标题 / 副行 + 缩略图 104 × 58。行高 ≥ 86，行间 1 dp 细线（由列表画）。整行可点。
  */
 @Composable
-fun TocRow(number: Int, title: String, subtitle: String, thumbUrl: String?, thumbFallback: String, progress: Float, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun TocRow(
+    number: Int,
+    title: String,
+    subtitle: String,
+    thumbUrl: String?,
+    thumbFallback: String,
+    progress: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** 长按（手机首页的继续观看：这一部的菜单，里面有「从继续观看移除」，2.2）；null = 没有。 */
+    onLongClick: (() -> Unit)? = null,
+) {
     val colors = Guga.colors
     val type = Guga.type
     val press = rememberPressState()
     Row(
-        modifier.fillMaxWidth().heightIn(min = 86.dp).pressGraphics(press).pressable(press, label = title, onClick = onClick).padding(vertical = 14.dp).testTag("toc-row"),
+        modifier.fillMaxWidth().heightIn(min = 86.dp).pressGraphics(press).pressable(press, label = title, onLongClick = onLongClick, onClick = onClick).padding(vertical = 14.dp).testTag("toc-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BasicText(Rules.episodeNo(number), Modifier.width(60.dp), style = Guga.numeral(episodeNoSize(number), colors.spot), maxLines = 1)

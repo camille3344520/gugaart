@@ -1,5 +1,6 @@
 package com.gugaart.ui.tv.detail
 
+import com.gugaart.ui.data.spoilerSafe
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -126,22 +127,23 @@ private object G {
  * [has]：这个组现在有没有成员（只有一页分集就没有「分页」这一行）。
  */
 fun seriesEdge(from: String, dir: TvDir, has: (String) -> Boolean): String? {
-    val order = listOf("cta", "seasons", "pages", "eps", "cast", "similar", "stills")
+    val order = listOf("cta", "seasons", "pages", "eps", "cast", "similar", "stills", "extras")
     return when (dir) {
         TvDir.Left -> null
         TvDir.Right -> TvGroups.STAY
         // 第一屏按下 = 直接到分集（季在分集上面，要换季再按上）
-        TvDir.Down -> if (from == "cta") listOf("eps", "seasons", "cast", "similar", "stills").firstOrNull(has) ?: TvGroups.STAY
+        TvDir.Down -> if (from == "cta") listOf("eps", "seasons", "cast", "similar", "stills", "extras").firstOrNull(has) ?: TvGroups.STAY
         else order.drop(order.indexOf(from) + 1).firstOrNull(has) ?: TvGroups.STAY
         TvDir.Up -> order.take(order.indexOf(from).coerceAtLeast(0)).lastOrNull(has) ?: TvGroups.STAY
     }
 }
 
-/** 组 → 第几屏。 */
-fun seriesScreenOf(group: String?): Int = when (group) {
+/** 组 → 第几屏。[hasStills]：没有剧照那一屏时，预告与花絮（2.2）提前一屏。 */
+fun seriesScreenOf(group: String?, hasStills: Boolean = true): Int = when (group) {
     "seasons", "pages", "eps" -> 1
     "cast", "similar" -> 2
     "stills" -> 3
+    "extras" -> if (hasStills) 4 else 3
     else -> 0
 }
 
@@ -182,11 +184,14 @@ fun TvSeries(head: SeriesHead, today: Today) {
     var more by remember { mutableStateOf(preset.state == "more") }
     // P0-3：整季标已看 / 未看先在按钮行原地换成确认（标题 + 「标为已看」「取消」）；截图预置 `markseason` 直接打开
     var markSeason by remember { mutableStateOf(preset.state == "markseason") }
-    val slice = rememberLoad("tv-episodes", series.id, season?.id, page) { loadEpisodes(it, series.id, season?.id, page) }
+    val spoiler = com.gugaart.ui.data.rememberSpoilerGuard()
+    val slice = rememberLoad("tv-episodes", series.id, season?.id, page, spoiler) { loadEpisodes(it, series.id, season?.id, page).spoilerSafe(spoiler) }
     val pages = pagesOf(slice.value)
     val similar = rememberLoad("tv-similar", series.id) { loadSimilar(it, series.id) }
     val stills = rememberItemStills(series.id)
     val hasStills = showStills(stills)
+    val extras = com.gugaart.ui.screens.detail.rememberExtras(series)
+    val hasExtras = extras.isNotEmpty()
     val fav = chrome.isFavorite(series)
     val up = head.upNext
     val episodes = slice.value?.episodes.orEmpty()
@@ -214,7 +219,7 @@ fun TvSeries(head: SeriesHead, today: Today) {
         }
     }
 
-    val screen = if (more) 0 else seriesScreenOf(groups.currentGroup)
+    val screen = if (more) 0 else seriesScreenOf(groups.currentGroup, hasStills)
     groups.edge = { from, dir -> if (from == G.MORE) TvGroups.STAY else seriesEdge(from, dir, groups::has) }
 
     // 返回 = 收起最上面一层：简介全文 → 回上一屏（第三屏 → 第二屏 → 第一屏）→ 上一页（外壳）
@@ -228,7 +233,7 @@ fun TvSeries(head: SeriesHead, today: Today) {
                 more = false
                 true
             }
-            screen == 3 -> back.push { groups.enter(listOf(G.SIMILAR, G.CAST, G.EPS).firstOrNull(groups::has) ?: G.CTA, graph.focus) }
+            screen >= 3 -> back.push { groups.enter(seriesEdge(groups.currentGroup ?: "stills", TvDir.Up, groups::has).takeIf { it != TvGroups.STAY } ?: G.CTA, graph.focus) }
             screen == 2 -> back.push { groups.enter(if (groups.has(G.EPS)) G.EPS else G.CTA, graph.focus) }
             screen == 1 -> back.push { groups.enter(G.CTA, graph.focus) }
             else -> null
@@ -275,7 +280,7 @@ fun TvSeries(head: SeriesHead, today: Today) {
         TvBackdrop(series.art, deep = screen > 0 || more)
         if (more) {
             TvSynopsisPage(series, today, primaryText, { more = false }, play)
-        } else TvScreens(screen, if (hasStills) 4 else 3) { index ->
+        } else TvScreens(screen, 3 + (if (hasStills) 1 else 0) + (if (hasExtras) 1 else 0)) { index ->
             when (index) {
                 0 -> Box(Modifier.fillMaxSize()) {
                     TvRunHead("FEATURE", if (series.art.backdrop != null) "剧照｜${series.name}" else "海报｜${series.name}", today)
@@ -326,7 +331,7 @@ fun TvSeries(head: SeriesHead, today: Today) {
                         }
                         }
                     }
-                    TvDownHint(listOfNotNull(series.count?.let { "分集 $it" } ?: "分集", "演职人员 ${series.people.size}".takeIf { series.people.isNotEmpty() }, "相似".takeIf { similar.value?.isNotEmpty() == true }, "剧照 ${stills.size}".takeIf { hasStills }))
+                    TvDownHint(listOfNotNull(series.count?.let { "分集 $it" } ?: "分集", "演职人员 ${series.people.size}".takeIf { series.people.isNotEmpty() }, "相似".takeIf { similar.value?.isNotEmpty() == true }, "剧照 ${stills.size}".takeIf { hasStills }, "预告花絮 ${extras.size}".takeIf { hasExtras }))
                 }
 
                 1 -> Box(Modifier.fillMaxSize()) {
@@ -412,15 +417,23 @@ fun TvSeries(head: SeriesHead, today: Today) {
                             }
                         }
                     }
-                    TvDownHint(listOfNotNull("演职人员 ${series.people.size}".takeIf { series.people.isNotEmpty() }, "相似".takeIf { similar.value?.isNotEmpty() == true }, "剧照 ${stills.size}".takeIf { hasStills }))
+                    TvDownHint(listOfNotNull("演职人员 ${series.people.size}".takeIf { series.people.isNotEmpty() }, "相似".takeIf { similar.value?.isNotEmpty() == true }, "剧照 ${stills.size}".takeIf { hasStills }, "预告花絮 ${extras.size}".takeIf { hasExtras }))
                 }
 
                 2 -> Box(Modifier.fillMaxSize()) {
                     TvCastScreen(series, similar.value.orEmpty(), today, "演职人员 ${series.people.size} 位")
-                    if (hasStills) TvDownHint(listOf("剧照 ${stills.size}"))
+                    if (hasStills || hasExtras) TvDownHint(listOfNotNull("剧照 ${stills.size}".takeIf { hasStills }, "预告花絮 ${extras.size}".takeIf { hasExtras }))
                 }
 
-                else -> if (hasStills) TvStillsScreen(series, stills, today) else groups.remove(TV_STILLS)
+                3 -> if (hasStills) Box(Modifier.fillMaxSize()) {
+                    TvStillsScreen(series, stills, today)
+                    if (hasExtras) TvDownHint(listOf("预告花絮 ${extras.size}"))
+                } else {
+                    groups.remove(TV_STILLS)
+                    if (hasExtras) TvExtrasScreen(series, extras, today)
+                }
+
+                else -> if (hasExtras) TvExtrasScreen(series, extras, today) else groups.remove(TV_EXTRAS)
             }
         }
     }

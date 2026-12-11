@@ -49,6 +49,8 @@ class FontImportHost(
     val exists: (path: String) -> Boolean,
     /** 能不能打开文件选择器选字体。电视没有 SAF → false：写文件的能力仍给（着色器增强要用），但「导入字体」入口不画。 */
     val canPick: Boolean = true,
+    /** 2.2：选一个字幕文件（srt / ass / ssa / zip），字节交回来（太大 = [PickedFont.tooLarge]）。这个平台没有 = null（电视）。 */
+    val pickSubtitle: (suspend () -> PickedFont?)? = null,
 )
 
 val LocalFontImport = staticCompositionLocalOf<FontImportHost?> { null }

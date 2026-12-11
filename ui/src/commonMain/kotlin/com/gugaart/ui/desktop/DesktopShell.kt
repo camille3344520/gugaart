@@ -147,6 +147,7 @@ fun DesktopPages(route: Route, today: Today) {
             com.gugaart.ui.tvbox.PanLoginHost()
             com.gugaart.ui.tvbox.TvBoxDesktopActionHost()
             com.gugaart.ui.tvbox.TvBoxActionToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp), tv = false)
+            com.gugaart.ui.components.AppTipHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp))
         }
     }
 }

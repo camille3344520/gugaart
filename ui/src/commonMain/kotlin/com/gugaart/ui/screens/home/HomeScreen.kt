@@ -1,5 +1,7 @@
 package com.gugaart.ui.screens.home
 
+import com.gugaart.ui.screens.LocalChrome
+import com.gugaart.ui.screens.withoutHidden
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -168,7 +170,7 @@ fun HomeScreen(volume: Int, date: String, day: Int) {
     // 手机首页离开时不拆（KeptPage）：回来时版面原样立刻在，数据在后台静默刷新（看完一集回来，继续观看的进度要是新的）。
     // 旧内容一直留着，新数据到了再换（不闪）；封面还是这一期（CoverDeck 不发新的一波）。
     RefreshOnReturn(load)
-    val data = load.value
+    val data = load.value?.withoutHidden(LocalChrome.current.resumeHidden)
     // 冷启动「首页出内容」（不是骨架）的那一刻：壳接 Android 的 reportFullyDrawn（1.5.1 性能批次的口径）
     if (data != null) LaunchedEffect(Unit) { HomeFirstContent.reached() }
     // 断网（取数失败，或者系统说没有网）：手机首页出「下载」一栏（1.6 批次 E；壳没有下载能力时网永远当作在线）

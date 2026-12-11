@@ -1,5 +1,6 @@
 package com.gugaart.ui.tv
 
+import com.gugaart.ui.screens.withoutHidden
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.offset
@@ -177,7 +178,7 @@ fun TvHomeScreen(today: Today) {
     TvHomeMenuLeaf(g, wide)
     val load: Load<HomeData> = rememberLoad("home") { loadHome(it) }
     com.gugaart.ui.screens.home.RefreshOnReturn(load)
-    val data = load.value
+    val data = load.value?.withoutHidden(LocalChrome.current.resumeHidden)
     com.gugaart.ui.data.BootContentMark(data != null)
     if (data != null) TvHomeFirstContentMark()
     when {

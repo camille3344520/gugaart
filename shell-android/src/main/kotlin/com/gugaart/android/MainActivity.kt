@@ -206,6 +206,34 @@ class MainActivity : ComponentActivity() {
             exists = { path -> java.io.File(path).isFile },
             // 电视没有文件选择器（SAF）：选不了字体，但写文件的能力给——画质面板的着色器增强要把链写成缓存文件
             canPick = !tv,
+            // 2.2：选本地字幕文件（srt / ass / zip）；和选字体共用一个 OpenDocument（两件事不会同时发生）
+            pickSubtitle = if (tv) null else ({
+                val wait = kotlinx.coroutines.CompletableDeferred<android.net.Uri?>()
+                fontPick?.complete(null)
+                fontPick = wait
+                fontPicker.launch(arrayOf("application/x-subrip", "text/plain", "text/x-ssa", "application/zip", "application/octet-stream", "*/*"))
+                val uri = wait.await()
+                if (uri == null) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    } ?: "subtitle.srt"
+                    val max = com.gugaart.ui.subtitle.LocalSubtitleFile.MAX_BYTES
+                    val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > max + 1) break
+                            out.write(buf, 0, n)
+                        }
+                        out.toByteArray()
+                    } ?: ByteArray(0)
+                    if (bytes.size > max) com.gugaart.ui.data.PickedFont(name, ByteArray(0), tooLarge = true) else com.gugaart.ui.data.PickedFont(name, bytes)
+                }
+            }),
         )
     }
 
@@ -216,6 +244,8 @@ class MainActivity : ComponentActivity() {
             StrictMode.setThreadPolicy(StrictMode.ThreadPolicy.Builder().detectNetwork().penaltyLog().build())
         }
         GlassPlatform.init(this)
+        // 弹幕避开人物（2.2）：ML Kit 人像分割（手机、电视都给；默认关，电视先测性能）
+        com.gugaart.ui.player.PersonMasking.segmenter = MlKitPersonSegmenter
         val isTestBuild = BuildConfig.DEBUG || BuildConfig.MOCK_ACCOUNT.isNotEmpty()
         if (tv && isTestBuild) {
             com.gugaart.ui.tv.TvPerfTiming.enabled = true
@@ -324,9 +354,19 @@ class MainActivity : ComponentActivity() {
                     // 导入弹幕字体：手机 = 系统文件选择器（SAF）；电视没有选择器 → canPick=false（界面上写明）。
                     // host 本身三端都给：着色器增强只要写文件的能力（write/exists），电视也要画得出那个入口。
                     com.gugaart.ui.data.LocalFontImport provides fontImport,
+                    com.gugaart.ui.lock.LocalBiometric provides biometric.takeIf { !tv },
                     // 配置备份的本地文件：手机 = 系统文件选择器；电视多半没有 → 不给（电视用 WebDAV）
                     com.gugaart.ui.backup.LocalBackupFiles provides backupFiles.takeIf { !tv },
+                    // 只听声音（2.2，手机）：播放器页的控制器交给后台播放服务（通知栏 / 锁屏的媒体卡片用）
+                    com.gugaart.ui.player.LocalPlaySessionSink provides (if (tv) null else { s: com.gugaart.ui.player.PlaySession -> PlaybackService.controller = s.controller }),
                 ) {
+                    // 只听声音开着：起前台服务，离开应用 / 锁屏接着放；关了（或离开播放器）就停
+                    if (!tv) {
+                        val audioOnly = com.gugaart.ui.player.AudioOnly.on
+                        LaunchedEffect(audioOnly) {
+                            if (audioOnly) PlaybackService.start(this@MainActivity) else PlaybackService.stop(this@MainActivity)
+                        }
+                    }
                     GugaartApp(graph)
                 }
             }
@@ -349,7 +389,10 @@ class MainActivity : ComponentActivity() {
             val s = graph.session.session.value
             val mine = st == SessionStatus.SignedIn && s != null && "${s.serverId}|${s.userId}" == account
             Log.i(TAG, "[watchnext] open item=$itemId same-account=$mine")
-            if (mine) kotlinx.coroutines.withContext(Dispatchers.Main) { graph.nav.navigate(Route.Play(itemId)) }
+            if (!mine) return@launch
+            // 应用锁盖着：解开以后再开播（不在锁屏下面先放出声音，2.2 审查）
+            androidx.compose.runtime.snapshotFlow { com.gugaart.ui.lock.AppLock.shown || com.gugaart.ui.lock.AppLock.task != null }.first { !it }
+            kotlinx.coroutines.withContext(Dispatchers.Main) { graph.nav.navigate(Route.Play(itemId)) }
         }
     }
 
@@ -458,7 +501,12 @@ class MainActivity : ComponentActivity() {
         appGraph?.let {
             applyDebugExtras(intent, it, first = false)
             if (BuildConfig.AUDIT) startAudit(intent, it)
-            if (tv) openWatchNext(intent, it)
+            if (tv) {
+                // 安卓 9：停着的界面收到新 intent 时 onNewIntent 先于 onStart——先把「离开够久就上锁」算掉，
+                // 不然 openWatchNext 读到的是还没上的锁（修正审查）。onShown 只认第一次，onStart 再调没影响
+                com.gugaart.ui.lock.AppLock.onShown()
+                openWatchNext(intent, it)
+            }
         }
     }
 
@@ -517,13 +565,56 @@ class MainActivity : ComponentActivity() {
         appGraph?.let { com.gugaart.ui.update.UpdateStall.check(it) }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // 应用锁（2.2）：离开够久了回来要输密码
+        com.gugaart.ui.lock.AppLock.onShown()
+    }
+
     override fun onStop() {
         super.onStop()
         // 离开应用（不是进画中画）：暂停，已经加载的都留着
         if (!isInPictureInPictureMode) engineHost?.pauseAllForBackground()
+        // 应用锁：画中画里收到 onStop = 小窗被关掉 / 熄屏，也算离开（以前跳过了，关掉小窗再打开不上锁，2.2 审查）
+        com.gugaart.ui.lock.AppLock.onHidden()
+    }
+
+    /** 应用锁的指纹 / 面容（2.2，手机）：系统的 BiometricPrompt（不用 androidx.biometric）。电视没有；安卓 11 以下不给。 */
+    @get:android.annotation.SuppressLint("NewApi")
+    private val biometric by lazy {
+        com.gugaart.ui.lock.BiometricHost(
+            label = "指纹 / 面容",
+            available = {
+                !tv && android.os.Build.VERSION.SDK_INT >= 30 && runCatching {
+                    val bm = getSystemService(android.hardware.biometrics.BiometricManager::class.java)
+                    bm != null && bm.canAuthenticate(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK) == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS
+                }.getOrDefault(false)
+            },
+            authenticate = { reason ->
+                if (android.os.Build.VERSION.SDK_INT < 30) false else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                        val cancel = android.os.CancellationSignal()
+                        cont.invokeOnCancellation { cancel.cancel() }
+                        val done = { ok: Boolean -> if (cont.isActive) cont.resumeWith(Result.success(ok)) }
+                        runCatching {
+                            android.hardware.biometrics.BiometricPrompt.Builder(this@MainActivity)
+                                .setTitle(reason)
+                                .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK)
+                                .setNegativeButton("用密码", mainExecutor) { _, _ -> done(false) }
+                                .build()
+                                .authenticate(cancel, mainExecutor, object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                                    override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) = done(true)
+                                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) = done(false)
+                                })
+                        }.onFailure { done(false) }
+                    }
+                }
+            },
+        )
     }
 
     override fun onDestroy() {
+        if (!isChangingConfigurations) PlaybackService.stop(this)
         engineHost?.releaseAll()
         scope?.cancel()
         super.onDestroy()

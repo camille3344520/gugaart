@@ -81,6 +81,8 @@ object PhoneItemMenu {
                 MenuRow(if (t.kind == Kind.Episode) "打开这部剧" else "查看详情", { close(); g.open(if (t.kind == Kind.Episode) t.seriesId ?: t.id else t.id) }, icon = GuguIcon.Info)
                 MenuRow(if (fav) "取消收藏" else "收藏", { g.toggleFavorite(chrome, favId, fav); close() }, icon = GuguIcon.Heart)
                 if (t.kind != Kind.BoxSet) MenuRow(if (seen) "标成没看" else "标记已看", { g.togglePlayed(chrome, t.id, seen); close() }, icon = GuguIcon.Check)
+                // 2.2：看了一半的才有；进度留着，只是首页不再列它
+                if (playable && t.progress > 0f && !seen) MenuRow("从继续观看移除", { g.hideFromResume(chrome, t.id); close() }, Modifier.testTag("phone-menu-hide-resume"), icon = GuguIcon.X)
                 // 字幕搜索（1.4.0）：电影 / 单集；左边出搜索栏（docs/subtitle-search.md §5.1）
                 if (playable) MenuRow("搜索字幕…", { close(); com.gugaart.ui.subtitle.SubtitleSearchBoard.openForItem(t.id, t.displayName, g) }, Modifier.testTag("phone-menu-subs"), icon = GuguIcon.Captions)
                 // 离线下载（1.6 批次 E）：下过的这里能删（先问一句）

@@ -28,3 +28,24 @@ actual fun subtitleLoopbackHost(): RelayHost? = try {
 } catch (_: Exception) {
     null
 }
+
+/** 桌面 / 安卓：JDK 的 Inflater（nowrap = 原始 deflate；末尾补一个字节，JDK 文档要求的）。 */
+actual fun inflateRaw(data: ByteArray, expectedSize: Int): ByteArray? {
+    if (expectedSize < 0 || expectedSize > SubtitleArchive.MAX_ENTRY) return null
+    val inf = java.util.zip.Inflater(true)
+    return try {
+        inf.setInput(data + 0)
+        val out = ByteArray(expectedSize)
+        var n = 0
+        while (n < expectedSize && !inf.finished()) {
+            val k = inf.inflate(out, n, expectedSize - n)
+            if (k == 0 && (inf.needsInput() || inf.needsDictionary())) break
+            n += k
+        }
+        if (n == expectedSize) out else null
+    } catch (_: Exception) {
+        null
+    } finally {
+        inf.end()
+    }
+}

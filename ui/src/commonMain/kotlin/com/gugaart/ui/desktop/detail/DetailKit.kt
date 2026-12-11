@@ -80,6 +80,7 @@ import com.gugaart.ui.data.Rules
 import com.gugaart.ui.data.Title
 import com.gugaart.ui.desktop.DesktopContextMenu
 import com.gugaart.ui.screens.LocalPreset
+import com.gugaart.ui.screens.play
 import com.gugaart.ui.theme.Guga
 import com.gugugaga.app.data.rememberImage
 import com.gugugaga.ds.icons.GuguIcon
@@ -621,4 +622,13 @@ fun DStills(stills: List<com.gugugaga.app.model.Still>) {
         header = false,
         arrows = true,
     )
+}
+
+/** 预告与花絮一排（电脑，2.2）：卡宽和剧照一样，一屏四张半；点一个直接播。 */
+@Composable
+fun DExtras(extras: List<com.gugaart.ui.screens.detail.Extra>) {
+    val graph = com.gugugaga.app.ui.LocalGraph.current
+    val w = LocalWindowDp.current.width
+    val m = Guga.dimens.margin
+    com.gugaart.ui.screens.detail.ExtrasBand(extras, { graph.play(it.id) }, Modifier.padding(top = Guga.rem(1.6f)), cardWidth = (w - m * 2) / 4.5f, margin = m, header = false)
 }

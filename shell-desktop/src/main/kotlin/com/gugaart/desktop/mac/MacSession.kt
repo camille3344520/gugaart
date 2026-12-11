@@ -165,6 +165,8 @@ internal class MacSession private constructor(val options: MacOptions) {
         enableVideoUnderCompose()
         installAppHandlers()
         installDesktopCrashGuard(graph)
+        // 弹幕避开人物（2.2）：Vision 人像分割，macOS 12+（框架第一次用到才装进来，不拖启动）
+        if (MacPersonSegmenter.systemSupports()) com.gugaart.ui.player.PersonMasking.segmenter = MacPersonSegmenter
         val saved = if (persistWindow) windowState.load() else null
         application {
         PerfMarks.mark("appLoop")
@@ -265,8 +267,15 @@ internal class MacSession private constructor(val options: MacOptions) {
                         })
                     }
                     w.addWindowFocusListener(object : WindowAdapter() {
-                        override fun windowGainedFocus(e: WindowEvent?) { active = true }
-                        override fun windowLostFocus(e: WindowEvent?) { active = false }
+                        override fun windowGainedFocus(e: WindowEvent?) {
+                            active = true
+                            // 应用锁（2.2）：从别的应用回来（自己的窗口之间换焦点不算）
+                            if (e?.oppositeWindow == null) com.gugaart.ui.lock.AppLock.onShown()
+                        }
+                        override fun windowLostFocus(e: WindowEvent?) {
+                            active = false
+                            if (e?.oppositeWindow == null) com.gugaart.ui.lock.AppLock.onHidden()
+                        }
                     })
                 }
                 // 页面换了打一行路径（不带查询串：登录页的 ?server= 里可能有服务器地址）；accept-mac --package 靠它认出登录页
@@ -303,6 +312,7 @@ internal class MacSession private constructor(val options: MacOptions) {
                         selfUpdate = SelfUpdate.OpenDmg,
                     ),
                     LocalFontImport provides fontImportHost(options.dataDir),
+                    com.gugaart.ui.lock.LocalBiometric provides remember { MacBiometric.host() },
                     LocalBackupFiles provides backupFileHost(),
                     // 播放器页建好控制器就交过来（每次重组都会叫，同一个控制器只接一次）
                     com.gugaart.ui.player.LocalPlaySessionSink provides {

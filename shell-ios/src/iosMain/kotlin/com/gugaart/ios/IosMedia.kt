@@ -62,14 +62,16 @@ internal object IosMedia {
         // 离开应用（上拉回主屏、切到别的应用、锁屏前一刻）：在放就进画中画
         center.addObserverForName(UIApplicationWillResignActiveNotification, null, main) { _ ->
             // while the picture is on an AirPlay device mpv is paused here: nothing to put into picture-in-picture
-            if (player.visible && autoPip && com.gugaart.ui.cast.AirPlayVideo.cast == null) engines.pictureInPicture?.enterIfPlaying()
+            if (player.visible && autoPip && com.gugaart.ui.cast.AirPlayVideo.cast == null && !com.gugaart.ui.player.AudioOnly.on) engines.pictureInPicture?.enterIfPlaying()
         }
         center.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, main) { _ ->
             backgroundedAt = platform.Foundation.NSDate().timeIntervalSince1970
+            com.gugaart.ui.lock.AppLock.onHidden()
             scope.launch { runCatching { engines.background(true) } }
         }
         center.addObserverForName(UIApplicationWillEnterForegroundNotification, null, main) { _ ->
             backgroundedAt = null
+            com.gugaart.ui.lock.AppLock.onShown()
             scope.launch { runCatching { engines.background(false) } }
         }
     }

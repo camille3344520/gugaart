@@ -154,7 +154,10 @@ suspend fun makeBackup(g: AppGraph, platform: String, createdAt: String): String
 suspend fun restoreBackup(g: AppGraph, prefsStore: GugaSettingsStore, backup: ParsedBackup): RestoreSummary {
     // 设置：按分区写回（上游的 patch：并进去，不认识的键原样留着）
     for ((section, v) in backup.settings) if (v is JsonObject) g.settings.patch(section, v)
-    if (backup.prefs.isNotEmpty()) prefsStore.update { GugaPrefs.parse(backup.prefs.toString()) }
+    // 应用锁跟着这台设备走：密码哈希不在备份里，把别处的「开着」带过来就是一把任意密码都开的锁（2.2 审查）
+    if (backup.prefs.isNotEmpty()) prefsStore.update { cur ->
+        GugaPrefs.parse(backup.prefs.toString()).copy(appLock = cur.appLock, appLockAfterMin = cur.appLockAfterMin, appLockBio = cur.appLockBio)
+    }
     // 弹幕服务器、TMDB 令牌
     DanmakuServers.bind(g.deps.secure, g.deps.debug.defaultSecrets?.danmakuApiUrl)
     if (backup.danmakuServers.isNotEmpty()) DanmakuServers.save(backup.danmakuServers)

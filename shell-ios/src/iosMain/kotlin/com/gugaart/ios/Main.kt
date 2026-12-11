@@ -115,6 +115,7 @@ private fun composeController(): UIViewController = ComposeUIViewController(conf
     }
     val files = remember { iosBackupFileHost() }
     val fonts = remember { iosFontImportHost() }
+    val biometric = remember { iosBiometricHost() }
     // 离开播放器：锁屏 / 控制中心的「正在播放」卡片消失、命令摘掉（M5-4）
     val onPlayer = app.nav.pathname.startsWith("/play")
     LaunchedEffect(onPlayer) { if (!onPlayer) IosNowPlaying.detach() }
@@ -123,6 +124,7 @@ private fun composeController(): UIViewController = ComposeUIViewController(conf
         LocalPhoneInsets provides insets,
         com.gugaart.ui.backup.LocalBackupFiles provides files,
         com.gugaart.ui.data.LocalFontImport provides fonts,
+        com.gugaart.ui.lock.LocalBiometric provides biometric,
         // 播放器页建好控制器就交过来（每次重组都会叫，同一个控制器只接一次）
         com.gugaart.ui.player.LocalPlaySessionSink provides {
             IosNowPlaying.attach(it.controller)

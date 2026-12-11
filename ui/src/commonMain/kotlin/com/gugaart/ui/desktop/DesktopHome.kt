@@ -1,5 +1,6 @@
 package com.gugaart.ui.desktop
 
+import com.gugaart.ui.screens.withoutHidden
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -193,7 +194,7 @@ fun DesktopHomeScreen(today: Today) {
     com.gugaart.ui.screens.home.RefreshOnReturn(load)
     // 冷启动测量（perf-win）：第一帧画出首页内容时记一条
     com.gugaart.ui.data.BootContentMark(load.value != null)
-    val data = load.value
+    val data = load.value?.withoutHidden(LocalChrome.current.resumeHidden)
     val forceLoading = LocalPreset.current.state == "load"
     when {
         data != null && !forceLoading -> DesktopHome(data, today, onRefresh = { com.gugaart.ui.screens.home.CoverDeck.requestNew(); load.retry() })

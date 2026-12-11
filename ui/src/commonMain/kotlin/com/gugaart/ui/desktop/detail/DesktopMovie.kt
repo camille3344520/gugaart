@@ -256,6 +256,15 @@ fun DesktopMovie(movie: Title, today: Today) {
                 DCastRow(movie.people, { graph.open(it.id) })
             }
         }
+        // ---- 预告与花絮（2.2）
+        val extras = com.gugaart.ui.screens.detail.rememberExtras(movie)
+        if (extras.isNotEmpty()) {
+            n++
+            Column(mark("extras").padding(top = Guga.rem(DetailSpec.SECTION))) {
+                DSec("0$n", "预告与花絮", "EXTRAS", Modifier.padding(horizontal = m), trailing = "${extras.size} 个")
+                DExtras(extras)
+            }
+        }
         // ---- 剧照（演职人员之后；点开看大图，盖住整个窗口）
         val stills = com.gugaart.ui.screens.detail.rememberItemStills(movie.id)
         if (com.gugaart.ui.screens.detail.showStills(stills)) {

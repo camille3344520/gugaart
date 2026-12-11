@@ -142,6 +142,21 @@ fun StageContent(stage: VideoStage, graph: AppGraph, controls: StageWindowContro
         stage.frame.title = title
         stage.ui.title = title
     }
+    // 应用锁（2.2）：焦点离开这个应用（到别的应用、最小化）记下时间，回来时够久了就锁；在自己的两块窗口之间换焦点不算
+    androidx.compose.runtime.DisposableEffect(stage) {
+        val l = object : java.awt.event.WindowAdapter() {
+            override fun windowLostFocus(e: java.awt.event.WindowEvent?) { if (e?.oppositeWindow == null) com.gugaart.ui.lock.AppLock.onHidden() }
+            override fun windowGainedFocus(e: java.awt.event.WindowEvent?) { if (e?.oppositeWindow == null) com.gugaart.ui.lock.AppLock.onShown() }
+        }
+        // 两块都听（2.2 审查）：任务栏 / Alt+Tab / 从最小化还原先激活的是 frame（它拥有任务栏按钮），再把焦点交给 ui——
+        // 只听 ui 的话回来时对面是 frame，不算回来，就不锁
+        stage.ui.addWindowFocusListener(l)
+        stage.frame.addWindowFocusListener(l)
+        onDispose {
+            stage.ui.removeWindowFocusListener(l)
+            stage.frame.removeWindowFocusListener(l)
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         wrap { GugaartApp(graph) }
         if (!controls.fullscreen && !controls.maximized) ResizeBorder(stage)

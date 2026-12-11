@@ -23,6 +23,7 @@ import com.gugaart.ui.screens.settings.rememberGugaStore
 import com.gugaart.ui.screens.settings.rememberImportedFonts
 import com.gugaart.ui.theme.GugaFonts
 import com.gugugaga.app.ui.LocalGraph
+import com.gugugaga.core.defaultVideoStream
 import com.gugugaga.danmaku.ui.rememberDanmakuFontFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -77,8 +78,12 @@ fun RememberSubtitleStyleApply(play: PlaySession) {
     val store = rememberGugaStore()
     val prefs by store.prefs.collectAsState()
     val engine by play.controller.engineFlow.collectAsState()
+    val snap by play.controller.snapshot.collectAsState()
+    // 2.2：HDR 片字幕调暗（用的是哪个片源 → 它的画面是不是 HDR）
+    val video = (snap.versions.firstOrNull { it.id == snap.sourceId } ?: snap.versions.firstOrNull())?.mediaStreams?.let(::defaultVideoStream)
+    val hdr = hdrKind(video) != null
     val font = rememberResolvedFont(prefs.subStyle.font)
-    val style = remember(prefs.subStyle, font) { prefs.subStyle.toEngine(font) }
+    val style = remember(prefs.subStyle, font, hdr) { prefs.subStyle.toEngine(font, hdr) }
     LaunchedEffect(engine, style) { engine?.subtitleStyle?.set(style) }
 }
 

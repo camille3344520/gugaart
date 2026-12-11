@@ -1,5 +1,6 @@
 package com.gugaart.ui.desktop.detail
 
+import com.gugaart.ui.data.spoilerSafe
 import com.gugaart.ui.desktop.deskFocusRing
 import com.gugaart.ui.components.OutlineTag
 import com.gugaart.ui.desktop.DeskButton
@@ -187,7 +188,8 @@ private fun SeriesBody(head: SeriesHead, today: Today, selected: Title?) {
     // 「整部已看 / 整部未看」也先确认（照 P0-3）
     var markAll by remember { mutableStateOf(state == "markall") }
     var sel by remember(head) { mutableStateOf(selected?.id) }
-    val slice = rememberLoad("episodes", series.id, season?.id, page) { loadEpisodes(it, series.id, season?.id, page) }
+    val spoiler = com.gugaart.ui.data.rememberSpoilerGuard()
+    val slice = rememberLoad("episodes", series.id, season?.id, page, spoiler) { loadEpisodes(it, series.id, season?.id, page).spoilerSafe(spoiler) }
     val episodes = slice.value?.episodes
     val pages = pagesOf(slice.value)
     val fav = chrome.isFavorite(series)
@@ -397,6 +399,15 @@ private fun SeriesBody(head: SeriesHead, today: Today, selected: Title?) {
         val stills = seriesStills
         val stillsShown = com.gugaart.ui.screens.detail.showStills(stills)
         var sec = if (series.people.isNotEmpty()) 3 else 2
+        // ---- 预告与花絮（2.2）
+        val extras = com.gugaart.ui.screens.detail.rememberExtras(series)
+        if (extras.isNotEmpty()) {
+            Column(mark("extras").padding(top = Guga.rem(DetailSpec.SECTION))) {
+                DSec("0$sec", "预告与花絮", "EXTRAS", Modifier.padding(horizontal = m), trailing = "${extras.size} 个")
+                DExtras(extras)
+            }
+            sec++
+        }
         if (stillsShown) {
             Column(mark("stills").padding(top = Guga.rem(DetailSpec.SECTION))) {
                 DSec("0$sec", "剧照", "STILLS", Modifier.padding(horizontal = m), trailing = "${stills.size} 张")

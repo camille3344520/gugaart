@@ -188,6 +188,8 @@ class VlcBackend(
             is NativeCommand.SecondarySubtitle -> Unit // no second subtitle in libVLC (NativeEngine never offers one for it)
             // freetype options: libVLC reads them when an instance is created = from the next load on
             is NativeCommand.SubStyle -> e.subtitleOptions = vlcSubtitleOptions(cmd.style)
+            is NativeCommand.AudioFx -> Unit // audioEffects = false: never offered for desktop VLC
+            is NativeCommand.VideoOff -> Unit // videoOff = false: phones only
             is NativeCommand.Aspect -> e.setAspect(cmd.mode.id)
             is NativeCommand.Viewport -> e.setViewport(cmd.rect?.let { Viewport.Rect(it.x, it.y, it.w, it.h) } ?: Viewport.Fullscreen)
             NativeCommand.Snapshot, is NativeCommand.FrameSample -> null
@@ -214,6 +216,7 @@ class MpvBackend(
 
     /** 双语字幕 (gugaart 1.6 C1): mpv's `secondary-sid`. */
     override val secondarySubtitles: Boolean get() = true
+    override val audioEffects: Boolean get() = true
 
     /** 网速 (T06): mpv's own `cache-speed`, polled once a second by the engine; null while mpv cannot answer. */
     override suspend fun sampleThroughput(): Double? = host.engine.cacheSpeed()
@@ -274,6 +277,9 @@ class MpvBackend(
             is NativeCommand.SubDelay -> e.command(MpvTransportCommand.SubDelay(cmd.ms))
             is NativeCommand.Shaders -> e.command(MpvTransportCommand.Shaders(cmd.paths))
             is NativeCommand.SecondarySubtitle -> e.command(MpvTransportCommand.SecondarySubtitle(cmd.id))
+            // Windows libmpv (shinchiro) carries the full FFmpeg: every filter there, gain with a limiter (see MpvAudioFilters)
+            is NativeCommand.AudioFx -> e.command(MpvTransportCommand.AudioFilter(com.gugugaga.app.player.mpvAudioPlan(cmd.boost, com.gugugaga.app.player.MpvAudioFilters.FULL).af))
+            is NativeCommand.VideoOff -> Unit // videoOff = false: phones only
             is NativeCommand.SubStyle -> {
                 e.command(MpvTransportCommand.SubStyle(mpvSubtitleProperties(cmd.style, subBase(e), lastSubStyle)))
                 lastSubStyle = cmd.style

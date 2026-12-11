@@ -93,10 +93,37 @@ class PlaySession internal constructor(
     var noticeShowing: Boolean by mutableStateOf(false)
         internal set
 
+    /** 这次停在结束页是「定时关闭 · 播完这一集」到了：结束页顶上那行写 [SLEEP_ENDED_LINE]。结束页离开时 [clearSleepEnded]。 */
+    var sleepEnded: Boolean by mutableStateOf(false)
+        private set
+
+    fun clearSleepEnded() {
+        sleepEnded = false
+        // 结束页写过这一句了：画面回来时不再当新通知亮一遍，也不留在「缓冲中」下面
+        if (sleepTimerLine(notice) == SLEEP_ENDED_LINE) {
+            notice = null
+            flashedSeq = noticeSeq
+        }
+    }
+
+    /** 已经亮过（或不用再亮）的最后一条通知的序号：[PlayerNoticeFlash] 重新进组合（开关面板、换集回来）时不重放旧的。 */
+    internal var flashedSeq: Int = 0
+
     /** 来了一条通知（上游的 notify、画报自己的「换台失败」都走这里）。 */
     fun post(n: Notice) {
         notice = n
         noticeSeq++
+        if (sleepTimerLine(n) == SLEEP_ENDED_LINE) sleepEnded = true
+    }
+
+    /** 画报自己要在画面上亮一下的那句（2.2：转成简体、翻译…）；[PlayerNoticeFlash] 认它。 */
+    var flashText: String? = null
+        private set
+
+    /** 画面左上亮一句（同「换台失败」那条小条）。 */
+    fun flash(text: String) {
+        flashText = text
+        post(Notice(com.gugugaga.app.player.NoticeTone.Info, text))
     }
 
     /** 现在这条字幕是怎么选来的：「自动」「上次」「设置」「手动」；还没选过 / 路由自己带着字幕 = null。顶部信息行用（[subtitleBadge]）。 */
@@ -240,6 +267,9 @@ fun rememberPlaySession(route: Route.Play): PlaySession? {
                 onNavigate = { item ->
                     g.queue.nowPlaying(item.id)
                     g.nav.replace(Route.Play(com.gugaart.ui.data.RemoteBrowse.wrap(g.nav, item.id)))
+                    // 只听声音、锁着屏：应用在后台时界面不重组，下面按路由换集的 LaunchedEffect 要等回到前台才跑——下一集
+                    // （自动接、通知卡片上的上下集）就停住了。直接换；回到前台那一次是同一个条目，changeItem 直接返回（修正审查）
+                    if (AudioOnly.on) holder?.controller?.changeItem(PlayRequest(item.id))
                 },
                 onStartup = { r ->
                     g.startupLog.add(r)
@@ -275,6 +305,18 @@ fun rememberPlaySession(route: Route.Play): PlaySession? {
             if (remote != null && remotePlayer != null) it.register(remotePlayer, remote)
             holder = it
             controller.start()
+        }
+    }
+    // 从继续观看移除过的（2.2）又放了：服务器那边有了新进度就回到继续观看，首页这边也别再藏着它
+    val chrome = com.gugaart.ui.screens.LocalChrome.current
+    LaunchedEffect(play) {
+        // 「播完这一集」那一行只属于这一次停在结束页：离开 Ended 就清（只听声音锁着屏时结束页不重组，靠不上它的 onDispose）
+        var wasEnded = false
+        play.controller.snapshot.collect { snap ->
+            if (chrome.resumeHidden.containsKey(snap.itemId)) chrome.resumeHidden.remove(snap.itemId)
+            val ended = snap.phase == com.gugugaga.app.player.PlayPhase.Ended
+            if (wasEnded && !ended) play.clearSleepEnded()
+            wasEnded = ended
         }
     }
     DisposableEffect(play) {

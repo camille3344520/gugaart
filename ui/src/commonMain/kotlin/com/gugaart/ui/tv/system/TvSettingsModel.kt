@@ -1,5 +1,6 @@
 package com.gugaart.ui.tv.system
 
+import kotlinx.coroutines.launch
 import com.gugaart.ui.screens.home.HomeRows
 import com.gugaart.ui.update.updater
 import com.gugaart.ui.data.GugaPrefs
@@ -303,7 +304,10 @@ fun tvSettingRows(
             one("mascot", "咕咕嘎嘎", null, MascotPref.entries.map { it to it.label }, prefs.mascot, "MASCOT") { m -> store.update { it.copy(mascot = m) } },
             TvHead("首页", "HOME"),
             TvToggle("coverAutoFlip", "封面自动轮播", null, prefs.coverAutoFlip) { on -> store.update { it.copy(coverAutoFlip = on) } },
-        ) + tvHomeRows(prefs, store)
+        ) + tvHomeRows(prefs, store) + listOf(
+            TvHead("详情页", "DETAIL"),
+            TvToggle("spoilerGuard", "防剧透", "没看过的集不显示简介，分集图打糊", prefs.spoilerGuard) { on -> store.update { it.copy(spoilerGuard = on) } },
+        )
     }
     GugaSection.Playback -> {
         val p = settings.playbackPrefs
@@ -344,6 +348,8 @@ fun tvSettingRows(
             TvHead("播放行为", "BEHAVIOUR"),
             TvToggle("autoPlayNext", "自动播放下一集", null, p.autoPlayNext) { put("autoPlayNext", JsonPrimitive(it)) },
             TvToggle("creditsAutoNext", "片尾自动播下一集", null, prefs.creditsAutoNext) { on -> store.update { it.copy(creditsAutoNext = on) } },
+            // 还在看吗（2.2）：连着自动接了几集后停在片尾问一句
+            one("stillWatching", "还在看吗", "连播几集后问", com.gugugaga.app.player.PLAYBACK_STILL_WATCHING_CHOICES.map { it to (if (it == 0) "关" else "$it 集") }, com.gugugaga.app.player.PlaybackSettings.of(settings).stillWatchingAfter, "ASK") { put(com.gugugaga.app.player.PLAYBACK_STILL_WATCHING_KEY, JsonPrimitive(it)) },
             one("skipMarkers", "跳过片头 / 片尾", null, listOf("off" to "关闭", "button" to "显示按钮", "auto" to "自动跳过"), p.skipMarkers, "SKIP") { put("skipMarkers", JsonPrimitive(it)) },
             // 片头片尾在线补齐（2026-12-08）：Emby 没有片头 / 片尾标记时查 TheIntroDB / IntroDB
             TvToggle("onlineMarkers", "在线片头片尾", "Emby 没标记时在线查", com.gugugaga.app.player.PlaybackSettings.of(settings).onlineMarkers) { put("onlineMarkers", JsonPrimitive(it)) },
@@ -395,7 +401,7 @@ fun tvSettingRows(
             TvToggle("subtitleOnline", "在线字幕（迅雷、射手）", null, prefs.subtitleOnline) { on -> store.update { it.copy(subtitleOnline = on) } },
             // 字幕智能匹配（1.4.1 U2）：画报自己的键 subtitleAutoBest，默认关
             TvToggle("subtitleAutoBest", "自动加载最合适的字幕", null, prefs.subtitleAutoBest) { on -> store.update { it.copy(subtitleAutoBest = on) } },
-        ) + tvSubtitleStyleRows(prefs.subStyle, store, fonts?.subtitle, fonts?.subtitleStatus)
+        ) + tvSubtitleStyleRows(prefs.subStyle, store, fonts?.subtitle, fonts?.subtitleStatus) + tvAiRows(g)
     }
     GugaSection.Danmaku -> {
         val dm = settings.danmakuPrefs
@@ -426,6 +432,8 @@ fun tvSettingRows(
             TvToggle("dm-scroll", "滚动弹幕", null, r.scroll) { mode("scroll", it) },
             TvToggle("dm-top", "顶部弹幕", null, r.top) { mode("top", it) },
             TvToggle("dm-bottom", "底部弹幕", null, r.bottom) { mode("bottom", it) },
+            // 弹幕避开人物（2.2）：这台能做人像分割才出
+            *(if (com.gugaart.ui.player.PersonMasking.segmenter != null) arrayOf(TvToggle("dm-people", "避开人物", "弹幕不压在人身上", prefs.danmakuAvoidPeople) { on -> store.update { it.copy(danmakuAvoidPeople = on) } }) else emptyArray()),
             // 电视弹幕的画法固定流畅优先（2026-12-08，上游 PlayerDanmaku forMode）：不透明度、粗细、描边阴影、同屏上限、性能档位、帧率上限都不给改，只留字号、字体
             TvHead("样式", "STYLE"),
             fonts?.danmaku?.let { list ->
@@ -453,7 +461,7 @@ fun tvSettingRows(
             TvHead("当前账号", "SIGNED IN"),
             TvInfo("account-name", s?.userName ?: "未登录", s?.serverName, "已登录".takeIf { s != null }),
             TvAction("account-switch", "切换服务器", null, "切换") { g.nav.navigate(Route.Login(switch = true)) },
-        ) + (trakt?.let(::tvTraktRows) ?: emptyList())
+        ) + (trakt?.let(::tvTraktRows) ?: emptyList()) + com.gugaart.ui.lock.tvAppLockRows(prefs, store)
     }
     GugaSection.Backup -> backup?.let(::tvBackupRows) ?: emptyList()
     GugaSection.Advanced -> listOf(
@@ -639,6 +647,44 @@ fun tvSubtitleStyleRows(s: SubStylePrefs, store: GugaSettingsStore, fonts: List<
             preview = { i -> s.copy(position = SubPosition.entries[i]) },
         ) { i -> set { it.copy(position = SubPosition.entries[i]) } },
         TvToggle("sub-overrideAss", "也改 ASS 特效字幕", null, s.overrideAss) { on -> set { it.copy(overrideAss = on) } },
+        TvChoice(
+            "sub-hdrDim", "HDR 片字幕亮度", "只对 HDR 片生效", com.gugaart.ui.data.subHdrText(s.hdrDim),
+            com.gugaart.ui.data.SUB_HDR_LEVELS.map { TvPick(com.gugaart.ui.data.subHdrText(it)) }, setOf(com.gugaart.ui.data.SUB_HDR_LEVELS.indexOf(s.hdrDim)), "HDR",
+        ) { i -> set { it.copy(hdrDim = com.gugaart.ui.data.SUB_HDR_LEVELS[i]) } },
         TvAction("sub-reset", "恢复默认的字幕样式", null, "恢复默认", confirm = "再按一次确定：恢复默认的字幕样式") { set { SubStylePrefs() } },
     )
+}
+
+/** 设置 › 字幕「AI 翻译」（2.2）：三行输入（遥控器上用电视输入法）+ 测试。改一行存一行。 */
+internal fun tvAiRows(g: com.gugugaga.app.AppGraph): List<TvSetting> {
+    val c = com.gugaart.ui.subtitle.AiConfigState.config ?: return emptyList()
+    fun save(n: com.gugaart.ui.subtitle.AiConfig) {
+        g.scope.launch { com.gugaart.ui.subtitle.AiConfigState.save(g.deps.secure, n) }
+    }
+    return listOf(
+        TvText("ai-url", "AI 翻译接口", "OpenAI 兼容；播放器字幕里用", c.url, "AI", hint = "https://api.openai.com/v1") { save(c.copy(url = it)) },
+        TvText("ai-key", "AI 翻译密钥", "存在系统安全存储里", c.key, "KEY", secret = true) { save(c.copy(key = it)) },
+        TvText("ai-model", "AI 翻译模型", null, c.model, "MODEL", hint = "gpt-4o-mini") { save(c.copy(model = it)) },
+        TvAction("ai-test", "测试 AI 翻译", TvAiTest.message, if (TvAiTest.busy) "测试中…" else "测试") {
+            if (!TvAiTest.busy && c.complete) {
+                TvAiTest.busy = true
+                g.scope.launch {
+                    TvAiTest.message = com.gugaart.ui.screens.settings.testAiConfig(c)
+                    TvAiTest.busy = false
+                }
+            }
+        },
+    )
+}
+
+/** 电视「测试 AI 翻译」那一行的状态。 */
+internal object TvAiTest {
+    private val busyState = androidx.compose.runtime.mutableStateOf(false)
+    private val messageState = androidx.compose.runtime.mutableStateOf<String?>(null)
+    var busy: Boolean
+        get() = busyState.value
+        set(v) { busyState.value = v }
+    var message: String?
+        get() = messageState.value
+        set(v) { messageState.value = v }
 }

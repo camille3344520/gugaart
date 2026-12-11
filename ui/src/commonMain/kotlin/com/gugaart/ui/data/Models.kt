@@ -88,6 +88,8 @@ data class Title(
      * 剩下的虚拟条目就是首播日期还没到的那些：列出来，但置灰、不能点、行尾写「未播出」，下一集跳过它。和上游详情页 / 播放器一样按 Virtual 判断。
      */
     val unaired: Boolean = false,
+    /** 预告片 + 花絮的个数（2.2，`LocalTrailerCount + SpecialFeatureCount`；只有单个条目的接口给）。 */
+    val extras: Int = 0,
 ) {
     /** 版面上显示的名字：单集在首页 / 目录里写剧名。 */
     val displayName: String get() = if (kind == Kind.Episode) seriesName ?: name else name
@@ -118,7 +120,7 @@ data class Season(val id: String, val name: String, val number: Int?, val episod
 
 private const val POSTER_W = 600
 private const val BACKDROP_W = 1600
-private const val THUMB_W = 960
+internal const val THUMB_W = 960
 private const val LOGO_W = 900
 private const val PHOTO_W = 360
 
@@ -220,6 +222,7 @@ fun EmbyClient.titleOf(item: BaseItemDto): Title {
         sortName = item.sortName?.trim()?.takeIf { it.isNotEmpty() },
         providerIds = item.providerIds,
         unaired = item.locationType == "Virtual",
+        extras = (item.localTrailerCount ?: 0) + (item.specialFeatureCount ?: 0),
     )
 }
 

@@ -417,8 +417,59 @@ fun TvLoginForm(model: LoginModel, form: TvFormState) {
 fun TvLoginHelp(model: LoginModel) {
     val colors = Guga.colors
     Column(Modifier.fillMaxWidth().padding(top = 10.dp).testTag("tv-login-help")) {
+        TvPhoneLogin(model)
         if (LocalGugaPrefs.current.showMascot) MascotPose(if (model.badPassword) "G15b" else "G15", 240.dp, label = if (model.badPassword) "密码不对" else "递钥匙")
     }
+}
+
+/**
+ * 手机扫码填（2.2，[com.gugaart.ui.tv.phone]）：登录页开着就在局域网里起小网页，这里出二维码；手机交上来的填进这张表、
+ * 用电视自己的设备号登录，结果回给手机。离开登录页就关。起不来（没有局域网地址）就不画。
+ */
+@Composable
+private fun TvPhoneLogin(model: LoginModel) {
+    val colors = Guga.colors
+    val current by androidx.compose.runtime.rememberUpdatedState(model)
+    var host by remember { mutableStateOf<com.gugaart.ui.tv.phone.PhoneFormHost?>(null) }
+    DisposableEffect(Unit) {
+        val h = com.gugaart.ui.tv.phone.startPhoneForm(
+            page = { com.gugaart.ui.tv.phone.PhonePage(current.target?.name?.takeIf { current.step == LoginStep.Login }) },
+            submit = { f -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { submitFromPhone(current, f) } },
+        )
+        host = h
+        onDispose { h?.stop() }
+    }
+    val url = host?.url ?: return
+    Row(Modifier.padding(bottom = 28.dp).testTag("tv-phone-login"), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(212.dp).background(androidx.compose.ui.graphics.Color.White).padding(10.dp)) {
+            com.gugaart.ui.qr.QrImage(url, Modifier.fillMaxSize())
+        }
+        Column(Modifier.padding(start = 28.dp)) {
+            BasicText("用手机扫码填", style = Guga.song(30.sp, FontWeight.Bold), maxLines = 1)
+            BasicText("手机和电视连同一个网络", Modifier.padding(top = 10.dp), style = Guga.song(22.sp, color = colors.dim), maxLines = 1)
+            BasicText(url.removePrefix("http://").substringBefore('/'), Modifier.padding(top = 6.dp), style = Guga.numeral(20.sp, colors.faint), maxLines = 1)
+        }
+    }
+}
+
+/** 手机交来的一份：填进表单、登录、等结果。返回 null = 登好了，否则一句为什么（回给手机那一页）。 */
+internal suspend fun submitFromPhone(model: LoginModel, f: com.gugaart.ui.tv.phone.PhoneForm): String? {
+    if (f.username.isBlank()) return "用户名没填"
+    if (model.busy || model.probing) return "电视正在登录，稍等再交"
+    val urls = if (model.step == LoginStep.Login) {
+        emptyList()
+    } else {
+        if (f.address.isBlank()) return "服务器地址没填"
+        if (model.step != LoginStep.Add) model.openAdd()
+        model.editAddress(f.address)
+        addressPlan(f.address)?.urls.orEmpty().ifEmpty { return "服务器地址不对" }
+    }
+    val before = model.done
+    model.username = f.username
+    model.password = f.password
+    model.submitForm(urls)
+    while (model.busy || model.probing) kotlinx.coroutines.delay(100)
+    return if (model.done != before) null else (model.error ?: model.addError ?: "没登上")
 }
 
 /**

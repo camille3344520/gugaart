@@ -252,6 +252,8 @@ fun HomePhone(data: HomeData, volume: Int, date: String, day: Int, offline: Bool
                             thumbFallback = Rules.monogram(t.displayName, person = false),
                             progress = t.progress,
                             onClick = { graph.open(t.seriesId ?: t.id) },
+                            // 长按 = 这一集 / 这一部的菜单（同海报长按；有「从继续观看移除」）
+                            onLongClick = { com.gugaart.ui.screens.PhoneItemMenu.open(t) },
                         )
                         Rule()
                     }

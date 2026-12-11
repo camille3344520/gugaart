@@ -535,6 +535,8 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
                     com.gugaart.ui.tvbox.TvBoxPhoneActionHost()
                     com.gugaart.ui.tvbox.TvBoxActionToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp), tv = false)
                 }
+                // 全局短提示（「没能从继续观看移除」这类）：手机在这里画，电脑 / 电视在各自的壳里
+                if (!playing && mode == UiMode.Phone) com.gugaart.ui.components.AppTipHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
                 // 播放时的短提示（「这条放不了，换到 xx」「百度网盘登好了」，tvbox/TvBoxPlayFallback.kt）
                 if (playing && com.gugaart.tvbox.TvBoxFeature.enabled && mode == UiMode.Phone) com.gugaart.ui.tvbox.TvBoxPlayNoticeHost(Modifier.align(Alignment.TopCenter).padding(top = 56.dp), tv = false)
                 if (!playing && (session != null || tvboxIn) && mode == UiMode.Tv) com.gugaart.ui.tv.TvServerPanel.Host()
@@ -542,6 +544,14 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
                 if (!playing && mode != UiMode.Tv) SubtitleSearchPageHost()
                 // 看剧照的大图（电脑 / 电视的详情页打开；手机在页里自己画）
                 if (!playing && !phone) com.gugaart.ui.screens.detail.StillsOverlay.Host()
+                // 换了线路（启动时主地址不通 / 用着用着换了网络，2.2）：说一句
+                LaunchedEffect(graph) {
+                    graph.session.events.collect { e ->
+                        if (e is com.gugugaga.app.session.SessionEvent.FailedOver) com.gugaart.ui.components.AppTip.show("已换到线路：" + e.remark.ifEmpty { "备用" })
+                    }
+                }
+                // 应用锁（2.2）：最后画，盖住一切
+                com.gugaart.ui.lock.AppLockHost(tv = mode == UiMode.Tv)
             }
         }
     }

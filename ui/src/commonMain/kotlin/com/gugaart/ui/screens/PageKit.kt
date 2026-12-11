@@ -80,6 +80,8 @@ class PageChrome {
     /** 条目 id → 收藏 / 已看（本地改过的才在里面）。 */
     val favorites = mutableStateMapOf<String, Boolean>()
     val played = mutableStateMapOf<String, Boolean>()
+    /** 从「继续观看」移除了的（2.2）：首页的继续观看先不列它们，写失败再放回来。 */
+    val resumeHidden = mutableStateMapOf<String, Boolean>()
 
     fun isFavorite(t: Title): Boolean = favorites[t.id] ?: t.favorite
     fun isFavorite(id: String, fallback: Boolean): Boolean = favorites[id] ?: fallback
@@ -151,6 +153,33 @@ fun AppGraph.togglePlayed(chrome: PageChrome, id: String, now: Boolean, onDone: 
             chrome.played[id] = now
         }
     }
+}
+
+/**
+ * 从「继续观看」移除（2.2，Emby 4.8 起的 `HideFromResume`）：先从首页那一栏拿掉，写服务器失败再放回来并说一声。
+ * 进度不动（再看还能续上）；服务器没有这个接口（404）时说「这台服务器不支持」。
+ */
+fun AppGraph.hideFromResume(chrome: PageChrome, id: String) {
+    chrome.resumeHidden[id] = true
+    val client = com.gugaart.ui.data.RemoteBrowse.contentClient(this) ?: return
+    scope.launch {
+        try {
+            client.hideFromResume(id, true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            chrome.resumeHidden.remove(id)
+            val unsupported = (e as? com.gugugaga.core.EmbyException)?.status == 404
+            com.gugaart.ui.components.AppTip.show(if (unsupported) "没能从继续观看移除 · 这台服务器不支持" else "没能从继续观看移除 · 稍后再试")
+        }
+    }
+}
+
+/** 首页数据去掉刚从「继续观看」移除的（[PageChrome.resumeHidden]）。 */
+fun com.gugaart.ui.screens.home.HomeData.withoutHidden(hidden: Map<String, Boolean>): com.gugaart.ui.screens.home.HomeData {
+    if (hidden.isEmpty() || resume.none { hidden[it.id] == true }) return this
+    val kept = resume.filter { hidden[it.id] != true }
+    return copy(resume = kept, resumeTotal = (resumeTotal - (resume.size - kept.size)).coerceAtLeast(kept.size))
 }
 
 /** 打开一个条目：单集 / 电影 / 剧集 / 人物都是 `Item(id)`（路由模型是上游的）。 */

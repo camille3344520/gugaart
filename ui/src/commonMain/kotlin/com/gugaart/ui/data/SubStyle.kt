@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -59,6 +60,8 @@ data class SubStylePrefs(
     val position: SubPosition = SubPosition.Default,
     /** 也改 ASS / SSA 字幕自带的样式（默认不改：特效字幕保持原样，只跟着字号缩放）。 */
     val overrideAss: Boolean = false,
+    /** 2.2：HDR 片的字幕亮度（百分比，[SUB_HDR_LEVELS]；100 = 不调暗）。HDR 画面上的纯白字幕刺眼。 */
+    val hdrDim: Int = SUB_HDR_DEFAULT,
 ) {
     val isDefault: Boolean get() = this == SubStylePrefs()
 
@@ -76,13 +79,14 @@ data class SubStylePrefs(
         put("shadow", shadow)
         put("position", position.id)
         put("overrideAss", overrideAss)
+        put("hdrDim", hdrDim)
     }
 
     /**
      * 交给内核的样式。[font]：这一款字体在磁盘上的文件（家族名 + 主文件 + 所在目录）；还没有（系统字体 / 下载中 / 失败 / 平台放不了文件）→ null，
      * 内核用它自己的默认字体，别的样式照样生效。
      */
-    fun toEngine(font: ResolvedFont?): SubtitleStyle = SubtitleStyle(
+    fun toEngine(font: ResolvedFont?, hdr: Boolean = false): SubtitleStyle = SubtitleStyle(
         scale = scale,
         bold = bold,
         fontFamily = font?.family,
@@ -92,6 +96,7 @@ data class SubStylePrefs(
         shadow = shadow,
         marginY = position.marginY,
         overrideAss = overrideAss,
+        brightness = if (hdr) hdrDim / 100.0 else 1.0,
     )
 
     companion object {
@@ -109,10 +114,18 @@ data class SubStylePrefs(
                 shadow = bool("shadow", false),
                 position = SubPosition.of(str("position")),
                 overrideAss = bool("overrideAss", false),
+                hdrDim = (o["hdrDim"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.takeIf { it in SUB_HDR_LEVELS } ?: SUB_HDR_DEFAULT,
             )
         }
     }
 }
+
+/** HDR 片字幕亮度的几档（百分比）；100 = 关。 */
+val SUB_HDR_LEVELS: List<Int> = listOf(100, 85, 70, 55)
+const val SUB_HDR_DEFAULT = 85
+
+/** 「关」「85%」。 */
+fun subHdrText(v: Int): String = if (v >= 100) "关" else "$v%"
 
 /** 一款字体落到磁盘上的样子：文件里的家族名、主文件、所在目录（mpv 的 `sub-fonts-dir`）。 */
 data class ResolvedFont(val family: String, val file: String, val dir: String)

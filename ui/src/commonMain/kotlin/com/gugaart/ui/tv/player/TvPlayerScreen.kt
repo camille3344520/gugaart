@@ -252,7 +252,7 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
     val subStyle = shaderPrefs.subStyle
     val subFonts = com.gugaart.ui.player.rememberSubtitleFontChoices()
     val dmFonts = com.gugaart.ui.player.rememberDanmakuFontChoices(danmaku, render.font)
-    val controls = remember { ControlsVisibility(scope, TvPlayerSpec.HIDE_MS) }
+    val controls = remember { ControlsVisibility(scope, TvPlayerSpec.HIDE_MS) { controller.noteUserActivity() } }
     val groups = remember { TvGroups() }
     val back = LocalBackDispatcher.current
     val rootFocus = remember { FocusRequester() }
@@ -354,6 +354,7 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
     }
     DisposableEffect(play) { onDispose { if (com.gugaart.ui.subtitle.SubtitleSearchBoard.play === play) com.gugaart.ui.subtitle.SubtitleSearchBoard.close() } }
     val showOsd = osd && panel == null && !credits && skip == null && !stripOpen && !pickOpen && !subOpen
+    val sleepLeft = com.gugaart.ui.player.rememberSleepLeft(play, snap)
 
     // ---- 页边面板每一行的值（都是上游已有的命令）----
     var pendingEp by remember(snap.itemId, snap.episodes.size) { mutableIntStateOf(snap.episodes.indexOfFirst { it.id == snap.itemId }.coerceAtLeast(0)) }
@@ -416,6 +417,7 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
     // P2-9：能选的内核不到两个时不显示「内核」
     val rows = ROWS.filter { (it != PlayerPanel.Eps || eps != null || snap.episodes.isNotEmpty()) && (it != PlayerPanel.Core || com.gugaart.ui.player.coreWordVisible(coreOpts)) }
     /** 每行功能下面的子行。 */
+    val audioBoost = com.gugaart.ui.player.rememberAudioBoostRows(play)
     fun extrasOf(p: PlayerPanel): List<ExtraRow> = when (p) {
         PlayerPanel.Quality -> listOfNotNull(
             panelSources?.takeIf { sourceList.size > 1 }?.let { st ->
@@ -447,13 +449,51 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
                 shaderStore.update { it.copy(subStyle = it.subStyle.copy(scale = com.gugaart.ui.data.SUB_SCALES[i])) }
             },
             ExtraRow("pr-sub-font", "字幕字体", "FONT", subFonts.map { it.label }, subFonts.indexOfFirst { it.selected }.coerceAtLeast(0), subFonts.firstOrNull { it.selected }?.note) { i -> subFonts.getOrNull(i)?.pick?.invoke() },
-        ) + (if (snap.subtitleIndex == null) emptyList() else listOf(
+        ) + (if (snap.subtitleIndex == null) emptyList() else listOfNotNull(
+            // 繁 → 简（2.2）：确定 = 转好、加进来、选上
+            if (com.gugaart.ui.subtitle.SubtitleSimplify.available(play, g.session.session.value?.client)) ExtraRow("pr-sub-simplify", "转成简体", "SIMPLIFIED", listOf("确定"), 0, null, ok = {
+                val c = g.session.session.value?.client
+                scope.launch { play.flash(com.gugaart.ui.subtitle.SubtitleSimplify.run(play, c)) }
+            }, button = true) { } else null,
+            // AI 翻译（2.2）：翻着 = 进度 + 停止；不然两行（只要译文 / 双语）
+            com.gugaart.ui.subtitle.SubtitleTranslate.current?.takeIf { it.itemId == snap.itemId && it.running }?.let { tj ->
+                ExtraRow("pr-sub-ai-stop", "AI 翻译", "AI", listOf("停止"), 0, "已翻 ${tj.done} / ${tj.total} 句", ok = { com.gugaart.ui.subtitle.SubtitleTranslate.stop() }, button = true) { }
+            },
+            if (com.gugaart.ui.subtitle.SubtitleTranslate.current?.let { it.itemId == snap.itemId && it.running } != true &&
+                !com.gugaart.ui.subtitle.isAiTranslated(snap.subtitleIndex) &&
+                com.gugaart.ui.subtitle.SubtitleSimplify.available(play, g.session.session.value?.client)
+            ) ExtraRow("pr-sub-ai", "AI 翻译", "AI", listOf("确定"), 0, com.gugaart.ui.subtitle.SubtitleTranslate.current?.takeIf { it.itemId == snap.itemId }?.failed, ok = {
+                com.gugaart.ui.subtitle.SubtitleTranslate.start(play, g.session.session.value?.client, g.deps.secure, false, g.scope)
+            }, button = true) { } else null,
+            if (com.gugaart.ui.subtitle.SubtitleTranslate.current?.let { it.itemId == snap.itemId && it.running } != true &&
+                !com.gugaart.ui.subtitle.isAiTranslated(snap.subtitleIndex) &&
+                com.gugaart.ui.subtitle.SubtitleSimplify.available(play, g.session.session.value?.client)
+            ) ExtraRow("pr-sub-ai2", "AI 双语", "BILINGUAL", listOf("确定"), 0, null, ok = {
+                com.gugaart.ui.subtitle.SubtitleTranslate.start(play, g.session.session.value?.client, g.deps.secure, true, g.scope)
+            }, button = true) { } else null,
             // 字幕时间（审计批次 P）：左右 ±0.1 秒（按住满 2 秒每次 0.5 秒），确定 = 复位；按「这一集 + 这条字幕」记住
             ExtraRow(
                 "pr-sub-timing", "字幕时间", "TIMING", listOf(com.gugaart.ui.player.subtitleTimingText(snap.subtitleDelayMs)), 0, null,
                 step = { d -> play.stepSubtitleTiming(d * com.gugaart.ui.player.subtitleTimingStep(timingHeldMs())) }, ok = { play.setSubtitleTiming(0) },
             ) { },
         ))
+        // 对白增强 / 音量增益（2.2）：左右直接换，全局记住
+        PlayerPanel.Audio -> audioBoost?.let { r ->
+            listOfNotNull(
+                // 安卓的 mpv 只能做增益（它的 FFmpeg 没有音频滤镜），这一行就不出
+                ExtraRow("pr-dialogue", "对白增强", "DIALOGUE", listOf("关", "开"), if (r.dialogue) 1 else 0, r.note) { i -> r.setDialogue(i == 1) }
+                    .takeIf { r.canDialogue },
+                ExtraRow("pr-gain", "音量增益", "GAIN", r.gainLabels, r.gainAt, r.note) { i -> r.setGain(i) },
+            )
+        }.orEmpty()
+        // 定时关闭（2.2）：左右直接换（换 = 重新计时），「关」停掉
+        PlayerPanel.Speed -> listOf(
+            ExtraRow(
+                "pr-sleep", "定时关闭", "SLEEP", com.gugugaga.app.player.SLEEP_CHOICES.map { com.gugugaga.app.player.sleepChoiceLabel(it) },
+                com.gugugaga.app.player.SLEEP_CHOICES.indexOf(snap.sleep?.choice ?: com.gugugaga.app.player.SleepChoice.Off).coerceAtLeast(0),
+                sleepLeft?.takeIf { snap.sleep?.deadlineMs != null }?.let { "剩 $it" },
+            ) { i -> controller.setSleepTimer(com.gugugaga.app.player.SLEEP_CHOICES[i]) },
+        )
         PlayerPanel.Core -> if (corePref == coreGlobal) emptyList() else listOf(
             ExtraRow("pr-core-default", "设为默认", "DEFAULT", listOf(coreOpts.firstOrNull { it.pref == corePref }?.label ?: ""), 0, null, ok = {
                 com.gugaart.ui.player.setEngineDefault(play, g, corePref)
@@ -837,7 +877,7 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
                     val tvThumbs = com.gugaart.ui.player.rememberSeekThumbs()
                     androidx.compose.runtime.LaunchedEffect(seekShown) { if (seekShown) tvThumbs.prepare(play, g) }
                     if (showOsd) {
-                        TvLivePlayerTop(controller.clock, snap, art, duration, com.gugaart.ui.player.subtitleBadgeOf(play, snap), speed)
+                        TvLivePlayerTop(controller.clock, snap, art, duration, com.gugaart.ui.player.subtitleBadgeOf(play, snap), speed, sleepLeft)
                         // 底部暗角 + 进度条 + 两排键
                         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(300.dp).background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to TvPlayerSpec.DARK.copy(alpha = 0.75f), 1f to TvPlayerSpec.DARK.copy(alpha = 0.95f))))
                         TvGroup("bar", listOf("osd-bar"))
@@ -927,7 +967,10 @@ private fun Picture(play: PlaySession, snap: PlayerSnapshot, danmaku: PlayerDanm
         (com.gugaart.ui.player.LocalDanmakuSlotOverride.current ?: slots.danmaku)?.let { dm ->
             val holding = rememberUpdatedState(snap.holding)
             val dur = rememberUpdatedState(duration)
-            dm(DanmakuHost(snap.itemId, snap.item, controller.presentationClock, holding, render.enabled, dur, UiMode.Tv), Modifier.matchParentSize().padding(top = danmakuTop))
+            // 弹幕避开人物（2.2）
+            com.gugaart.ui.player.PersonMaskBox(engine, snap.paused, com.gugaart.ui.player.danmakuDrawing(danmaku, render.enabled), Modifier.matchParentSize()) {
+                dm(DanmakuHost(snap.itemId, snap.item, controller.presentationClock, holding, render.enabled, dur, UiMode.Tv), Modifier.matchParentSize().padding(top = danmakuTop))
+            }
         }
         if (dim > 0f) Box(Modifier.matchParentSize().drawBehind { drawRect(paper.copy(alpha = dim)) })
         // 开播那几秒：片源的效果（杜比视界 / HDR10 / 杜比全景声…），在顶栏下面
@@ -939,14 +982,14 @@ private fun Picture(play: PlaySession, snap: PlayerSnapshot, danmaku: PlayerDanm
 /** 顶栏（只在控件显示时）：左 片名 logo + 集名 + 规格；右 她的一格（**只有暂停时**坐进来）+ 时钟 + 预计几点播完。没有返回按钮。 */
 @OptIn(ExperimentalTime::class)
 @Composable
-private fun BoxScope.TvLivePlayerTop(clockFlow: kotlinx.coroutines.flow.StateFlow<com.gugugaga.app.player.ClockSnapshot>, snap: PlayerSnapshot, art: Art, duration: Double, subtitle: String? = null, speed: androidx.compose.runtime.State<String?>? = null) {
+private fun BoxScope.TvLivePlayerTop(clockFlow: kotlinx.coroutines.flow.StateFlow<com.gugugaga.app.player.ClockSnapshot>, snap: PlayerSnapshot, art: Art, duration: Double, subtitle: String? = null, speed: androidx.compose.runtime.State<String?>? = null, sleep: String? = null) {
     val clock by clockFlow.collectAsState()
-    TvPlayerTop(snap, art, clock.positionMs, duration, clock.rate, subtitle, speed)
+    TvPlayerTop(snap, art, clock.positionMs, duration, clock.rate, subtitle, speed, sleep)
 }
 
 @OptIn(ExperimentalTime::class)
 @Composable
-private fun BoxScope.TvPlayerTop(snap: PlayerSnapshot, art: Art, position: Double, duration: Double, rate: Double, subtitle: String? = null, speed: androidx.compose.runtime.State<String?>? = null) {
+private fun BoxScope.TvPlayerTop(snap: PlayerSnapshot, art: Art, position: Double, duration: Double, rate: Double, subtitle: String? = null, speed: androidx.compose.runtime.State<String?>? = null, sleep: String? = null) {
     val colors = Guga.colors
     val preset = LocalPreset.current
     val now = LocalTvPlayerClock.current ?: remember(position.toLong() / 30_000) {
@@ -984,6 +1027,8 @@ private fun BoxScope.TvPlayerTop(snap: PlayerSnapshot, art: Art, position: Doubl
         Column(horizontalAlignment = Alignment.End) {
             BasicText("${now.first}:${if (now.second < 10) "0" else ""}${now.second}", style = Guga.numeral(36.sp), maxLines = 1)
             if (duration > 0) BasicText("预计 ${endClock(now.first, now.second, duration - position, rate)} 播完", style = Guga.song(20.sp, color = colors.dim), maxLines = 1)
+            // 定时关闭（2.2）
+            sleep?.let { BasicText(com.gugaart.ui.player.sleepBadgeText(it), Modifier.testTag("tv-player-sleep"), style = Guga.song(20.sp, color = colors.spot), maxLines = 1) }
             // 网速（用户 2026-11-17：「调出菜单，能够自动显示当前的网络速度」）
             speed?.let { com.gugaart.ui.player.NetSpeedText(it, Modifier.testTag("tv-player-speed"), Guga.song(22.sp, color = colors.ink)) }
             // 字幕是怎么选来的（「字幕 简中 · 自动」）
@@ -1236,6 +1281,9 @@ private fun TvPlayerNext(play: PlaySession, snap: PlayerSnapshot, art: Art, live
     val groups = LocalTvGroups.current
     groups.edge = { _, _ -> TvGroups.STAY }
     LaunchedEffect(next?.id, live) { g.focus.awaitRequest("next-play") }
+    // 定时关闭「播完这一集」到了：顶上那行写它（放完那一刻这一页整屏盖上来，画面上的小条看不到）；离开这一页清掉
+    val sleepEnded = !live && play.sleepEnded
+    androidx.compose.runtime.DisposableEffect(play, live) { onDispose { if (!live) play.clearSleepEnded() } }
     Box(Modifier.fillMaxSize().background(colors.paper).testTag(if (live) "tv-player-next-live" else "tv-player-ended")) {
         val bd = com.gugugaga.app.data.rememberImage(art.backdrop ?: art.poster, keepPrevious = true)
         Canvas(Modifier.fillMaxSize()) {
@@ -1255,8 +1303,14 @@ private fun TvPlayerNext(play: PlaySession, snap: PlayerSnapshot, art: Art, live
         }
         Column(Modifier.padding(start = 136.dp, top = 150.dp).width(1060.dp)) {
             if (next != null) {
+                // 「还在看吗」（2.2）：连着自动接了几集后停在放完的这一页问
+                val asking = snap.stillWatching && !live
                 BasicText(
-                    listOfNotNull("下一集 · NEXT", listOfNotNull(next.indexNumber?.let { "第 $it 集" }, Rules.ticksToSec(next.runTimeTicks)?.let { "${(it + 30) / 60} 分钟" }).joinToString(" · ")).joinToString("　"),
+                    when {
+                        asking -> "还在看吗？· STILL WATCHING"
+                        sleepEnded -> listOfNotNull(com.gugaart.ui.player.SLEEP_ENDED_LINE, "下一集" + (next.indexNumber?.let { " · 第 $it 集" } ?: "")).joinToString("　")
+                        else -> listOfNotNull("下一集 · NEXT", listOfNotNull(next.indexNumber?.let { "第 $it 集" }, Rules.ticksToSec(next.runTimeTicks)?.let { "${(it + 30) / 60} 分钟" }).joinToString(" · ")).joinToString("　")
+                    },
                     style = Guga.song(24.sp, FontWeight.Bold, colors.spot, letterSpacing = 0.16.em), maxLines = 1,
                 )
                 BasicText(next.name, Modifier.padding(top = 14.dp, bottom = 20.dp), style = Guga.song(88.sp, FontWeight.Black, lineHeight = 101.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1267,12 +1321,20 @@ private fun TvPlayerNext(play: PlaySession, snap: PlayerSnapshot, art: Art, live
                 val keys = listOfNotNull("next-play", "next-cancel".takeIf { live }, "next-exit")
                 TvGroup("next", keys, default = "next-play")
                 Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    TvActionButton("next-play", com.gugaart.ui.player.nextButtonLabel(left), { play.controller.playNext() }, icon = GuguIcon.Play, primary = true, default = true)
-                    if (live) TvActionButton("next-cancel", "取消", onStay)
-                    TvActionButton("next-exit", "返回详情", play.exit, icon = GuguIcon.ChevronLeft)
+                    if (asking) {
+                        TvActionButton("next-play", "继续看", { play.controller.answerStillWatching(true) }, icon = GuguIcon.Play, primary = true, default = true)
+                        TvActionButton("next-exit", "不看了", {
+                            play.controller.answerStillWatching(false)
+                            play.exit()
+                        }, icon = GuguIcon.ChevronLeft)
+                    } else {
+                        TvActionButton("next-play", com.gugaart.ui.player.nextButtonLabel(left), { play.controller.playNext() }, icon = GuguIcon.Play, primary = true, default = true)
+                        if (live) TvActionButton("next-cancel", "取消", onStay)
+                        TvActionButton("next-exit", "返回详情", play.exit, icon = GuguIcon.ChevronLeft)
+                    }
                 }
             } else {
-                BasicText("本集完 · THE END", style = Guga.song(24.sp, FontWeight.Bold, colors.spot, letterSpacing = 0.16.em), maxLines = 1)
+                BasicText(if (sleepEnded) com.gugaart.ui.player.SLEEP_ENDED_LINE else "本集完 · THE END", style = Guga.song(24.sp, FontWeight.Bold, colors.spot, letterSpacing = 0.16.em), maxLines = 1)
                 BasicText(snap.item?.name ?: snap.title, Modifier.padding(top = 14.dp, bottom = 30.dp), style = Guga.song(88.sp, FontWeight.Black, lineHeight = 101.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 TvGroup("next", listOf("next-play"), default = "next-play")
                 TvActionButton("next-play", "回到详情", play.exit, icon = GuguIcon.ChevronLeft, default = true)

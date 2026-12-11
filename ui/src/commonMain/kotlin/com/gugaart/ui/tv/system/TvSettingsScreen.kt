@@ -167,7 +167,11 @@ fun TvSettings(section: String?, today: Today) {
     val otherStore = com.gugaart.ui.servers.currentOtherServersPrefs(serverSwitcher)
     val otherPrefs by otherStore.prefs.collectAsState()
     val savedServers by serverSwitcher.entries.collectAsState()
-    val rows = remember(current, settings, prefs, status, secrets, dmServers, backup.webdav, backup.pending, backup.message, backup.busy, traktState, traktPrefs, traktSync, traktMessage, traktCalendar.second, fonts, otherPrefs, savedServers, diagOpen, queriesCleared) {
+    // AI 翻译（2.2）的接口设置：进设置时读一次
+    androidx.compose.runtime.LaunchedEffect(Unit) { com.gugaart.ui.subtitle.AiConfigState.ensure(g.deps.secure) }
+    val aiConfig = com.gugaart.ui.subtitle.AiConfigState.config
+    val aiTest = com.gugaart.ui.tv.system.TvAiTest.message to com.gugaart.ui.tv.system.TvAiTest.busy
+    val rows = remember(current, settings, prefs, status, secrets, dmServers, backup.webdav, backup.pending, backup.message, backup.busy, traktState, traktPrefs, traktSync, traktMessage, traktCalendar.second, fonts, otherPrefs, savedServers, diagOpen, queriesCleared, aiConfig, aiTest) {
         tvSettingRows(
             current, settings, prefs, g, store, secrets,
             saveSecret = { tmdb, dm -> g.scope.launch { g.secrets.save(tmdbToken = tmdb, danmakuApiUrl = dm) } },

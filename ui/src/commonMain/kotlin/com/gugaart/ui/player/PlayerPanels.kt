@@ -79,8 +79,44 @@ fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapshot, danma
             }
             // 字幕时间（审计批次 P）：带正负号；按「这一集 + 这条字幕」记住（SubtitleTiming.kt）
             if (snap.subtitleIndex != null) SubtitleTimingRow(snap.subtitleDelayMs, play::stepSubtitleTiming) { play.setSubtitleTiming(0) }
+            // 繁 → 简（2.2）：文字字幕才有；转好的当「仅本次」的一条加进来并选上
+            val simplifyClient = g.session.session.value?.client
+            val simplifyScope = androidx.compose.runtime.rememberCoroutineScope()
+            val hasText = snap.subtitleIndex != null && com.gugaart.ui.subtitle.SubtitleSimplify.available(play, simplifyClient)
+            if (hasText) {
+                PanelLink("转成简体") {
+                    simplifyScope.launch { play.flash(com.gugaart.ui.subtitle.SubtitleSimplify.run(play, simplifyClient)) }
+                }
+            }
+            // AI 翻译（2.2）：设置里填的接口；翻着的时候这里是进度 + 停止
+            val tj = com.gugaart.ui.subtitle.SubtitleTranslate.current?.takeIf { it.itemId == snap.itemId }
+            if (tj != null && tj.running) {
+                PanelLink("停止 AI 翻译 · 已翻 ${tj.done} / ${tj.total} 句") { com.gugaart.ui.subtitle.SubtitleTranslate.stop() }
+            } else if (hasText && !com.gugaart.ui.subtitle.isAiTranslated(snap.subtitleIndex)) {
+                PanelLink("AI 翻译成中文") { com.gugaart.ui.subtitle.SubtitleTranslate.start(play, simplifyClient, g.deps.secure, false, g.scope) }
+                PanelLink("AI 翻译 · 双语") { com.gugaart.ui.subtitle.SubtitleTranslate.start(play, simplifyClient, g.deps.secure, true, g.scope) }
+            }
+            tj?.failed?.let { BasicText(it, Modifier.padding(top = 4.dp), style = Guga.song(Guga.player.note, color = colors.faint)) }
             // 字幕样式的两行快调（1.4.1）：字号、字体；和 设置 › 字幕与音轨 › 字幕样式 同一个键，引擎即时生效（RememberSubtitleStyleApply）
             SubtitleQuickRows()
+            // 选本地字幕文件（2.2）：srt / ass / zip；电视没有文件选择器（pickSubtitle = null）
+            val fileHost = com.gugaart.ui.data.LocalFontImport.current
+            fileHost?.pickSubtitle?.let { pickSub ->
+                PanelLink("选本地字幕文件…") {
+                    simplifyScope.launch {
+                        // 云盘的文件读不到（离线、最近列表里已删掉的）会抛异常：说一句，不让它把播放器带崩（2.2 审查）
+                        val line = try {
+                            val picked = pickSub() ?: return@launch
+                            com.gugaart.ui.subtitle.LocalSubtitleFile.load(play, picked)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            "读不了这个文件"
+                        }
+                        play.flash(line)
+                    }
+                }
+            }
             // 字幕搜索（1.4.0，docs/subtitle-search.md）：面板收起，左边出搜索栏（画面在右边照常放）
             if (snap.item != null) PanelLink("搜索字幕…") {
                 close()
@@ -91,10 +127,31 @@ fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapshot, danma
             PanelHeader(panel)
             if (snap.audio.isEmpty()) BasicText("只有一条音轨", Modifier.padding(top = 10.dp), style = Guga.song(Guga.player.body, color = colors.dim))
             for (t in snap.audio) trackLabel(snap, t, "Audio").let { n -> PanelOption(n.text, t.selected, { t.index?.let(controller::selectAudio) }, note = n.tags.joinToString(" · ").ifEmpty { null }) }
+            // 对白增强 / 音量增益（2.2）：全局记住；内核做不了就不出
+            val boostRows = rememberAudioBoostRows(play)
+            val audioOnly = rememberAudioOnlyAvailable(play)
+            if (boostRows != null || audioOnly) PanelSection("声音")
+            // 只听声音（2.2，手机）：画面关掉，锁屏 / 切走接着放
+            if (audioOnly) PanelStepper("只听声音", if (AudioOnly.on) "开" else "关", { toggleAudioOnly(play) }, { toggleAudioOnly(play) }, cycle = true)
+            boostRows?.let { r ->
+                Column(Modifier.testTag("panel-audio-boost")) {
+                    if (r.canDialogue) PanelStepper("对白增强", if (r.dialogue) "开" else "关", { r.setDialogue(!r.dialogue) }, { r.setDialogue(!r.dialogue) }, cycle = true)
+                    PanelStepper("音量增益", r.gainLabels[r.gainAt], { r.setGain(r.gainAt - 1) }, { r.setGain(r.gainAt + 1) })
+                    r.note?.let { BasicText(it, Modifier.padding(top = 4.dp), style = Guga.song(Guga.player.note, color = colors.faint)) }
+                }
+            }
         }
         PlayerPanel.Speed -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("panel-speed")) {
             PanelHeader(panel)
             for (r in RATES) PanelOption(rateLabel(r), kotlin.math.abs(snap.rate - r) < 0.01, { controller.setRate(r) }, note = "正常".takeIf { r == 1.0 })
+            // 定时关闭（2.2）：到点暂停；「播完这一集」不自动接下一集
+            PanelSection("定时关闭")
+            val left = rememberSleepLeft(play, snap)
+            val on = snap.sleep?.choice ?: com.gugugaga.app.player.SleepChoice.Off
+            for (c in com.gugugaga.app.player.SLEEP_CHOICES) {
+                val note = if (c == on && c is com.gugugaga.app.player.SleepChoice.Minutes) left?.let { "剩 $it" } else null
+                PanelOption(com.gugugaga.app.player.sleepChoiceLabel(c), c == on, { controller.setSleepTimer(c) }, note = note)
+            }
         }
         PlayerPanel.Quality -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("panel-quality")) {
             PanelHeader(panel)

@@ -151,7 +151,22 @@ data class GugaPrefs(
     val homeRowOrder: List<String>? = null,
     /** 首页不显示的栏目。 */
     val homeHidden: Set<String> = emptySet(),
+    /** 对白增强（2.2，播放器 › 音轨）：小声对白放大、大动静压低，人声那一段提一点。全局，下次开播沿用。 */
+    val dialogueBoost: Boolean = false,
+    /** 音量增益（2.2）：dB，[com.gugugaga.app.player.AUDIO_GAIN_STEPS] 里的一档；0 = 关。 */
+    val audioGainDb: Int = 0,
+    /** 防剧透（2.2，设置 › 外观 › 详情页）：没看过的集不显示简介，分集图换成糊的小图。 */
+    val spoilerGuard: Boolean = false,
+    /** 弹幕避开人物（2.2）：人像分割出的遮罩挖掉弹幕；这台做不了（Windows）就不出这个开关。 */
+    val danmakuAvoidPeople: Boolean = false,
+    /** 应用锁（2.2，设置 › 账号）：开没开、离开几分钟后锁、能不能用指纹 / 面容。密码的哈希在安全存储里（[com.gugaart.ui.lock.AppLock]）。 */
+    val appLock: Boolean = false,
+    val appLockAfterMin: Int = 5,
+    val appLockBio: Boolean = true,
 ) {
+    /** 交给内核的那一份。 */
+    val audioBoost: com.gugugaga.app.player.AudioBoost get() = com.gugugaga.app.player.AudioBoost(dialogueBoost, audioGainDb)
+
     /** 她的格子出不出现。 */
     val showMascot: Boolean get() = mascot != MascotPref.Off
     /** 她说不说话（手记 / 按语那一行字）。 */
@@ -196,6 +211,11 @@ data class GugaPrefs(
                 }?.toMap().orEmpty(),
                 idleHome = (o["idleHome"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull,
                 coverAutoFlip = bool("coverAutoFlip", true),
+                spoilerGuard = bool("spoilerGuard", false),
+                danmakuAvoidPeople = bool("danmakuAvoidPeople", false),
+                appLock = bool("appLock", false),
+                appLockAfterMin = (o["appLockAfterMin"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.takeIf { it in com.gugaart.ui.lock.AppLock.AFTER_STEPS } ?: 5,
+                appLockBio = bool("appLockBio", true),
                 danmakuSeeded = bool("danmakuSeeded", false),
                 subLangsSeeded = bool("subLangsSeeded", false),
                 tocHintSeen = bool("tocHintSeen", false),
@@ -209,6 +229,8 @@ data class GugaPrefs(
                 downloadWifiOnly = bool("downloadWifiOnly", true),
                 homeRowOrder = strings(o["homeRowOrder"]),
                 homeHidden = strings(o["homeHidden"])?.toSet().orEmpty(),
+                dialogueBoost = bool("dialogueBoost", false),
+                audioGainDb = (o["audioGainDb"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toIntOrNull()?.takeIf { it in com.gugugaga.app.player.AUDIO_GAIN_STEPS } ?: 0,
                 danmakuFont = (o["danmakuFont"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { id -> StyleFont.of(id)?.let { it.danmaku == null } == true },
             )
         }
@@ -234,6 +256,11 @@ data class GugaPrefs(
         if (itemShaders.isNotEmpty()) put("itemShaders", buildJsonObject { itemShaders.forEach { (k, v) -> put(k, v.id) } })
         idleHome?.let { put("idleHome", it) }
         put("coverAutoFlip", coverAutoFlip)
+        put("spoilerGuard", spoilerGuard)
+        put("danmakuAvoidPeople", danmakuAvoidPeople)
+        put("appLock", appLock)
+        put("appLockAfterMin", appLockAfterMin)
+        put("appLockBio", appLockBio)
         put("danmakuSeeded", danmakuSeeded)
         put("subLangsSeeded", subLangsSeeded)
         put("tocHintSeen", tocHintSeen)
@@ -248,6 +275,8 @@ data class GugaPrefs(
         homeRowOrder?.let { order -> put("homeRowOrder", kotlinx.serialization.json.buildJsonArray { order.forEach { add(JsonPrimitive(it)) } }) }
         put("homeHidden", kotlinx.serialization.json.buildJsonArray { homeHidden.forEach { add(JsonPrimitive(it)) } })
         danmakuFont?.let { put("danmakuFont", it) }
+        put("dialogueBoost", dialogueBoost)
+        put("audioGainDb", audioGainDb)
     }.toString()
 }
 

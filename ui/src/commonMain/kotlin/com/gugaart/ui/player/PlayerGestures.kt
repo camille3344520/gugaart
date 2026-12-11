@@ -27,7 +27,9 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.theme.Guga
+import com.gugugaga.app.player.AspectMode
 import com.gugugaga.app.player.ControlsVisibility
+import com.gugugaga.app.player.GestureMath
 import com.gugugaga.app.player.GestureStart
 import com.gugugaga.app.player.PlayController
 import com.gugugaga.app.player.PlayerPlatform
@@ -56,7 +58,11 @@ sealed interface EdgeHint {
 
     /** 横滑快进：松手会跳到 [targetMs]；[fromMs] = 手指按下时的位置。 */
     data class Seek(val targetMs: Double, val fromMs: Double, val durationMs: Double) : EdgeHint
-    data class Rate(val rate: Double) : EdgeHint
+    /** 长按倍速：[kept] = 上滑锁定了，松手也不恢复。 */
+    data class Rate(val rate: Double, val kept: Boolean = false) : EdgeHint
+
+    /** 一句话（双指缩放后的画面比例）。 */
+    data class Note(val text: String) : EdgeHint
 }
 
 /** 快进量：「+ 0:42」/「− 1:05」。纯函数，有单测。 */
@@ -104,6 +110,8 @@ class GugaGestures(
         private set
     private var rateBefore = 1.0
     private var boosting = false
+    private var holdRate = LONG_PRESS_RATE
+    private var holdKept = false
     private var seekFrom: Double? = null
 
     private fun show(h: EdgeHint, holdMs: Long = HOLD_MS) {
@@ -172,16 +180,47 @@ class GugaGestures(
     override fun onLongPressStart() {
         if (locked() || boosting) return
         boosting = true
+        holdKept = false
+        holdRate = LONG_PRESS_RATE
         rateBefore = controller.value.rate
         controller.setRate(LONG_PRESS_RATE)
         show(EdgeHint.Rate(LONG_PRESS_RATE), holdMs = 0)
     }
 
+    /** 按住时左右滑：1.5 / 2 / 3（2.2）；上滑一段 = 锁定，松手也保持。锁定后不再变。 */
+    override fun onLongPressMove(dxFraction: Double, dyFraction: Double) {
+        if (!boosting || holdKept) return
+        if (dyFraction <= -GestureMath.HOLD_LOCK_FRACTION) {
+            holdKept = true
+            show(EdgeHint.Rate(holdRate, kept = true), holdMs = 0)
+            return
+        }
+        val r = GestureMath.holdRateFor(dxFraction)
+        if (r != holdRate) {
+            holdRate = r
+            controller.setRate(r)
+            show(EdgeHint.Rate(r), holdMs = 0)
+        }
+    }
+
     override fun onLongPressEnd() {
         if (!boosting) return
         boosting = false
-        controller.setRate(rateBefore)
-        clear()
+        if (holdKept) {
+            show(EdgeHint.Rate(holdRate, kept = true), holdMs = 1200)
+        } else {
+            controller.setRate(rateBefore)
+            clear()
+        }
+    }
+
+    /** 双指：张开 = 填充（裁切），捏合 = 自适应（2.2；走内核的画面比例，和面板里的同一个设置）。 */
+    override fun onPinchEnd(ratio: Double) {
+        if (locked()) return
+        val fill = GestureMath.pinchFill(ratio) ?: return
+        val mode = if (fill) AspectMode.Cover else AspectMode.Contain
+        if (prefs.state.value.aspect != mode) controller.setAspect(mode)
+        show(EdgeHint.Note(if (fill) "填充（裁切）" else "自适应"), holdMs = 900)
     }
 
     override fun read(): GestureStart {
@@ -220,7 +259,13 @@ fun BoxScope.EdgeHints(gestures: GugaGestures) {
         is EdgeHint.Brightness -> LevelBar(GuguIcon.Sun, "亮度", hint.value01, Modifier.align(Alignment.CenterStart).padding(start = 12.dp).testTag("hint-bright"))
         is EdgeHint.Volume -> LevelBar(GuguIcon.Volume2, "音量", hint.value01, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).testTag("hint-vol"))
         is EdgeHint.Seek -> SeekHint(hint, Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 12.dp).testTag("hint-seek"))
-        is EdgeHint.Rate -> RateHint(hint.rate, Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 12.dp).testTag("hint-long"))
+        is EdgeHint.Rate -> RateHint(hint.rate, hint.kept, Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 12.dp).testTag("hint-long"))
+        is EdgeHint.Note -> BasicText(
+            hint.text,
+            Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 12.dp).background(Guga.colors.inkWell).padding(horizontal = 14.dp, vertical = 8.dp).testTag("hint-note"),
+            style = Guga.song(13.sp, FontWeight.Medium, Guga.colors.ink),
+            maxLines = 1,
+        )
         null -> {}
     }
 }
@@ -251,13 +296,13 @@ private fun SeekHint(h: EdgeHint.Seek, modifier: Modifier) {
     }
 }
 
-/** 长按倍速：左上角一条——「2.0×」斜体大数字 +「松手恢复」。 */
+/** 长按倍速：左上角一条——「2.0×」斜体大数字 +「左右调速 · 上滑锁定」/「已锁定」。 */
 @Composable
-private fun RateHint(rate: Double, modifier: Modifier) {
+private fun RateHint(rate: Double, kept: Boolean, modifier: Modifier) {
     val colors = Guga.colors
     Row(modifier.background(colors.inkWell).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(GuguIcon.FastForward, colors.ink, 13.dp, filled = true)
         BasicText(rateHintLabel(rate), style = Guga.numeral(22.sp), maxLines = 1)
-        BasicText("松手恢复", style = Guga.note(11.sp, colors.dim), maxLines = 1)
+        BasicText(if (kept) "已锁定" else "左右调速 · 上滑锁定", style = Guga.note(11.sp, if (kept) colors.spot else colors.dim), maxLines = 1)
     }
 }

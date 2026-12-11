@@ -44,7 +44,7 @@ const val NOTICE_FLASH_MS = 4_000L
 
 /**
  * 「换台失败」要在画面上说的话（纯函数，有单测）：上游的标题是「<why>失败」——why = 「换到「香港中转」」或「切回本台」。
- * 别的通知 = null（照旧只排在缓冲态下面）。
+ * 别的通知 = null（照旧只排在缓冲态下面；定时关闭另有 [sleepTimerLine]）。
  */
 fun switchFailedLine(n: Notice?): String? {
     if (n == null || n.tone != NoticeTone.Warning) return null
@@ -52,6 +52,13 @@ fun switchFailedLine(n: Notice?): String? {
     if (n.title.trim() == "切回本台失败") return "切回本台失败"
     return null
 }
+
+/** 「播完这一集」到了的那句；结束页顶上也写它（放完那一刻结束页整屏盖上来，画面上的小条看不到，v22c）。 */
+const val SLEEP_ENDED_LINE = "定时关闭 · 这一集放完了"
+
+/** 定时关闭（2.2）到点的那句：「定时关闭 · 已暂停」「定时关闭 · 这一集放完了」；别的 = null。 */
+fun sleepTimerLine(n: Notice?): String? =
+    n?.takeIf { it.title == "定时关闭" }?.let { listOfNotNull(it.title, it.description?.takeIf { d -> d.isNotBlank() }).joinToString(" · ") }
 
 /** 亮 [NOTICE_FLASH_MS] 的小条：每来一条「换台失败」（[PlaySession.noticeSeq] 变了）亮一次。[scale]：手机 1、电脑 1.15、电视 1.9（和字幕提示同一套）。 */
 @Composable
@@ -61,7 +68,10 @@ fun PlayerNoticeFlash(play: PlaySession, scale: Float, modifier: Modifier = Modi
     var text by remember { mutableStateOf("") }
     var shown by remember { mutableStateOf(-1) }
     LaunchedEffect(seq) {
-        val line = switchFailedLine(play.notice) ?: return@LaunchedEffect
+        // 重新进组合时（开关面板、换集回来）不重放已经亮过的那条
+        if (seq <= play.flashedSeq) return@LaunchedEffect
+        play.flashedSeq = seq
+        val line = switchFailedLine(play.notice) ?: sleepTimerLine(play.notice) ?: play.notice?.title?.takeIf { it == play.flashText } ?: return@LaunchedEffect
         // 换到别台没成功：那台此刻算连不上（池的健康表；要重新登录的不改），「源」单子里它的小圆点变灰
         if (play.notice?.title?.startsWith("换到「") == true) RemotePlay.lastTried?.let { id ->
             val pool = OtherServers.poolFor(g)

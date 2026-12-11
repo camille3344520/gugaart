@@ -276,6 +276,7 @@ fun Modifier.tvRoot(graph: AppGraph, wide: WideNav): Modifier = composed {
             ) return@onPreviewKeyEvent true
             val menu = remoteKeyOf(e.key) == RemoteKey.Menu || (e.key == Key.M && !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed)
             if (!menu) return@onPreviewKeyEvent false
+            if (com.gugaart.ui.lock.AppLock.shown) return@onPreviewKeyEvent true // 锁着：菜单键吞掉，不在锁屏下面开服务器面板
             if (e.type == KeyEventType.KeyUp) tv.menuKey()
             true
         }
@@ -539,6 +540,7 @@ fun TvPages(route: Route, today: Today) {
         // TVBox 动作条目弹出的框与短提示（tvbox/TvBoxActionDialog.kt）
         com.gugaart.ui.tvbox.TvBoxTvActionHost()
         com.gugaart.ui.tvbox.TvBoxActionToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp), tv = true)
+        com.gugaart.ui.components.AppTipHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp), tv = true)
     }
 }
 

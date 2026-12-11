@@ -54,7 +54,8 @@ fun rememberNextCountdown(play: PlaySession, snap: PlayerSnapshot, position: () 
                 left = n
             }
         }
-        play.controller.playNext()
+        // 倒数数完 = 自动接（算进「还在看吗」，定时「播完这一集」时不接）
+        play.controller.playNext(auto = true)
     }
     return left ?: if (snap.autoNext == AutoNextState.Counting && duration > 0) ((duration - position()) / 1000).toInt().coerceAtLeast(0) else null
 }

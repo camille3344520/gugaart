@@ -176,6 +176,8 @@ dependencies {
     implementation(libs.androidx.profileinstaller)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    // 弹幕避开人物（2.2）：ML Kit 人像分割，模型打包在应用里（不靠谷歌服务；包大约多 4–5 MB）
+    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
     // TVBox 版爬虫载荷（饭太硬 Guard 解出的那份）运行时通过应用类加载器找 com.google.gson.*（docs/tvbox-spider.md §4）
     "tvboxImplementation"(libs.gson.get().toString()) {
         exclude(group = "com.google.errorprone", module = "error_prone_annotations")

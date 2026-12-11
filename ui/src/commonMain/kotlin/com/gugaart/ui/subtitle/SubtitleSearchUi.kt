@@ -220,8 +220,10 @@ object SubtitleSearchBoard {
                     }
                     if (idx != null && player != null) close()
                 } else {
-                    val (text, format) = s.fetchText(hit)
-                    val sub = LocalSubtitles.add(s.target.itemId, text, format, localLabel(hit), if (hit.lang == SubLang.English) "eng" else "chi")
+                    // 压缩包（2.2）：里面的字幕都加进来（最合适的在前、选它），字幕面板里能换
+                    val subs = s.fetchAll(hit)
+                    val lang = if (hit.lang == SubLang.English) "eng" else "chi"
+                    val sub = subs.map { a -> LocalSubtitles.add(s.target.itemId, a.text, a.format, if (subs.size == 1 && hit.format != ARCHIVE_ZIP) localLabel(hit) else archiveLabel(a.name), lang) }.first()
                     if (LocalSubtitles.urlOf(sub) == null) {
                         s.apply = ApplyState.Failed(hit.key, "加载失败")
                         return@launch
@@ -271,6 +273,9 @@ object SubtitleSearchBoard {
 
     /** 本机字幕在字幕面板里叫什么。 */
     fun localLabel(hit: SubtitleHit): String = "搜到的字幕 · ${hit.lang.short} · ${hit.source.label} · 仅本次"
+
+    /** 压缩包里的一份（2.2）：「包里 · 文件名 · 仅本次」。 */
+    fun archiveLabel(name: String): String = "包里 · ${name.substringBeforeLast('.')} · 仅本次"
 }
 
 /** 一路源的状态行。纯函数，有单测。 */

@@ -1,5 +1,6 @@
 package com.gugaart.ui.desktop
 
+import com.gugaart.ui.screens.hideFromResume
 import com.gugaart.ui.update.updater
 import com.gugaart.ui.data.ItemManage
 import androidx.compose.foundation.background
@@ -361,6 +362,11 @@ object DesktopContextMenu {
                 }
                 CtxRow(GuguIcon.Check, if (seen) "标成没看" else "标记已看", "W") {
                     g.togglePlayed(chrome, t.id, seen)
+                    close()
+                }
+                // 2.2：看了一半的才有；进度留着，只是首页不再列它
+                if (playable && t.progress > 0f && !seen) CtxRow(GuguIcon.X, "从继续观看移除", tag = "ctx-hide-resume") {
+                    g.hideFromResume(chrome, t.id)
                     close()
                 }
                 CtxRow(GuguIcon.Info, "查看详情") {

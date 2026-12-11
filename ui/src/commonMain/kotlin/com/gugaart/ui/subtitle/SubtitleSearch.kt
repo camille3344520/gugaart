@@ -841,12 +841,34 @@ class SubtitleSearchSession(
     }
 
     /** 迅雷 / 射手：下载并校验，返回 UTF-8 文本（失败 = 抛 [SubtitleFetchException]，带中文原因）。 */
-    suspend fun fetchText(hit: SubtitleHit): Pair<String, SubFormat> {
+    /**
+     * 下载一条结果里的全部字幕：普通的一份；zip（或者下回来其实是 zip）= 包里的字幕按这一集 / 简体排好（2.2，[SubtitleArchive]）。
+     * [ArchiveSub.name]：普通的 = 结果名。
+     */
+    suspend fun fetchAll(hit: SubtitleHit): List<ArchiveSub> {
         val url = hit.url ?: throw SubtitleFetchException("没有下载地址")
-        val format = hit.subFormat ?: throw SubtitleFetchException("不认识的字幕格式")
+        val format = hit.subFormat
+        if (format == null && hit.format != ARCHIVE_ZIP) throw SubtitleFetchException("不认识的字幕格式")
         apply = ApplyState.Working(hit.key, "下载中…")
         val r = net.getBytes(url)
         if (!r.ok) throw SubtitleFetchException(r.failed?.let { "下载失败：$it" } ?: "下载失败（${r.status}）")
+        if (format == null || SubtitleArchive.isZip(r.bytes) || SubtitleArchive.unsupportedKind(r.bytes) != null) {
+            val subs = try {
+                SubtitleArchive.subtitles(r.bytes)
+            } catch (e: ArchiveException) {
+                throw SubtitleFetchException(e.message ?: "压缩包解不开")
+            }
+            return SubtitleArchive.rank(subs, target.season, target.episode)
+        }
+        return listOf(ArchiveSub(hit.name, decodeChecked(hit, url, r, format), format))
+    }
+
+    suspend fun fetchText(hit: SubtitleHit): Pair<String, SubFormat> {
+        val best = fetchAll(hit).first()
+        return best.text to best.format
+    }
+
+    private fun decodeChecked(hit: SubtitleHit, url: String, r: NetBytes, format: SubFormat): String {
         val text = when (val d = SubtitleText.decode(r.bytes, format, r.contentType)) {
             is DecodedSubtitle.Ok -> d.text
             is DecodedSubtitle.Bad -> throw SubtitleFetchException(d.why)
@@ -858,7 +880,7 @@ class SubtitleSearchSession(
             markDanmaku(hit)
             throw DanmakuFileException(v)
         }
-        return text to format
+        return text
     }
 
     /** 点的时候判成弹幕：记下、这一行留着写标签（[labelled]），别的地方都不算它。 */

@@ -97,6 +97,11 @@ private fun clockOf(ms: Long): String {
     return if (h > 0) "$h:${two(m)}:${two(sec)}" else "$m:${two(sec)}"
 }
 
+/** 迅雷 / 射手给的扩展名 → 结果的格式：srt / ass / ssa，或者 zip（2.2：压缩包，下载后解开）；别的不要。 */
+fun hitFormat(ext: String?): String? = SubFormat.of(ext)?.ext ?: ext?.trim()?.trimStart('.')?.lowercase()?.takeIf { it == ARCHIVE_ZIP }
+
+const val ARCHIVE_ZIP = "zip"
+
 object SubtitleProviders {
     const val THUNDER_API = "https://api-shoulei-ssl.xunlei.com/oracle/subtitle"
     const val SHOOTER_API = "https://www.shooter.cn/api/subapi.php"
@@ -130,7 +135,8 @@ object SubtitleProviders {
             fun s(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull
             val name = s("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val url = s("url")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val format = SubFormat.of(s("ext")) ?: return@mapNotNull null
+            // 2.2：zip 也收（下载后解开，里面的字幕都加进来）
+            val format = hitFormat(s("ext")) ?: return@mapNotNull null
             if (!seen.add(url.lowercase())) return@mapNotNull null
             val langs = (o["languages"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
             val exact = !cid.isNullOrEmpty() && cid.equals(s("cid"), ignoreCase = true)
@@ -140,7 +146,7 @@ object SubtitleProviders {
                     source = SubSource.Thunder,
                     name = name,
                     lang = subtitleLangOf(langs, name, SubLang.Unknown),
-                    format = format.ext,
+                    format = format,
                     match = if (exact) SubMatch.Fingerprint else SubMatch.FileName,
                     durationMs = (o["duration"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 },
                     url = url,
@@ -169,15 +175,15 @@ object SubtitleProviders {
             for (f in (g["Files"] as? JsonArray).orEmpty()) {
                 val fo = f as? JsonObject ?: continue
                 val link = (fo["Link"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: continue
-                val format = SubFormat.of((fo["Ext"] as? JsonPrimitive)?.contentOrNull) ?: continue
+                val format = hitFormat((fo["Ext"] as? JsonPrimitive)?.contentOrNull) ?: continue
                 val n = out.size + 1
-                val name = "$base.${format.ext}" + (if (n > 1) " · $n" else "") + (desc?.let { " · $it" } ?: "")
+                val name = "$base.$format" + (if (n > 1) " · $n" else "") + (desc?.let { " · $it" } ?: "")
                 out += SubtitleHit(
                     key = "shooter:$link",
                     source = SubSource.Shooter,
                     name = name,
                     lang = subtitleLangOf(emptyList(), desc.orEmpty(), if (lang == SearchLang.English) SubLang.English else SubLang.Chinese),
-                    format = format.ext,
+                    format = format,
                     match = if (hashSent) SubMatch.Fingerprint else SubMatch.FileName,
                     url = link,
                 )

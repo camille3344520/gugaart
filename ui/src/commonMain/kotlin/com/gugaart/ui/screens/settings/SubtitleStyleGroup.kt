@@ -158,5 +158,8 @@ internal fun SubtitleStyleGroup(pick: String?) {
     SettingRow("也改 ASS 特效字幕", tag = "set-sub-overrideAss") {
         OnOff(s.overrideAss, { on -> set { it.copy(overrideAss = on) } })
     }
+    SettingRow("HDR 片字幕亮度", note = "只对 HDR 片生效", tag = "set-sub-hdrDim") {
+        Segmented(com.gugaart.ui.data.SUB_HDR_LEVELS.map { it to com.gugaart.ui.data.subHdrText(it) }, s.hdrDim, { v -> set { it.copy(hdrDim = v) } })
+    }
     SettingRow("恢复默认的字幕样式", tag = "set-sub-reset") { ActionWord("恢复默认", { set { SubStylePrefs() } }, enabled = !s.isDefault) }
 }

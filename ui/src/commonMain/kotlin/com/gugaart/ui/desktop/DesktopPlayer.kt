@@ -226,7 +226,7 @@ fun DesktopPlayer(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots)
         com.gugaart.ui.player.LocalDanmakuSlotOverride.current == null &&
         com.gugaart.ui.player.DanmakuPickerBoard.stateOverride == null
     val render = remember(settings) { danmaku.prefsNow().render }
-    val controls = remember { ControlsVisibility(scope, 3_000) }
+    val controls = remember { ControlsVisibility(scope, 3_000) { controller.noteUserActivity() } }
     val window = g.deps.windowControls
     // 画中画（MP-7、D-lead-20）：平台有能力才有钮；进了画中画，画面那一格换成纸面说明、弹幕不画
     val pip = play.platform.pictureInPicture
@@ -474,7 +474,11 @@ fun DesktopPlayer(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots)
                 val holding = rememberUpdatedState(snap.holding)
                 val dur = rememberUpdatedState(duration)
                 Box(Modifier.align(Alignment.TopCenter).size(fw, gapTop + fh).clipToBounds().testTag("player-danmaku")) {
-                    dm(DanmakuHost(snap.itemId, snap.item, controller.presentationClock, holding, render.enabled, dur, UiMode.Desktop), Modifier.matchParentSize())
+                    // 弹幕避开人物（2.2）：画面是这一格里黑边下面那一块
+                    val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { gapTop.toPx() }
+                    com.gugaart.ui.player.PersonMaskBox(engine, snap.paused, com.gugaart.ui.player.danmakuDrawing(danmaku, render.enabled), Modifier.matchParentSize(), picture = { s -> androidx.compose.ui.geometry.Rect(0f, gapPx.coerceAtMost(s.height), s.width, s.height) }) {
+                        dm(DanmakuHost(snap.itemId, snap.item, controller.presentationClock, holding, render.enabled, dur, UiMode.Desktop), Modifier.matchParentSize())
+                    }
                 }
             }
         }
@@ -552,6 +556,8 @@ fun DesktopPlayer(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots)
                             BasicText(" / ${Rules.clock(duration.toLong())}", style = Guga.numeral(Guga.player.clock, colors.dim), maxLines = 1)
                             // 网速（用户 2026-11-17：「调出菜单，能够自动显示当前的网络速度」）：和时间一样是一直在变的数，排在时间后面
                             com.gugaart.ui.player.NetSpeedText(speed, Modifier.padding(start = Guga.rem(1.6f)).testTag("player-speed"), Guga.note(Guga.player.hint, colors.ink, letterSpacing = 0.04.em))
+                            // 定时关闭（2.2）
+                            com.gugaart.ui.player.rememberSleepLeft(play, snap)?.let { BasicText(com.gugaart.ui.player.sleepBadgeText(it), Modifier.padding(start = Guga.rem(1.6f)).testTag("player-sleep"), style = Guga.note(Guga.player.hint, colors.spot, letterSpacing = 0.04.em), maxLines = 1) }
                             if (keysHint && !narrow && win.width.value >= 1280f) {
                                 BasicText(
                                     "空格 暂停 · ← → ${(stepNow / 1000).toInt()} 秒 · ↑ ↓ 音量 · [ ] 字幕时间",

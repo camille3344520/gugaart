@@ -167,6 +167,10 @@ internal fun AppearanceSection(pick: String?) {
     SettingRow("封面自动轮播", tag = "set-coverAutoFlip") {
         OnOff(prefs.coverAutoFlip, { on -> store.update { it.copy(coverAutoFlip = on) } })
     }
+    SettingGroup("详情页", "DETAIL")
+    SettingRow("防剧透", note = "没看过的集不显示简介，分集图打糊", tag = "set-spoilerGuard") {
+        OnOff(prefs.spoilerGuard, { on -> store.update { it.copy(spoilerGuard = on) } })
+    }
     HomeRowsSetting(prefs, store, pick == "homeRows")
 }
 
@@ -302,6 +306,14 @@ internal fun PlaybackSection(pick: String?) {
     SettingRow("自动播放下一集", tag = "set-autoPlayNext") { OnOff(p.autoPlayNext, { put("autoPlayNext", JsonPrimitive(it)) }) }
     // P1-3：进了片尾标记倒数 10 秒接下一集（画报自己的键 creditsAutoNext）
     SettingRow("片尾自动播下一集", tag = "set-creditsAutoNext") { OnOff(gp.creditsAutoNext, { on -> gugaStore.update { it.copy(creditsAutoNext = on) } }) }
+    // 还在看吗（2.2）：连着自动接了几集后停在片尾问一句（上游 playback.stillWatchingAfter，默认 3）
+    SettingRow("还在看吗", note = "连播几集后问", tag = "set-stillWatching") {
+        Segmented(
+            com.gugugaga.app.player.PLAYBACK_STILL_WATCHING_CHOICES.map { it to (if (it == 0) "关" else "$it 集") },
+            com.gugugaga.app.player.PlaybackSettings.of(settings).stillWatchingAfter,
+            { put(com.gugugaga.app.player.PLAYBACK_STILL_WATCHING_KEY, JsonPrimitive(it)) },
+        )
+    }
     SettingRow("跳过片头 / 片尾", tag = "set-skipMarkers") {
         Segmented(listOf("off" to "关闭", "button" to "显示按钮", "auto" to "自动跳过"), p.skipMarkers, { put("skipMarkers", JsonPrimitive(it)) })
     }
@@ -443,6 +455,8 @@ internal fun SubsSection(pick: String?) {
 
     // 字幕样式（1.4.1）：字号、粗体、字体、描边、阴影、位置——画报自己的键 subStyle
     SubtitleStyleGroup(pick)
+    // AI 翻译（2.2）
+    AiTranslateGroup()
 }
 
 
@@ -509,6 +523,14 @@ internal fun DanmakuSection(pick: String?) {
             CheckWord("滚动", r.scroll, { mode("scroll", !r.scroll) })
             CheckWord("顶部", r.top, { mode("top", !r.top) })
             CheckWord("底部", r.bottom, { mode("bottom", !r.bottom) })
+        }
+    }
+    // 弹幕避开人物（2.2，player/PersonMask.kt）：这台能做人像分割才出
+    if (com.gugaart.ui.player.PersonMasking.segmenter != null) {
+        val peopleStore = rememberGugaStore()
+        val peoplePrefs by peopleStore.prefs.collectAsState()
+        SettingRow("避开人物", note = "弹幕不压在人身上", tag = "set-dm-people") {
+            OnOff(peoplePrefs.danmakuAvoidPeople, { on -> peopleStore.update { it.copy(danmakuAvoidPeople = on) } })
         }
     }
 
@@ -897,6 +919,8 @@ internal fun AccountSection() {
 
     // Trakt（账号与服务器）
     TraktGroup()
+    // 应用锁（2.2）
+    com.gugaart.ui.lock.AppLockGroup()
 }
 
 /* ------------------------------------------------------------------ 备份与同步 */

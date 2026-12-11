@@ -1,5 +1,6 @@
 package com.gugaart.ui.screens.detail
 
+import com.gugaart.ui.data.spoilerSafe
 import com.gugaart.ui.player.formatBadges
 import com.gugaart.ui.player.FormatBadgeRow
 import androidx.compose.animation.AnimatedVisibility
@@ -94,7 +95,7 @@ fun ItemScreen(id: String, day: Int) {
         t == null && item.error != null -> DetailShell("", { graph.nav.backOrHome() }) { ErrorView(item.error!!, item::retry) }
         t == null -> DetailShell("", { graph.nav.backOrHome() }) { if (item.showSkeleton) LoadingView() }
         t.kind == Kind.Series -> SeriesScreen(t.id, day)
-        t.kind == Kind.Episode -> EpisodeScreen(t, day)
+        t.kind == Kind.Episode -> EpisodeScreen(if (com.gugaart.ui.data.rememberSpoilerGuard()) t.spoilerSafe() else t, day)
         t.kind == Kind.Person -> PersonScreen(t.id)
         t.kind == Kind.Movie -> MoviePhone(t, day)
         t.kind == Kind.BoxSet -> com.gugaart.ui.screens.sets.SetScreen(t, day)
@@ -165,7 +166,8 @@ fun SeriesPhone(head: SeriesHead, day: Int) {
     var volumesOpen by remember { mutableStateOf(preset.volumesOpen) }
     // P0-3：整季标已看 / 未看先弹确认框（截图预置 `markseason` 直接打开）
     var markSeason by remember { mutableStateOf(preset.state == "markseason") }
-    val slice = rememberLoad("episodes", series.id, season?.id, page) { loadEpisodes(it, series.id, season?.id, page) }
+    val spoiler = com.gugaart.ui.data.rememberSpoilerGuard()
+    val slice = rememberLoad("episodes", series.id, season?.id, page, spoiler) { loadEpisodes(it, series.id, season?.id, page).spoilerSafe(spoiler) }
     val pages = pagesOf(slice.value)
     val fav = chrome.isFavorite(series)
     // 手机详情页顶部 = 竖版海报（没海报退横版剧照，高度回到 SERIES_BLEED）
@@ -306,6 +308,7 @@ fun SeriesPhone(head: SeriesHead, day: Int) {
                 }
             }
             CastBand(series.people, { graph.open(it.id) }, Modifier.padding(top = dimens.sectionGap))
+            ExtrasBand(rememberExtras(series), { graph.play(it.id) }, Modifier.padding(top = dimens.sectionGap))
             StillsBand(stills, { openStill = it }, Modifier.padding(top = dimens.sectionGap))
             Spacer(Modifier.height(72.dp))
         }
@@ -439,6 +442,7 @@ fun MoviePhone(movie: Title, day: Int) {
                 }
             }
             CastBand(movie.people, { graph.open(it.id) }, Modifier.padding(top = dimens.sectionGap))
+            ExtrasBand(rememberExtras(movie), { graph.play(it.id) }, Modifier.padding(top = dimens.sectionGap))
             StillsBand(stills, { openStill = it }, Modifier.padding(top = dimens.sectionGap))
             Spacer(Modifier.height(72.dp))
         }

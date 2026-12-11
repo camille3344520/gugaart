@@ -103,6 +103,23 @@ internal fun fontImportHost(dataDir: File): com.gugaart.ui.data.FontImportHost {
         },
         delete = { path -> File(path).takeIf { it.parentFile == dir }?.delete() },
         exists = { path -> File(path).isFile },
+        pickSubtitle = {
+            val file = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                var chosen: File? = null
+                java.awt.EventQueue.invokeAndWait {
+                    val d = java.awt.FileDialog(null as java.awt.Frame?, "选字幕文件", java.awt.FileDialog.LOAD)
+                    d.file = "*.srt;*.ass;*.ssa;*.zip"
+                    d.setFilenameFilter { _, name -> listOf(".srt", ".ass", ".ssa", ".zip").any { name.endsWith(it, true) } }
+                    d.isVisible = true
+                    chosen = d.files.firstOrNull()
+                }
+                chosen
+            }
+            if (file == null) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                if (file.length() > com.gugaart.ui.subtitle.LocalSubtitleFile.MAX_BYTES) com.gugaart.ui.data.PickedFont(file.name, ByteArray(0), tooLarge = true)
+                else com.gugaart.ui.data.PickedFont(file.name, file.readBytes())
+            }
+        },
     )
 }
 

@@ -161,6 +161,11 @@ fun GugaPlayerScreen(route: Route.Play) {
     val episodes = rememberPlayerEpisodes(snapForEps)
     // 字幕样式 → 引擎（三端一处）；弹幕用上游没有的字体（导入的 / 思源宋体 / 站酷快乐体）→ 上游的缝 LocalDanmakuFontOverride
     RememberSubtitleStyleApply(play)
+    RememberAudioBoostApply(play)
+    RememberAudioOnlyApply(play)
+    // AI 翻译（2.2）跟着这一集：换集 / 关播放器就停
+    androidx.compose.runtime.LaunchedEffect(snapForEps.itemId) { com.gugaart.ui.subtitle.SubtitleTranslate.stopUnless(snapForEps.itemId) }
+    androidx.compose.runtime.DisposableEffect(play) { onDispose { com.gugaart.ui.subtitle.SubtitleTranslate.stop() } }
     val danmakuFont = rememberDanmakuFontOverride()
     CompositionLocalProvider(LocalPlayerEpisodes provides episodes, com.gugugaga.danmaku.ui.LocalDanmakuFontOverride provides danmakuFont) {
         when (Guga.uiMode) {
@@ -237,7 +242,7 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
         LocalDanmakuSlotOverride.current == null &&
         DanmakuPickerBoard.stateOverride == null
     val render = remember(settings) { danmaku.prefsNow().render }
-    val controls = remember { ControlsVisibility(scope, 3_000) }
+    val controls = remember { ControlsVisibility(scope, 3_000) { controller.noteUserActivity() } }
     var opened by remember { mutableStateOf(PlayerPanel.of(preset.playerPanel)) }
     LocalPlayerPanelDriver.current?.let { driver -> LaunchedEffect(driver.value) { opened = PlayerPanel.of(driver.value) } }
     var dismissedNext by remember(snap.itemId) { mutableStateOf(false) }
@@ -382,13 +387,17 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
         // 换片的那一段（用户 2026-11-15：「切换到其他影片的时候在加载的时候会卡成其他影片的那一画面」）：引擎和画面层是复用的，
         // 新片子第一帧到之前，屏幕上留着的是上一部的最后一帧（换集时上游还特意用截图挡着）。这一部还没出过画面时，用它自己的剧照盖住。
         NewItemCover(snap.itemId, snap.phase, art)
+        AudioOnlyCover(art, caption = !showControls && !inset)
         // 第 2 层：弹幕（上游的图层）。用户 2026-11-15：「全屏的时候需要适配的最顶部」「菜单打开的时候弹幕可以不挡上面」——
         // 全屏（控件隐去）时从画面最顶上开始走；顶栏出现时让到顶栏下沿以下（滑过去，不跳）；画面让位时跟着画面矩形，从它顶上开始。
         (LocalDanmakuSlotOverride.current ?: slots.danmaku)?.let { dm ->
             val holding = rememberUpdatedState(snap.holding)
             val dur = rememberUpdatedState(duration)
             val top by androidx.compose.animation.core.animateDpAsState(phoneDanmakuTop(inset, showControls), androidx.compose.animation.core.tween(220), label = "dm-top")
-            dm(DanmakuHost(snap.itemId, snap.item, controller.presentationClock, holding, render.enabled, dur, UiMode.Phone), Modifier.matchParentSize().padding(top = top).padding(horizontal = side))
+            // 弹幕避开人物（2.2，PersonMask.kt）：开着时挖掉人身上的弹幕
+            PersonMaskBox(engine, snap.paused, danmakuDrawing(danmaku, render.enabled), Modifier.matchParentSize()) {
+                dm(DanmakuHost(snap.itemId, snap.item, controller.presentationClock, holding, render.enabled, dur, UiMode.Phone), Modifier.matchParentSize().padding(top = top).padding(horizontal = side))
+            }
         }
         // 暂停只轻微压暗；缓冲压暗 40 % + 一条细线和速度
         val dim = when {
@@ -538,6 +547,8 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
                         if (airCast == null) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             specOf(snap, play).takeIf { it.isNotEmpty() }?.let { BasicText(it, Modifier.weight(1f, fill = false), style = Guga.note(10.5.sp, colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                             NetSpeedText(speed, Modifier.padding(start = 10.dp).testTag("player-speed"), Guga.note(10.5.sp, colors.ink))
+                            // 定时关闭（2.2）
+                            rememberSleepLeft(play, snap)?.let { BasicText(sleepBadgeText(it), Modifier.padding(start = 10.dp).testTag("player-sleep"), style = Guga.note(10.5.sp, colors.spot), maxLines = 1) }
                         }
                     }
                 }
@@ -616,12 +627,22 @@ internal fun EndedPage(play: PlaySession, snap: PlayerSnapshot, art: Art) {
     val hour = LocalHour.current
     val client = g.session.session.collectAsState().value?.client
     val next = snap.next
+    androidx.compose.runtime.DisposableEffect(play) { onDispose { play.clearSleepEnded() } }
     Box(Modifier.fillMaxSize().background(colors.paper).testTag("player-ended")) {
         FullBleed(Art(backdrop = art.backdrop, poster = art.poster), 412.dp, Modifier.fillMaxSize(), framing = Framing.of(snap.item?.seriesId ?: snap.itemId), dim = 0.46f)
         BoxButton(GuguIcon.ChevronLeft, "返回", play.exit, Modifier.align(Alignment.TopStart).padding(8.dp), onImage = true)
         Row(Modifier.fillMaxSize().padding(start = 72.dp, end = 40.dp, top = 56.dp, bottom = 36.dp), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
-                BasicText("本集完 · THE END", style = Guga.kicker(), maxLines = 1)
+                // 「还在看吗」（2.2）：连着自动接了几集后停在这里问
+                val asking = snap.stillWatching && next != null
+                BasicText(
+                    when {
+                        asking -> "还在看吗？· STILL WATCHING"
+                        play.sleepEnded -> SLEEP_ENDED_LINE
+                        else -> "本集完 · THE END"
+                    },
+                    style = Guga.kicker(), maxLines = 1,
+                )
                 TitleLogo(snap.item?.seriesName ?: snap.title, art.logo, 220.dp, 76.dp, Modifier.padding(top = 8.dp))
                 BasicText(snap.item?.let { episodeHeadline(it.indexNumber, it.name.orEmpty()) }.orEmpty(), Modifier.padding(top = 8.dp), style = Guga.song(15.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (LocalGugaPrefs.current.showMascot) {
@@ -639,7 +660,13 @@ internal fun EndedPage(play: PlaySession, snap: PlayerSnapshot, art: Art) {
                     Thumb(client?.artOf(next)?.thumb, Rules.episodeNo(next.indexNumber ?: 0), 230.dp)
                     BasicText("第 ${next.indexNumber ?: ""} 集", Modifier.padding(top = 10.dp), style = Guga.note(14.sp, colors.spot), maxLines = 1)
                     BasicText(next.name, Modifier.padding(top = 2.dp, bottom = 12.dp), style = Guga.song(15.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    PrimaryButton("播放下一集", { play.controller.playNext() }, Modifier.fillMaxWidth())
+                    if (snap.stillWatching) {
+                        PrimaryButton("继续看", { play.controller.answerStillWatching(true) }, Modifier.fillMaxWidth().testTag("still-watching-yes"))
+                        com.gugaart.ui.components.TextLink("不看了", {
+                            play.controller.answerStillWatching(false)
+                            play.exit()
+                        }, Modifier.align(Alignment.End).padding(top = 6.dp).testTag("still-watching-no"), color = colors.dim)
+                    } else PrimaryButton("播放下一集", { play.controller.playNext() }, Modifier.fillMaxWidth())
                 } else {
                     PrimaryButton("回到详情", play.exit, Modifier.fillMaxWidth(), icon = null)
                 }
