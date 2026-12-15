@@ -180,10 +180,12 @@ data class SubtitleTarget(
          * 纯函数（只拼地址），有单测。
          */
         fun of(item: BaseItemDto, source: MediaSourceInfo?, client: EmbyClient?, strmTarget: String? = null, remoteHeaders: Map<String, String>? = null): SubtitleTarget {
+            val tvbox = com.gugaart.ui.tvbox.TvBoxRef.isTvBox(item.id)
             val remote = strmTarget ?: source?.path?.takeIf { source.isRemote == true || source.protocol.equals("Http", ignoreCase = true) }?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-            val fileName = baseName(remote ?: source?.path) ?: nameQueryOf(item, null)
+            val fileName = if (tvbox) nameQueryOf(item, null) else baseName(remote ?: source?.path) ?: nameQueryOf(item, null)
             val read = when {
-                source == null -> null
+                // TVBox 用剧名和季集匹配，不把网盘临时地址或 HLS 清单当成视频指纹。
+                source == null || tvbox -> null
                 remote != null -> ReadPlan(remote, remoteHeaders ?: source.requiredHttpHeaders, viaEmby = false)
                 // 令牌走头（和内核取流同一组：X-Emby-Token + 反代要的自定义头）；跳到别的主机时这些头一个都不带（[SubtitleSearchSession.readSpan]）
                 client != null && !client.accessToken.isNullOrEmpty() -> ReadPlan(
@@ -518,7 +520,7 @@ class SubtitleSearchSession(
         smartHits.firstOrNull { it.hit.key == hit.key }?.score ?: SmartMatch.score(hit, smartFile())
 
     /** 全部重搜（打开时、换语言时）。 */
-    suspend fun run() = coroutineScope {
+    suspend fun run(previewResults: Boolean = true) = coroutineScope {
         serverHits = emptyList()
         thunderHits = emptyList()
         shooterHits = emptyList()
@@ -535,7 +537,7 @@ class SubtitleSearchSession(
         val up = async { checkUpload() }
         if (online) {
             val prints = if (print is PrintState.Got) (print as PrintState.Got).prints else fingerprint()
-            val t = async { searchThunder(prints?.thunderCid) }
+            val t = async { searchThunder(prints?.thunderCid, previewResults) }
             val sh = async { searchShooter(prints?.shooterHash) }
             t.await()
             sh.await()
@@ -696,7 +698,7 @@ class SubtitleSearchSession(
         }
     }
 
-    private suspend fun searchThunder(cid: String?) {
+    private suspend fun searchThunder(cid: String?, previewResults: Boolean = true) {
         if (lang != SearchLang.Chinese) {
             thunder = SourceState.Off("迅雷只有中文字幕")
             thunderHits = emptyList()
@@ -724,6 +726,12 @@ class SubtitleSearchSession(
             return
         }
         thunderHits = hits
+        // 自动补缺只下载选中的一份。fetchText 仍检查格式、编码和弹幕内容。
+        if (!previewResults) {
+            thunder = SourceState.Done(hits.size)
+            publish()
+            return
+        }
         // 先上单子（名字像弹幕的压在后面、正在查的不当最合适），状态行等查完再写条数
         screening = screenTargets(hits).mapNotNull { it.url }.toSet()
         publish()

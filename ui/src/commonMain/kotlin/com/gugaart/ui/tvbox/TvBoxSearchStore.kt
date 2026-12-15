@@ -47,12 +47,12 @@ import kotlinx.coroutines.sync.withPermit
  *    [com.gugaart.tvbox.TvBoxQuality]；一样高的：网盘 → 有年份 → 有海报 → 先到的），B 站这类、短剧 / 漫剧站只当最后的备用；
  *    其余按同样的顺序登记给播放器（[TvBoxAlternatives]），这个来源放不了时播放器自己换下一个。
  *  - 留着：搜索在应用的协程里跑（不跟着页面走）；结果、进度、网格滚到哪、焦点在哪张卡都记在这里。
- *    从详情 / 播放器回来原样还在，不重搜；10 分钟内再搜同一个词直接用那一次；换一个词 = 停掉上一次（没回的站下次搜同一个词时接着搜）。
+ *    从详情 / 播放器回来原样还在，不重搜；10 分钟内再搜同一个词只补失败的站；换一个词 = 停掉上一次（没回的站下次搜同一个词时接着搜）。
  *    只在内存里。
  */
 
 /** 全站搜索每个站等多久（只管搜索）。 */
-const val TVBOX_SEARCH_TIMEOUT_MS = 8_000L
+const val TVBOX_SEARCH_TIMEOUT_MS = 20_000L
 
 /** 采集站 / T4 / 盘搜同时搜几个（jar 爬虫另算）。 */
 private const val HTTP_SEARCHES = 6
@@ -503,27 +503,50 @@ class TvBoxSearchRun internal constructor(
     var scrollOffset = 0
 
     internal var job: Job? = null
-    private val answered = LinkedHashMap<String, List<TvVod>>()
+    internal var opened: TvBoxRef? = null
+
+    /** 匹配点开时的那一个条目，避免迟到的同名异年剧串到正在看的剧里。 */
+    internal fun groupFor(work: TvBoxRef): TvBoxGroup? {
+        if (opened != work || work.sub != subId) return null
+        return groups.firstOrNull { group -> group.members.any { it.siteKey == work.site && it.id == work.vod } }
+    }
+    private val answered = HashSet<String>()
+    private val failed = HashSet<String>()
+    var failedCount by mutableIntStateOf(0)
+        private set
     private val hits = ArrayList<TvBoxHit>()
     private var seq = 0
     private var shown: List<String> = emptyList()
 
     /** 还没回的站（[TvBoxSearchStore] 的锁里调）。 */
-    internal fun pending(): List<TvBoxSite> = sites.filter { it.key !in answered }
+    internal fun pending(retryFailures: Boolean): List<TvBoxSite> {
+        if (retryFailures) {
+            failed.clear()
+            failedCount = 0
+            done = answered.size
+        }
+        return sites.filter { it.key !in answered && it.key !in failed }
+    }
 
     /** 一个站回了（[list] = null：出错 / 超时）。只在 [TvBoxSearchStore] 的锁里调。 */
     internal fun accept(site: TvBoxSite, list: List<TvVod>?) {
-        if (site.key in answered) return
+        if (site.key in answered || site.key in failed) return
+        if (list == null) {
+            failed += site.key
+            failedCount = failed.size
+            done = answered.size + failed.size
+            return
+        }
         val order = sites.indexOfFirst { it.key == site.key }.coerceAtLeast(0)
         val seen = HashSet<String>()
-        val fresh = list.orEmpty()
+        val fresh = list
             .map { v -> if (v.siteKey.isEmpty()) v.copy(siteKey = site.key) else v }
             .filter { seen.add(it.siteKey + "|" + it.id) }
-        answered[site.key] = fresh
+        answered += site.key
         val role = tvboxSearchRole(site)
         for (v in fresh) hits += TvBoxHit(v, order, seq++, role)
         if (fresh.isNotEmpty()) groups = tvboxGroupHits(query, hits)
-        done = answered.size
+        done = answered.size + failed.size
     }
 
     /** 界面用的顺序（见 [tvboxStableOrder]）；记住这一次排出来的样子，下一次在它的基础上挪。 */
@@ -547,6 +570,9 @@ object TvBoxSearchStore {
     internal var siteTimeoutMs = TVBOX_SEARCH_TIMEOUT_MS
     internal var clock: () -> Long = { com.gugugaga.core.currentTimeMillis() }
 
+    internal fun knownTitles(subId: String): List<String> = runs.asReversed()
+        .filter { it.subId == subId }.flatMap { run -> run.groups.filter { it.merged && !it.low }.take(30).map { it.name } }
+
     /** 最后一次 [search] 的那一次。 */
     var current: TvBoxSearchRun? by mutableStateOf(null)
         private set
@@ -555,7 +581,7 @@ object TvBoxSearchStore {
     private val lock = Mutex()
 
     private fun same(r: TvBoxSearchRun, subId: String, query: String, sites: List<TvBoxSite>) =
-        r.subId == subId && r.query == query && r.sites.size == sites.size && r.sites.indices.all { r.sites[it].key == sites[it].key }
+        r.subId == subId && r.query == query && r.sites == sites
 
     /** 10 分钟内搜过同一个词（同一个订阅、同一组站点）的那一次；没有 = null。只看，不开始搜。 */
     fun peek(subId: String, query: String, sites: List<TvBoxSite>): TvBoxSearchRun? {
@@ -577,11 +603,11 @@ object TvBoxSearchStore {
         while (runs.size > KEEP) runs.removeAt(0).job?.cancel()
         current?.takeIf { it !== run }?.job?.cancel()
         current = run
-        if (run.job?.isActive != true && !run.finished) {
+        if (run.job?.isActive != true && (!run.finished || run.failedCount > 0)) {
             val sources = sites.associate { it.key to sourceOf(it) }
             val timeout = siteTimeoutMs
             run.job = scope.launch {
-                val todo = lock.withLock { run.pending() }
+                val todo = lock.withLock { run.pending(retryFailures = true) }
                 tvboxSearchSites(todo.map { it to sources[it.key] }, q, timeout) { s, list -> lock.withLock { run.accept(s, list) } }
             }
         }
@@ -602,15 +628,17 @@ object TvBoxSearchStore {
 
 /** [term] 的那一次搜索：10 分钟内搜过 = 第一帧就有结果（从详情回来不闪、焦点落得回去）；没有词 = null。 */
 @Composable
-internal fun rememberTvBoxSearch(g: AppGraph, subId: String, config: TvBoxConfig?, sites: List<TvBoxSite>, term: String): TvBoxSearchRun? {
+internal fun rememberTvBoxSearch(g: AppGraph, subId: String, config: TvBoxConfig?, sites: List<TvBoxSite>, term: String, submission: Int): TvBoxSearchRun? {
     val q = term.trim()
     var run by remember(subId, q, sites) { mutableStateOf(TvBoxSearchStore.peek(subId, q, sites)) }
-    LaunchedEffect(subId, q, sites, config) {
+    LaunchedEffect(subId, q, sites, config, submission) {
         if (q.isEmpty()) {
             run = null
             return@LaunchedEffect
         }
         if (config == null) return@LaunchedEffect
+        // 返回时不重搜；用户按「搜」即使没改字也会重新问上次失败的站。
+        if (submission == 0 && run?.finished == true) return@LaunchedEffect
         run = TvBoxSearchStore.search(g.scope, subId, q, sites) { s -> TvBoxHub.source(subId, config, s.key) }
     }
     return run
@@ -630,6 +658,16 @@ internal fun tvboxOpenPlan(subId: String, x: TvBoxGroup): Pair<TvBoxRef, List<Tv
     return refs.first() to refs.drop(1)
 }
 
+internal fun registerTvBoxGroup(work: TvBoxRef, group: TvBoxGroup) {
+    val refs = group.members.map { vod ->
+        val ref = TvBoxRef(work.sub, vod.siteKey, vod.id)
+        TvBoxDetails.rememberName(ref, vod.name)
+        TvBoxDetails.rememberTitle(ref, group.name)
+        ref
+    }
+    TvBoxAlternatives.register(work, refs)
+}
+
 /** 点开一张合并卡：动作条目 / 跳转搜索照原来；别的打开最好的来源，其余登记给播放器换源（[TvBoxAlternatives]）。 */
 internal fun openTvBoxGroup(g: AppGraph, subId: String, config: TvBoxConfig?, run: TvBoxSearchRun?, x: TvBoxGroup) {
     run?.focusId = x.id
@@ -647,10 +685,9 @@ internal fun openTvBoxGroup(g: AppGraph, subId: String, config: TvBoxConfig?, ru
         )
         v.id.startsWith("msearch:") -> g.nav.navigate(Route.Search(v.name))
         else -> {
-            val (best, others) = tvboxOpenPlan(subId, x)
-            for ((i, ref) in (listOf(best) + others).withIndex()) TvBoxDetails.rememberName(ref, x.members[i].name)
-            for (ref in listOf(best) + others) TvBoxDetails.rememberTitle(ref, x.name)
-            TvBoxAlternatives.register(best, others)
+            val best = TvBoxRef(subId, v.siteKey, v.id)
+            run?.opened = best
+            registerTvBoxGroup(best, x)
             g.nav.navigate(Route.Item(best.routeId))
         }
     }

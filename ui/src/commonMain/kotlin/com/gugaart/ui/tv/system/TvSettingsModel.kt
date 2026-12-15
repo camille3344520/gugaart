@@ -400,7 +400,8 @@ fun tvSettingRows(
             // 字幕搜索（1.4.0，docs/subtitle-search.md §6）：画报自己的键 subtitleOnline
             TvToggle("subtitleOnline", "在线字幕（迅雷、射手）", null, prefs.subtitleOnline) { on -> store.update { it.copy(subtitleOnline = on) } },
             // 字幕智能匹配（1.4.1 U2）：画报自己的键 subtitleAutoBest，默认关
-            TvToggle("subtitleAutoBest", "自动加载最合适的字幕", null, prefs.subtitleAutoBest) { on -> store.update { it.copy(subtitleAutoBest = on) } },
+            TvToggle("subtitleAutoBest", "自动加载指纹匹配的字幕", null, prefs.subtitleAutoBest) { on -> store.update { it.copy(subtitleAutoBest = on) } },
+            TvToggle("subtitleAutoDownload", "无字幕时自动搜索并下载", null, prefs.subtitleAutoDownload) { on -> store.update { it.copy(subtitleAutoDownload = on) } },
         ) + tvSubtitleStyleRows(prefs.subStyle, store, fonts?.subtitle, fonts?.subtitleStatus) + tvAiRows(g)
     }
     GugaSection.Danmaku -> {

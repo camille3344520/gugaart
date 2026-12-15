@@ -3,7 +3,7 @@ package com.gugaart.ui.tvbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,6 +18,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withTimeoutOrNull
@@ -140,10 +142,14 @@ fun buildTvBoxEpisodeList(origins: List<TvBoxOrigin>, expected: Int? = null): Tv
     val shares = ArrayList<TvBoxCandidate>()
     val lines = ArrayList<TvBoxLineChoice>()
     val names = ArrayList<String>()
+    val votes = ArrayList<Int>()
+    val zeroLines = HashSet<TvBoxLineKey>()
     var order = 0
     for (o in origins) {
         val d = o.detail
         val src = o.ref.item
+        val sourceId = src.routeId
+        var largestNumber = 0
         for ((li, l) in d.lines.withIndex()) {
             val numbers = tvboxLineNumbers(l.episodes)
             val lineTier = TvBoxQuality.tier(l.flag, d.name, d.remarks)
@@ -160,12 +166,14 @@ fun buildTvBoxEpisodeList(origins: List<TvBoxOrigin>, expected: Int? = null): Tv
                 )
                 val n = numbers[ei]
                 when {
-                    tvboxIsShare(e.url) -> {
+                    n == null && tvboxIsShare(e.url) -> {
                         shares += c
                         if (share == null) share = c
                     }
                     n == null -> if (extraKeys.add(tvboxExtraKey(e.name))) extras += c
                     else -> {
+                        if (n == 0) zeroLines += TvBoxLineKey(sourceId, li)
+                        largestNumber = maxOf(largestNumber, n)
                         byNo.getOrPut(n) { ArrayList() } += c
                         names += e.name
                     }
@@ -174,7 +182,7 @@ fun buildTvBoxEpisodeList(origins: List<TvBoxOrigin>, expected: Int? = null): Tv
             val count = numbers.count { it != null }
             val q = TvBoxQuality.label(lineTier)?.takeIf { label -> !l.flag.contains(label, ignoreCase = true) }
             lines += TvBoxLineChoice(
-                key = TvBoxLineKey(src.routeId, li),
+                key = TvBoxLineKey(sourceId, li),
                 source = src,
                 line = li,
                 label = listOfNotNull(o.siteName.trim().takeIf { it.isNotEmpty() }, l.flag.trim().ifEmpty { "线路 ${li + 1}" }, q).joinToString(" · "),
@@ -183,9 +191,24 @@ fun buildTvBoxEpisodeList(origins: List<TvBoxOrigin>, expected: Int? = null): Tv
                 share = share?.takeIf { count == 0 },
             )
         }
+        // 复用已解析的集号，不为统计上限第二遍扫描所有线路。
+        if (expected == null || expected <= 0) {
+            val total = tvboxTotalEpisodes(d.remarks) ?: tvboxTotalEpisodes(d.name) ?: largestNumber.takeIf { it >= 3 }
+            if (total != null) votes += total
+        }
+    }
+    // 有正片时把第 0 集放到花絮里，保持原始播放索引；只有第 0 集时仍能从播放按钮打开。
+    if (zeroLines.isNotEmpty() && byNo.keys.any { it > 0 }) {
+        for (c in byNo.remove(0).orEmpty()) {
+            if (extraKeys.add(tvboxExtraKey(c.name))) extras += c
+        }
+        for (i in lines.indices) {
+            val line = lines[i]
+            if (line.key in zeroLines) lines[i] = line.copy(count = line.count - 1)
+        }
     }
     // 集数上限（主理人 12-02「谷雨就 30 集，怎么显示 50 多集了」）：TMDB 这一季的集数；没有就用各站写的「全30集 / 更新至第30集」里至少两家都这么写的最大那个（+2 容新集）
-    val cap = expected?.takeIf { it > 0 } ?: tvboxVotedEpisodes(origins)?.let { it + 2 }
+    val cap = expected?.takeIf { it > 0 } ?: tvboxVotedEpisodes(votes)?.let { it + 2 }
     if (cap != null) byNo.keys.filter { it > cap }.forEach { byNo.remove(it) }
     val present = byNo.keys.sorted()
     if (present.isEmpty()) return TvBoxEpisodeList(emptyList(), extras.take(MAX_EXTRAS), lines, shares)
@@ -212,13 +235,8 @@ fun buildTvBoxEpisodeList(origins: List<TvBoxOrigin>, expected: Int? = null): Tv
 }
 
 /** 各来源说这部片一共几集：备注 / 片名里的「全30集」「更新至第30集」，没写就看它自己列了几集（至少 3 集才算数）；至少两家一样的里面取最大。 */
-internal fun tvboxVotedEpisodes(origins: List<TvBoxOrigin>): Int? {
-    val votes = origins.mapNotNull { o ->
-        tvboxTotalEpisodes(o.detail.remarks) ?: tvboxTotalEpisodes(o.detail.name)
-            ?: o.detail.lines.maxOfOrNull { l -> tvboxLineNumbers(l.episodes).filterNotNull().maxOrNull() ?: 0 }?.takeIf { it >= 3 }
-    }
-    return votes.groupingBy { it }.eachCount().filter { it.value >= 2 }.keys.maxOrNull()
-}
+private fun tvboxVotedEpisodes(votes: List<Int>): Int? =
+    votes.groupingBy { it }.eachCount().filter { it.value >= 2 }.keys.maxOrNull()
 
 /** 这一集只有没登的网盘有：返回那家（排第一的那条的），角标 / 点了弹它的扫码；有不用登录的线路、或者不知道登没登 = null。 */
 internal fun tvboxEpisodeNeeds(e: TvBoxUnifiedEpisode, status: Map<SpiderPan, Boolean>?): SpiderPan? {
@@ -381,10 +399,11 @@ internal object TvBoxWorks {
 @Stable
 internal class TvBoxWorkState(val work: TvBoxRef, val main: TvVodDetail) {
     var origins: List<TvBoxOrigin> by mutableStateOf(TvBoxWorks.cached(work, main))
-    var loading: Boolean by mutableStateOf(TvBoxWorks.pending(work).isNotEmpty())
+    var loading by mutableStateOf(true)
+    var fetching by mutableStateOf(true)
+    var list by mutableStateOf(TvBoxEpisodeList.EMPTY)
     /** 爬虫那边各家网盘登没登（TvBoxPanCenter）；问不到 = null。登好了会重问（TvBoxHub.contentTick）。 */
     var status: Map<SpiderPan, Boolean>? by mutableStateOf(null)
-    val list: TvBoxEpisodeList by derivedStateOf { TvBoxWorks.build(origins, TvBoxWorks.expected(work)) }
 }
 
 @Composable
@@ -399,14 +418,34 @@ internal fun rememberTvBoxWork(ref: TvBoxRef, d: TvVodDetail): TvBoxWorkState {
         val year = st.main.year?.let { Regex("(19|20)\\d{2}").find(it)?.value?.toIntOrNull() } ?: tvboxTitleFacts(st.main.name).year
         TvBoxIdentities.resolve(st.work, title, year, series, tvboxTitleFacts(title).season.takeIf { it > 0 } ?: 1)
     }
+    // 首批先显示。后续合并只取最新的一批，在后台算好才替换，方向键不用等慢站。
     LaunchedEffect(st) {
-        val todo = TvBoxWorks.pending(st.work)
-        if (todo.isNotEmpty()) coroutineScope {
+        snapshotFlow { Triple(st.origins, TvBoxWorks.expected(st.work), st.fetching) }.conflate().collect { (origins, expected, fetching) ->
+            st.list = TvBoxWorks.buildAsync(origins, expected)
+            st.loading = fetching
+        }
+    }
+    LaunchedEffect(st) {
+        // 用户常在前几个站刚回时就进详情，后到的来源也要补进来。每条只请求一次，不取消正在读的详情。
+        val run = TvBoxSearchStore.current
+        val requested = HashSet<TvBoxRef>()
+        val limit = kotlinx.coroutines.sync.Semaphore(4)
+        var active = 0
+        snapshotFlow { run?.groupFor(st.work) }.collect { group ->
+            if (group != null) registerTvBoxGroup(st.work, group)
+            st.origins = TvBoxWorks.cached(st.work, st.main)
+            val todo = TvBoxWorks.pending(st.work).filter { requested.add(it) }
+            active += todo.size
+            st.fetching = active > 0
             for (a in todo) launch {
-                if (TvBoxWorks.loadOne(a, 20_000) != null) st.origins = TvBoxWorks.cached(st.work, st.main)
+                try {
+                    val detail = limit.withPermit { TvBoxWorks.loadOne(a, 20_000) }
+                    if (detail != null) st.origins = TvBoxWorks.cached(st.work, st.main)
+                } finally {
+                    st.fetching = --active > 0
+                }
             }
         }
-        st.loading = false
     }
     return st
 }

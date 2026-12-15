@@ -23,6 +23,11 @@ import com.gugugaga.core.UserItemDataDto
 import com.gugugaga.core.resolvePlayback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -91,32 +96,82 @@ object TvBoxDetails {
 
     /**
      * 主理人 12-02「还是没办法找到」：搜索卡挑的主来源打不开（盘搜站「没有解析到 123 网盘链接」、站点没回应、一条线路都没有），
-     * 就按搜索卡登记的顺序换下一个来源，返回第一个打得开的（可能就是它自己）；打开的不是它自己时，把剩下的来源重新登记给新的那个。
+     * 主来源先试 1.2 秒，慢时再问一个备用来源。谁先给出有效选集就用谁，剩余来源在详情页继续补。
      * 最多试 [maxTries] 个，每个 [perTryMs]。都不行 = detail 为 null + 最后一个原因。
      */
     suspend fun loadFirstWorking(ref: TvBoxRef, maxTries: Int = 10, perTryMs: Long = 15_000): Triple<TvBoxRef, TvVodDetail?, String?> {
-        val tries = (listOf(ref.item) + TvBoxAlternatives.of(ref)).distinctBy { it.routeId }.take(maxTries)
-        var why: String? = null
-        for ((i, r) in tries.withIndex()) {
-            val d = try {
-                kotlinx.coroutines.withTimeoutOrNull(perTryMs) { load(r) } ?: run { why = "站点没有回应"; null }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                why = e.message ?: "站点出错了"
-                null
-            } ?: continue
-            if (d.lines.none { it.episodes.isNotEmpty() }) {
-                why = "站点没给能放的线路"
-                continue
-            }
-            if (i > 0) {
-                TvBoxAlternatives.register(r, (listOf(r) + TvBoxAlternatives.of(ref)).drop(1).filter { a -> tries.take(i).none { it.routeId == a.item.routeId } })
-                knownName(ref)?.let { n -> rememberName(r, n) }
-            }
-            return Triple(r, d, null)
+        val primary = ref.item
+        val run = TvBoxSearchStore.current
+        fun choices(): List<TvBoxRef> {
+            run?.groupFor(primary)?.let { registerTvBoxGroup(primary, it) }
+            return listOf(primary) + TvBoxAlternatives.of(primary)
         }
-        return Triple(ref.item, null, why ?: "站点上找不到这部片")
+        val result = withTimeoutOrNull(25_000L) {
+            firstDetail(primary, ::choices, maxTries, perTryMs, ::load)
+        } ?: return Triple(primary, null, "站点没有回应")
+        val used = result.first
+        if (result.second != null && used != primary) {
+            TvBoxAlternatives.register(used, choices())
+            if (run?.opened == primary) run.opened = used
+            knownName(primary)?.let { rememberName(used, it) }
+            titleOf(primary)?.let { rememberTitle(used, it) }
+        }
+        return result
+    }
+
+    /** 同时最多两个请求。只取消本轮的未完成请求，返回键取消整个页面时不再问下一个站。 */
+    internal suspend fun firstDetail(
+        primary: TvBoxRef,
+        choices: () -> List<TvBoxRef>,
+        maxTries: Int,
+        perTryMs: Long,
+        fetch: suspend (TvBoxRef) -> TvVodDetail?,
+    ): Triple<TvBoxRef, TvVodDetail?, String?> = coroutineScope {
+        val pending = linkedMapOf<TvBoxRef, Deferred<Triple<TvBoxRef, TvVodDetail?, String?>>>()
+        val tried = HashSet<TvBoxRef>()
+        var why = "站点上找不到这部片"
+        fun start(ref: TvBoxRef) {
+            tried += ref
+            pending[ref] = async {
+                try {
+                    val detail = withTimeoutOrNull(perTryMs) { fetch(ref) }
+                    when {
+                        detail == null -> Triple(ref, null, "站点没有回应")
+                        detail.lines.none { it.episodes.isNotEmpty() } -> Triple(ref, null, "站点没给能放的线路")
+                        else -> Triple(ref, detail, null)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Triple(ref, null, e.message ?: "站点出错了")
+                }
+            }
+        }
+        if (maxTries > 0) start(primary)
+        try {
+            while (pending.isNotEmpty()) {
+                if (tried.size == 1 && maxTries > 1) {
+                    // 只限等候时间，主来源继续执行。
+                    withTimeoutOrNull(1_200L) { pending.getValue(primary).join() }
+                }
+                while (pending.size < 2 && tried.size < maxTries && pending.values.none { it.isCompleted }) {
+                    val next = choices().firstOrNull { it !in tried } ?: break
+                    start(next)
+                }
+                val answer = select<Triple<TvBoxRef, TvVodDetail?, String?>> {
+                    for (request in pending.values) request.onAwait { it }
+                }
+                pending.remove(answer.first)
+                if (answer.second != null) return@coroutineScope answer
+                why = answer.third ?: why
+                if (pending.isEmpty() && tried.size < maxTries) {
+                    choices().firstOrNull { it !in tried }?.let(::start)
+                }
+            }
+            Triple(primary, null, why)
+        } finally {
+            pending.values.forEach { it.cancel() }
+        }
     }
 
     /** 缓存里有就用；没有问站点。详情没给片名时退回列表卡片记住的名字，都没有才用 id。 */
@@ -340,7 +395,7 @@ class TvBoxPlayerClient : PlayerClient {
                 reasons += got.reason
                 TvBoxLineHealth.markBad(work, n, c.source, c.line)
                 // 爬虫自己说了「没登录 / 没配 Cookie」而配置中心问不到：也当要登录
-                if (pan != null && firstNeed == null && looksLikeLogin(got.reason)) firstNeed = c
+                if (pan != null && firstNeed == null && needsPanCenter(c.flag, got.reason)) firstNeed = c
             }
         }
         firstNeed?.let { c ->
@@ -411,7 +466,7 @@ class TvBoxPlayerClient : PlayerClient {
             reasons += got.reason
             TvBoxLineHealth.markBad(ref, epNo, ref, li)
             // 爬虫自己说了「没登录 / 没配 Cookie」而配置中心问不到：也当要登录
-            if (pan != null && firstNeed == null && looksLikeLogin(got.reason)) firstNeed = li to pan
+            if (pan != null && firstNeed == null && needsPanCenter(flag, got.reason)) firstNeed = li to pan
         }
         // 这个来源都不行：搜索页合并卡登记的别的站，放同一集
         for (alt in TvBoxAlternatives.of(ref)) {
@@ -463,7 +518,11 @@ class TvBoxPlayerClient : PlayerClient {
             return Got(null, "站点没给播放地址")
         }
         // 爬虫没给地址：它自己说了原因（「还没有配置夸克 Cookie」这类）就照说
-        if (play.url.isBlank()) return Got(null, play.message ?: "站点没给播放地址")
+        if (play.url.isBlank()) {
+            // 原生扫码框仍在前台时交给 TvBoxSpiderWaitState。继续遍历会同时弹多张码，或在扫码时换源。
+            if (com.gugaart.tvbox.TvBoxSpiders.isDialogOpen) throw fail("等待扫码登录")
+            return Got(null, play.message ?: "站点没给播放地址")
+        }
         if (play.needParse || play.jx) {
             play = TvBoxParser.resolve(play, config.parses, TvBoxHub.http) ?: return Got(null, "这条线路要网页解析，这台还放不了")
         }
@@ -516,6 +575,10 @@ internal fun episodeIndexFor(eps: List<com.gugaart.tvbox.TvEpisode>, episodeNo: 
     if (eps.size == 1) return 0
     return null
 }
+
+/** 饭太硬的这两种线路由插件弹原生扫码框。取消后不要引导去其他插件的配置中心。 */
+internal fun needsPanCenter(flag: String, reason: String?): Boolean =
+    "夸父" !in flag && "优汐" !in flag && looksLikeLogin(reason)
 
 /** 爬虫的话像是「没登录 / 没配 Cookie」。 */
 internal fun looksLikeLogin(reason: String?): Boolean {

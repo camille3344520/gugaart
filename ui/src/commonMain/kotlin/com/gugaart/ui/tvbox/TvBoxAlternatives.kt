@@ -8,14 +8,19 @@ package com.gugaart.ui.tvbox
  */
 object TvBoxAlternatives {
     private const val MAX_ITEMS = 60
-    private const val MAX_ALTS = 12
 
     private val alts = LinkedHashMap<String, List<TvBoxRef>>()
 
     /** [primary] 这部片（详情页那一级）的其他来源，按优先顺序；不含它自己。 */
     fun register(primary: TvBoxRef, others: List<TvBoxRef>) {
         val key = primary.item.routeId
-        val list = others.map { it.item }.filter { it.routeId != key }.distinctBy { it.routeId }.take(MAX_ALTS)
+        val unique = others.map { it.item }.filter { it != primary.item }.distinct()
+        // 同站的十几个版本不能把晚回来的其他站挤出选集。没超限时保持原排序。
+        val list = if (unique.size <= TvBoxWorks.MAX_ALTS) unique else {
+            val sites = hashSetOf(primary.site)
+            val (first, more) = unique.partition { sites.add(it.site) }
+            (first + more).take(TvBoxWorks.MAX_ALTS)
+        }
         alts.remove(key)
         if (list.isEmpty()) return
         alts[key] = list

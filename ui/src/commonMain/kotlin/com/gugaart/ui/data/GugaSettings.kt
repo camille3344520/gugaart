@@ -115,15 +115,17 @@ data class GugaPrefs(
     val wall: Map<String, WallPref> = emptyMap(),
     /**
      * 字幕搜索也问迅雷 / 射手（1.4.0，docs/subtitle-search.md §6）：会把文件名和文件指纹发给这两家；关 = 只用服务器的字幕源。
-     * 只有用户点「搜索字幕…」才会发请求。
+     * 仅在手动搜索或启用了自动字幕时请求。
      */
     val subtitleOnline: Boolean = true,
     /**
      * 字幕智能匹配的「自动加载」（1.4.1 P2，docs/subtitle-search.md §2.4）：开播时这一集没有中文字幕、
-     * 而且「最合适」那条是**指纹精确**，就自动加载它（服务器源 = 进 Emby，迅雷 / 射手 = 仅本次）。
+     * 而且「最合适」那条是**指纹精确**，就自动加载它（服务器源只提示，迅雷 / 射手仅本次）。
      * **默认关**：开了才会在开播时自己搜一次（只发文件名和指纹，和手动搜一样）。
      */
     val subtitleAutoBest: Boolean = false,
+    /** 没有任何字幕轨时自动匹配并加载一份在线字幕。只在本机使用，不上传服务器。 */
+    val subtitleAutoDownload: Boolean = false,
     /** 字幕样式（1.4.1：字号、粗体、字体、描边、阴影、位置、是否改 ASS 自带样式；[SubStylePrefs]）。 */
     val subStyle: SubStylePrefs = SubStylePrefs(),
     /**
@@ -222,6 +224,7 @@ data class GugaPrefs(
                 wall = (o["wall"] as? JsonObject)?.mapValues { (_, v) -> WallPref.parse(v as? JsonObject) }.orEmpty(),
                 subtitleOnline = bool("subtitleOnline", true),
                 subtitleAutoBest = bool("subtitleAutoBest", false),
+                subtitleAutoDownload = bool("subtitleAutoDownload", false),
                 subStyle = SubStylePrefs.parse(o["subStyle"] as? JsonObject),
                 creditsAutoNext = bool("creditsAutoNext", true),
                 audioPassthrough = (o["audioPassthrough"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull,
@@ -267,6 +270,7 @@ data class GugaPrefs(
         put("wall", buildJsonObject { wall.forEach { (k, v) -> put(k, v.encode()) } })
         put("subtitleOnline", subtitleOnline)
         put("subtitleAutoBest", subtitleAutoBest)
+        put("subtitleAutoDownload", subtitleAutoDownload)
         put("subStyle", subStyle.encode())
         put("creditsAutoNext", creditsAutoNext)
         audioPassthrough?.let { put("audioPassthrough", it) }

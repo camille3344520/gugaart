@@ -245,7 +245,10 @@ fun rememberPlaySession(route: Route.Play): PlaySession? {
         val remote = if (handoff != null && remoteClient != null) RemoteSource(handoff.serverId, handoff.serverName, handoff.itemId, route.id, remoteClient) else null
         val remotePlayer = remote?.let { RemotePlay.playerClientOf(it.client) }
         // TVBox 的片子（tvbox/TvBoxPlayerClient.kt）：站点给地址，进度只记本机
-        val tvbox = if (com.gugaart.tvbox.TvBoxFeature.enabled && com.gugaart.ui.tvbox.TvBoxRef.isTvBox(route.id)) com.gugaart.ui.tvbox.TvBoxPlayerClient().also { com.gugaart.ui.tvbox.TvBoxHub.bind(g) } else null
+        val tvbox = if (com.gugaart.tvbox.TvBoxFeature.enabled && tvboxRoute) {
+            com.gugaart.ui.tvbox.TvBoxHub.bind(g)
+            com.gugaart.ui.subtitle.SubtitleAwareClient(com.gugaart.ui.tvbox.TvBoxPlayerClient())
+        } else null
         val filmItem = if (remote != null) route.id else restart?.itemId ?: route.id
         val filmEngine = EngineMemory(g.deps.local).get(filmItem, g.queries.cachedItem(filmItem)?.seriesId)
         val controller = PlayController(
@@ -396,7 +399,7 @@ fun rememberPlaySession(route: Route.Play): PlaySession? {
             sync.restore(snap.itemId, snap.sourceId, snap.subtitleIndex, snap.subtitleDelayMs)?.let(play.controller::setSubtitleDelay)
         }
     }
-    // 字幕智能匹配（1.4.1 U2，subtitle/BestMatchUi.kt）：开播后这一集没有中文字幕 → 搜一次，指纹精确的自动加载（开关开着）或者提示一句；
+    // 开播后按设置匹配指纹字幕，或仅在完全没有字幕时自动搜索并下载。
     // 离屏测试的假客户端不搜（截图里的提示由测试直接摆状态）
     if (clientOverride == null) com.gugaart.ui.subtitle.RememberAutoBest(play, explicit = route.subtitle != null)
     val sink = LocalPlaySessionSink.current

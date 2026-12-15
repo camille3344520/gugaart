@@ -14,6 +14,7 @@ import com.gugaart.tvbox.TvBoxSource
 import com.gugaart.tvbox.TvBoxSources
 import com.gugaart.tvbox.defaultTvBoxHttp
 import com.gugaart.tvbox.runsHere
+import com.gugaart.tvbox.spiderJar
 import com.gugugaga.app.AppGraph
 import com.gugugaga.app.platform.LocalStore
 import kotlinx.coroutines.CancellationException
@@ -24,6 +25,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -109,7 +111,11 @@ object TvBoxHub {
 
     fun bind(g: AppGraph) {
         if (!com.gugaart.tvbox.TvBoxFeature.enabled) return
-        if (bound) return
+        if (bound) {
+            // Android 重建 Activity 后，单例可能还指向已取消的旧协程，导致新增订阅永远停在加载中。
+            resumeLoads(g.scope)
+            return
+        }
         bound = true
         TvBoxIdentities.bind(g)
         local = g.deps.local
@@ -124,6 +130,15 @@ object TvBoxHub {
         if (preActive != null) g.deps.local.set(KEY_ACTIVE, preActive)
         for (s in subs) g.deps.local.get(KEY_SITE + s.id)?.let { sites[s.id] = it }
         activeId?.let { id -> if (states[id] !is TvBoxState.Ready) load(id) }
+    }
+
+    internal fun resumeLoads(next: CoroutineScope) {
+        val previous = scope ?: return
+        if (previous.isActive || !next.isActive) return
+        scope = next
+        val interrupted = states.filterValues { it == TvBoxState.Loading }.keys
+        for (id in interrupted) states.remove(id)
+        activeId?.let { if (states[it] == null) load(it) }
     }
 
     // ---- 订阅 ----
@@ -173,7 +188,7 @@ object TvBoxHub {
     fun load(id: String, force: Boolean = false) {
         val sub = subs.firstOrNull { it.id == id } ?: return
         if (!force && (states[id] is TvBoxState.Ready || states[id] == TvBoxState.Loading)) return
-        val sc = scope ?: return
+        val sc = scope?.takeIf { it.isActive } ?: return
         states[id] = TvBoxState.Loading
         sc.launch {
             val url = sub.configUrl
@@ -187,13 +202,17 @@ object TvBoxHub {
                 failed = TvBoxState.Failed("读订阅超时")
                 null
             } catch (e: CancellationException) {
-                throw e
+                currentCoroutineContext().ensureActive()
+                failed = TvBoxState.Failed("订阅请求中断")
+                null
             } catch (e: Exception) {
                 failed = TvBoxState.Failed(failText(e))
                 null
             }
             // 连不上（电视直连 GitHub 常超时，12-02 主理人的电视连试三次都读不出来）：上次读到的还在就先用，说一声
             val r = fresh ?: lastLoaded(url)?.also { TvBoxActionState.showToast("订阅地址连不上，先用上次读到的") }
+            currentCoroutineContext().ensureActive()
+            if (scope !== sc || subs.none { it.id == id && it.configUrl == url }) return@launch
             states[id] = when (r) {
                 is TvBoxLoad.Config -> {
                     sources.keys.removeAll { it.startsWith("$id|") }
@@ -242,8 +261,14 @@ object TvBoxHub {
     /** 这台能跑的站点（按订阅里的顺序）。 */
     fun runnable(config: TvBoxConfig): List<TvBoxSite> = config.sites.filter { it.usableHere() }
 
-    /** 能当「首页」逛的站点：能用的里面去掉盘搜（只能搜）和我的云盘（= 我们自己的网盘页）。 */
-    fun browsable(config: TvBoxConfig): List<TvBoxSite> = runnable(config).filter { it.kind != com.gugaart.tvbox.TvBoxSiteKind.PanSearch && it.kind != com.gugaart.tvbox.TvBoxSiteKind.MyDrive }
+    /** 订阅自己的云盘配置和内置网盘登录独立。只在已启用爬虫且有插件时提供。 */
+    fun driveAvailable(site: TvBoxSite, config: TvBoxConfig): Boolean =
+        com.gugaart.tvbox.TvBoxSpiders.active && site.spiderJar(config) != null
+
+    fun browsable(config: TvBoxConfig): List<TvBoxSite> = runnable(config).filter {
+        it.kind != com.gugaart.tvbox.TvBoxSiteKind.PanSearch &&
+            (it.kind != com.gugaart.tvbox.TvBoxSiteKind.MyDrive || driveAvailable(it, config))
+    }
 
     /** 一起搜的站点：能用、且订阅标了可搜 + 允许快搜（quickSearch）；我的云盘不算（它没有搜索）。 */
     fun searchable(config: TvBoxConfig): List<TvBoxSite> = runnable(config).filter {
@@ -258,7 +283,7 @@ object TvBoxHub {
 
     /**
      * 全站并发搜（FIX3；12-01 起实现在 TvBoxSearchStore.kt 的 [tvboxSearchSites]）：jar 爬虫同时最多 6 个，普通采集站最多 6 个，
-     * 其余排队不开始算超时；每站 8 秒。电视 / 手机的搜索页走 [TvBoxSearchStore]（结果留着、合并同名）；这里留给电脑版和测试。
+     * 其余排队不开始算超时；每站 20 秒。电视 / 手机的搜索页走 [TvBoxSearchStore]（结果留着、合并同名）；这里留给电脑版和测试。
      */
     suspend fun searchAll(
         subId: String,
@@ -401,6 +426,6 @@ object TvBoxSpiderSwitch {
     }
 
     /** 这个订阅里有爬虫、这台设备能跑爬虫：站点页上排开关。 */
-    fun show(sites: List<TvBoxSite>): Boolean = com.gugaart.tvbox.TvBoxSpiders.supported && sites.any { it.kind == com.gugaart.tvbox.TvBoxSiteKind.SpiderJar }
+    fun show(sites: List<TvBoxSite>): Boolean = com.gugaart.tvbox.TvBoxSpiders.supported && sites.any { it.kind == com.gugaart.tvbox.TvBoxSiteKind.SpiderJar || it.kind == com.gugaart.tvbox.TvBoxSiteKind.MyDrive }
 
 }

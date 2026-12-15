@@ -1,6 +1,8 @@
 package com.gugaart.ui.tvbox
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -234,6 +236,12 @@ private fun TvBoxTvSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
     var tid by rememberSaveable(site.key) { mutableStateOf("") }
     var folder by rememberSaveable(site.key) { mutableStateOf<String?>(null) }
     val h = home
+    val drive = site.kind == com.gugaart.tvbox.TvBoxSiteKind.MyDrive
+    LaunchedEffect(site.key, h) {
+        if (drive && tid.isEmpty() && h?.list?.isEmpty() == true) {
+            tid = h.categories.firstOrNull()?.id.orEmpty()
+        }
+    }
     val items = remember(site.key, tid) { androidx.compose.runtime.mutableStateListOf<TvVod>() }
     var page by remember(site.key, tid) { mutableIntStateOf(0) }
     var pageCount by remember(site.key, tid) { mutableIntStateOf(1) }
@@ -279,9 +287,10 @@ private fun TvBoxTvSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
     // 分类片单是边翻页边往里加的可变列表（同一个对象）：拿它当 remember 的键，封面只在列表还空的时候算一次，之后加进来的全没图
     // （2026-12-02 电视「热播剧集」整面墙只有片名）。拷一份按内容比，片单变了海报才跟着重算。
     val shown = if (tid.isEmpty()) h?.list.orEmpty() else items.toList()
+    LaunchedEffect(sub.id, shown) { TvBoxCatalog.record(sub.id, shown) }
     val titles = rememberTvBoxWallTitles(g, shown, sub.id, site.key)
     val remarks = remember(shown.size, shown) { shown.associate { TvBoxRef(sub.id, it.siteKey.ifEmpty { site.key }, it.id).routeId to it.remarks } }
-    val recent = TvBoxHistory.recent(sub.id, 12)
+    val recent = if (drive) emptyList() else TvBoxHistory.recent(sub.id, 12)
 
     Column(Modifier.fillMaxSize().testTag("tvbox-tv-home")) {
         TvPageHeader(site.name, "TVBOX", today, trailing = sub.name)
@@ -295,7 +304,7 @@ private fun TvBoxTvSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
         }
         // 分类
         LazyRow(Modifier.fillMaxWidth().padding(top = 14.dp), contentPadding = PaddingValues(start = TvSpec.LEFT, end = TvSpec.RIGHT), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            item { TvChip(if (recent.isNotEmpty()) "推荐 · 接着看" else "推荐", tid.isEmpty(), { tid = ""; folder = null }, key = "cat-home", default = h != null && shown.isEmpty()) }
+            if (!drive || !h?.list.isNullOrEmpty()) item { TvChip(if (recent.isNotEmpty()) "推荐 · 接着看" else "推荐", tid.isEmpty(), { tid = ""; folder = null }, key = "cat-home", default = h != null && shown.isEmpty()) }
             itemsIndexed(h?.categories.orEmpty(), key = { _, c -> c.id }) { _, c -> TvChip(c.name, tid == c.id, { tid = c.id; folder = null }, key = "cat-${c.id}") }
             folder?.takeIf { tid.isNotEmpty() && h?.categories.orEmpty().none { it.id == tid } }?.let { name -> item { TvChip(name, true, {}, key = "cat-folder") } }
         }
@@ -444,13 +453,14 @@ fun TvBoxTvSites(today: Today) {
                         val why = unsupportedNote(s)
                         val note = listOfNotNull(kindLabel(s.kind), why ?: when {
                             s.kind == com.gugaart.tvbox.TvBoxSiteKind.PanSearch -> "在搜索里用"
-                            s.kind == com.gugaart.tvbox.TvBoxSiteKind.MyDrive -> "就是上面的网盘"
+                            s.kind == com.gugaart.tvbox.TvBoxSiteKind.MyDrive -> if (TvBoxHub.driveAvailable(s, st.config)) "订阅网盘配置" else "使用上方网盘"
                             s.key == current -> "正在用"
                             else -> null
                         }).joinToString(" · ")
                         TvLineRow("site-$i", Rules.episodeNo(i + 1), s.name, note, dim = why != null, spotNote = why == null) {
                             when {
-                                why != null || s.kind == com.gugaart.tvbox.TvBoxSiteKind.MyDrive -> {}
+                                why != null -> {}
+                                s.kind == com.gugaart.tvbox.TvBoxSiteKind.MyDrive && !TvBoxHub.driveAvailable(s, st.config) -> g.focus.request("pan-0")
                                 s.kind == com.gugaart.tvbox.TvBoxSiteKind.PanSearch -> g.nav.navigate(Route.Search())
                                 else -> {
                                     TvBoxHub.pickSite(sub.id, s.key)
@@ -599,7 +609,6 @@ fun TvBoxTvDetail(ref: TvBoxRef, today: Today) {
     var detail by remember(ref.item) { mutableStateOf(TvBoxDetails.get(ref)) }
     var error by remember(ref.item) { mutableStateOf<String?>(null) }
     var attempt by remember(ref.item) { mutableIntStateOf(0) }
-    val entryPresses = remember(ref.item, attempt) { g.focus.keyPresses }
     LaunchedEffect(ref.item, attempt, TvBoxHub.states[ref.sub]) {
         if (detail != null) return@LaunchedEffect
         if (TvBoxHub.config(ref.sub) == null) {
@@ -647,12 +656,13 @@ fun TvBoxTvDetail(ref: TvBoxRef, today: Today) {
     val button = tvboxPlayButton(ref, d, list, resume)
     var picking by remember(ref.item) { mutableStateOf(false) }
     var refocus by remember(ref.item) { mutableIntStateOf(0) }
-    // 详情异步晚到（超过外壳 ENTRY_SETTLE_MS）时，如果用户没按过键挪走焦点，把默认焦点落到「播放 / 接着看」
+    // 后台保留的首页也在 tv-pages 里。只认当前详情里的实际焦点，不让加载期间的方向键把焦点留在首页。
+    var detailFocused by remember(ref.item) { mutableStateOf(false) }
     LaunchedEffect(d.id, button.canPlay) {
         if (!button.canPlay) return@LaunchedEffect
         repeat(40) {
-            if (g.focus.keyPresses != entryPresses || tv.pageHasFocus || tv.modals > 0 || nav.railOpen || com.gugaart.ui.tv.TvServerPanel.open) return@LaunchedEffect
-            if (g.focus.request(com.gugugaga.ds.focus.ROUTE_DEFAULT_KEY)) return@LaunchedEffect
+            if (detailFocused || tv.modals > 0 || nav.railOpen || com.gugaart.ui.tv.TvServerPanel.open) return@LaunchedEffect
+            if (g.focus.request("play")) return@LaunchedEffect
             delay(25)
         }
     }
@@ -678,7 +688,8 @@ fun TvBoxTvDetail(ref: TvBoxRef, today: Today) {
     val shownTitle = TvBoxDetails.displayTitle(ref, d)
     // 这一集只有没登的网盘有：角标写是哪一家，点了放 → 播放器弹那家的扫码（主理人 12-02）
     val needs = remember(list, work.status) { eps.associate { e -> e.number to tvboxEpisodeNeeds(e, work.status) } }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 72.dp, bottom = 160.dp).testTag("tvbox-tv-detail")) {
+    Column(Modifier.fillMaxSize().onFocusChanged { detailFocused = it.hasFocus }.focusGroup()
+        .verticalScroll(rememberScrollState()).padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 72.dp, bottom = 160.dp).testTag("tvbox-tv-detail")) {
         Row(horizontalArrangement = Arrangement.spacedBy(56.dp)) {
             Box(Modifier.width(320.dp).aspectRatio(2f / 3f).border(1.dp, colors.ink.copy(alpha = 0.25f))) {
                 CoverImage(rememberTvBoxPic(d.pic), Modifier.fillMaxSize(), Framing(0.5f, 0.5f)) {
@@ -709,9 +720,18 @@ fun TvBoxTvDetail(ref: TvBoxRef, today: Today) {
                 TvChip("线路：" + tvboxLockLabel(list, lock), list.line(lock) != null, { picking = !picking }, key = "line-pick", trailing = if (many) "${list.lines.size} 条" else null)
             }
             if (picking) {
+                // 展开期间只追加新线路，不能让正在选的那一格移到别的来源。
+                val order = remember(ref.item) { androidx.compose.runtime.mutableStateListOf<TvBoxLineKey>() }
+                LaunchedEffect(list.lines) {
+                    order.addAll(list.lines.map { it.key }.filterNot { it in order })
+                }
+                val visibleLines = remember(list.lines, order.size) {
+                    val byKey = list.lines.associateBy { it.key }
+                    order.mapNotNull { byKey[it] }
+                }
                 FlowRow(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     TvChip("自动", list.line(lock) == null, { pick(null) }, key = "line-auto")
-                    for ((i, c) in list.lines.withIndex()) {
+                    for ((i, c) in visibleLines.withIndex()) {
                         TvChip(c.label, c.key == lock, { pick(c) }, key = "line-opt-$i", trailing = if (c.share != null) "分享" else "${c.count} 集")
                     }
                 }
@@ -902,28 +922,75 @@ fun TvBoxTvSearch(q: String?, today: Today) {
     var query by rememberSaveable { mutableStateOf(q.orEmpty()) }
     var term by rememberSaveable { mutableStateOf(q.orEmpty()) }
     // 从详情 / 播放器回来（已经搜过）不再打开输入法，焦点落回那张卡（12-02 电视上从侧栏进的搜索回来弹了键盘）
-    var editing by remember { mutableStateOf(q.isNullOrBlank() && term.isBlank()) }
+    val memory = remember(g, sub.id) { tvBoxRecentSearches(g.deps.local, sub.id) }
+    var recent by remember(sub.id) { mutableStateOf(memory.load()) }
+    var editing by remember { mutableStateOf(q.isNullOrBlank() && term.isBlank() && recent.isEmpty()) }
     val sites = remember(config, TvBoxSpiderSwitch.version) { config?.let { c -> TvBoxHub.searchSites(c) }.orEmpty() }
-    val run = rememberTvBoxSearch(g, sub.id, config, sites, term)
+    var submission by remember { mutableIntStateOf(0) }
+    val pool = remember(sub.id, recent, editing) {
+        recent + TvBoxHistory.entries.filter { it.sub == sub.id }.map { it.name } +
+            TvBoxSearchStore.knownTitles(sub.id) + TvBoxCatalog.titles(sub.id)
+    }
+    val hints = remember(query, pool) { tvBoxSuggestions(query, pool) }
+    val choosing = editing || query.trim() != term || term.isBlank()
+    val choices = if (!choosing) emptyList() else if (query.isBlank()) recent else hints
+    var focusAfter by remember { mutableStateOf<String?>(null) }
+    var clearing by remember(query, editing) { mutableStateOf(false) }
+    TvBack(enabled = clearing) { clearing = false }
+    fun submit(text: String) {
+        val wanted = text.trim()
+        editing = false
+        query = wanted
+        term = wanted
+        if (wanted.isNotBlank()) {
+            recent = memory.add(wanted)
+            submission++
+        }
+        focusAfter = "search-field"
+    }
+    fun submitInput() {
+        val exact = tvBoxExactSuggestion(query, hints)
+        if (exact == null && hints.isNotEmpty() && com.gugaart.ui.data.Pinyin.isInitialsQuery(query) &&
+            hints.count { com.gugaart.ui.data.Pinyin.initials(it).equals(query, true) } > 1) {
+            editing = false
+            focusAfter = "hint-0"
+        } else submit(exact ?: query)
+    }
+    LaunchedEffect(focusAfter) {
+        val target = focusAfter ?: return@LaunchedEffect
+        repeat(12) {
+            if (g.focus.request(target)) {
+                focusAfter = null
+                return@LaunchedEffect
+            }
+            delay(25)
+        }
+        focusAfter = null
+    }
+    val run = rememberTvBoxSearch(g, sub.id, config, sites, term, submission)
     val groups = run?.let { r -> remember(r, r.groups, r.browsing) { r.ordered(r.browsing) } }.orEmpty()
     val progress = when {
-        run == null || term.isBlank() -> if (sites.isNotEmpty()) "一起搜 ${sites.size} 个站" else null
+        choosing || run == null -> if (sites.isNotEmpty()) "一起搜 ${sites.size} 个站" else null
         !run.finished -> "已搜 ${run.done} / ${run.total} 个站"
+        run.failedCount > 0 -> "${groups.size} 部 · ${run.failedCount} 个站未响应"
         else -> "${run.total} 个站搜完 · ${groups.size} 部"
     }
     Column(Modifier.fillMaxSize().testTag("tvbox-tv-search")) {
         TvPageHeader("搜索", "SEARCH", today, trailing = progress)
         // 输入框通栏：下键照位置找会落到正对它中间的那张卡，这里直接落到第一张（墙滚走了第一张不在 = 照常找）
         val toFirstCard = Modifier.onPreviewKeyEvent { e ->
-            val first = groups.firstOrNull()
-            if (editing || first == null || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            if (editing || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             if (com.gugugaga.ds.focus.remoteKeyOf(e.key) != com.gugugaga.ds.focus.RemoteKey.Down) return@onPreviewKeyEvent false
-            g.focus.request("tvbs-" + first.id)
+            when {
+                choices.isNotEmpty() -> g.focus.request("hint-0")
+                choosing || groups.isEmpty() -> false
+                else -> g.focus.request("tvbs-" + groups.first().id)
+            }
         }
-        Box(Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 18.dp).then(toFirstCard)) {
+        Row(Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             TvFocusable(
                 onClick = { editing = !editing },
-                modifier = Modifier.fillMaxWidth().then(if (editing) Modifier.background(colors.paper).border(3.dp, colors.spot) else Modifier),
+                modifier = Modifier.weight(1f).then(toFirstCard).then(if (editing) Modifier.background(colors.paper).border(3.dp, colors.spot) else Modifier),
                 key = "search-field",
                 default = true,
                 label = "搜索",
@@ -932,17 +999,44 @@ fun TvBoxTvSearch(q: String?, today: Today) {
             ) { focused ->
                 Box(Modifier.fillMaxWidth().height(96.dp).padding(horizontal = 24.dp), contentAlignment = Alignment.CenterStart) {
                     when {
-                        editing -> TvEditText(query, { query = it }, false, KeyboardType.Text, ImeAction.Search, { term = query.trim(); editing = false }) { editing = false }
-                        query.isEmpty() -> BasicText("片名", style = Guga.song(34.sp, FontWeight.Black, if (focused) colors.onInk.copy(alpha = 0.6f) else colors.faint), maxLines = 1)
+                        editing -> TvEditText(query, { query = it }, false, KeyboardType.Text, ImeAction.Search, ::submitInput) { dir ->
+                            editing = false
+                            focusAfter = if (dir == com.gugaart.ui.tv.detail.TvDir.Down && choices.isNotEmpty()) "hint-0" else "search-field"
+                        }
+                        query.isEmpty() -> BasicText("片名或拼音首字母", style = Guga.song(34.sp, FontWeight.Black, if (focused) colors.onInk.copy(alpha = 0.6f) else colors.faint), maxLines = 1)
                         else -> BasicText(query, style = Guga.song(40.sp, FontWeight.Black, if (focused) colors.onInk else colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            if (!choosing && run?.finished == true && run.failedCount > 0 && groups.isNotEmpty()) {
+                TvChip("补搜", false, { submit(term) }, key = "search-retry", trailing = "${run.failedCount} 站")
+            }
+        }
+        if (choices.isNotEmpty()) {
+            Row(Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicText(if (query.isBlank()) "最近搜索" else "联想片名", style = Guga.song(26.sp, FontWeight.SemiBold, colors.dim))
+                LazyRow(Modifier.weight(1f).padding(start = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    itemsIndexed(choices) { i, name ->
+                        TvChip(name, false, { submit(name) }, key = "hint-$i")
+                    }
+                    if (query.isBlank()) item {
+                        TvChip(if (clearing) "确认清空" else "清空记录", false, {
+                            if (clearing) {
+                                memory.clear()
+                                recent = emptyList()
+                                focusAfter = "search-field"
+                            }
+                            clearing = !clearing
+                        }, key = "hint-clear")
                     }
                 }
             }
         }
         when {
-            term.isBlank() -> Unit
+            choosing -> Unit
             sites.isEmpty() -> TvStateView("tvbox-tv-search-no-sites", "摊手", "没有能搜的站点", "爬虫站点要在「站点」页打开开关。")
             run == null || (groups.isEmpty() && !run.finished) -> TvStateView("tvbox-tv-search-wait", "摆稿纸", "正在搜「${term.trim()}」", null)
+            groups.isEmpty() && run.failedCount > 0 -> TvStateView("tvbox-tv-search-retry", "摊手", "部分站点没有回应", null, action = "重试", onAction = { submit(term) })
             groups.isEmpty() -> TvStateView("tvbox-tv-search-none", "摊手", "没搜到「${term.trim()}」", null)
             else -> TvBoxSearchWall(run, groups, config, sub.id)
         }

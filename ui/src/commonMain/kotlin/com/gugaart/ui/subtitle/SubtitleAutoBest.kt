@@ -24,6 +24,31 @@ import kotlinx.coroutines.CancellationException
  * 开播时调一次 [SubtitleAutoBest.consider]，把「选上第 n 条字幕」的 [select] 传进来（播放器里 = `SubtitleSearchBoard.select`）。
  */
 
+/** 新开关只补完全没有字幕的片源。用户手动选择（包括关掉字幕）总是优先。 */
+internal fun missingSubtitleEligible(
+    prefs: com.gugaart.ui.data.GugaPrefs,
+    hasTracks: Boolean,
+    manuallyChosen: Boolean,
+): Boolean = prefs.subtitleAutoDownload && prefs.subtitleOnline &&
+    prefs.subtitleDefault != com.gugaart.ui.data.SubtitleDefault.Off && !hasTracks && !manuallyChosen
+
+/** 保留智能匹配的集号和分数门槛。没有指纹时还要核对片名，防止只凭集号、语言和分辨率误配。 */
+internal fun missingSubtitlePick(hits: List<ScoredHit>, file: SmartFile): ScoredHit? {
+    val usable = hits.filter { it.score.passes && !it.hit.toEmby && !it.hit.url.isNullOrBlank() }
+    usable.firstOrNull { it.score.isExactHash }?.let { return it }
+    val titles = listOfNotNull(file.name?.let { parseName(it).titleTokens }, file.parts.titleTokens) + file.altTitles
+    return usable.firstOrNull { candidate ->
+        val parts = parseName(candidate.hit.name)
+        val year = file.effYear
+        when {
+            year != null && parts.year != null && year != parts.year -> false
+            file.effCode != null -> parts.code == file.effCode
+            file.effEpisode == null && parts.episode != null -> false
+            else -> titles.any { it.isNotEmpty() && parts.titleTokens.containsAll(it) }
+        }
+    }
+}
+
 /** 自动加载这一步该做什么。纯函数 [autoBestAction] 的结果，有单测。 */
 enum class AutoBestAction {
     /** 设置里没开。 */
@@ -148,17 +173,20 @@ object SubtitleAutoBest {
         offerWhenOff: Boolean = false,
         /** 剧的别名（[SubtitleAliases]）；null = 不问。 */
         aliases: (suspend () -> List<String>)? = null,
+        downloadMissing: Boolean = false,
+        stillWanted: () -> Boolean = { true },
     ): AutoBestState {
         val mine = ++round
         itemId = target.itemId
         session = null
-        if (!enabled && !offerWhenOff) return publish(AutoBestState.Skipped("自动加载已关"), mine)
+        if (downloadMissing && !online) return publish(AutoBestState.Skipped("在线字幕已关"), mine)
+        if (!enabled && !offerWhenOff && !downloadMissing) return publish(AutoBestState.Skipped("自动加载已关"), mine)
         if (hasChinese) return publish(AutoBestState.Skipped("已有中文字幕"), mine)
         publish(AutoBestState.Searching, mine)
-        val s = SubtitleSearchSession(target, client, net, online, langs, aliases)
+        val s = SubtitleSearchSession(target, if (downloadMissing) null else client, net, online, langs, aliases)
         session = s
         try {
-            s.run()
+            s.run(previewResults = !downloadMissing)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -166,13 +194,15 @@ object SubtitleAutoBest {
         }
         // 下载下来是弹幕（§4.5）：它已经从单子里去掉了，换下一条「最合适」重新判（最多 [DANMAKU_RETRIES] 次）
         repeat(DANMAKU_RETRIES + 1) {
-            val best = s.best ?: return publish(AutoBestState.Skipped("没有匹配的字幕"), mine)
-            when (autoBestAction(enabled, hasChinese, best, offerWhenOff)) {
+            if (mine != round || !stillWanted()) return publish(AutoBestState.Skipped("已换片源或手动选择字幕"), mine)
+            val best = (if (downloadMissing) missingSubtitlePick(s.smartHits, s.smartFile()) else s.best)
+                ?: return publish(AutoBestState.Skipped("没有匹配的字幕"), mine)
+            when (if (downloadMissing) AutoBestAction.Load else autoBestAction(enabled, hasChinese, best, offerWhenOff)) {
                 AutoBestAction.Offer -> return publish(AutoBestState.Found(best.hit, best.score, foundNote(best)), mine)
                 AutoBestAction.Load -> {
                     if (mine != round) return state
                     try {
-                        return load(s, best, select, mine)
+                        return load(s, best, select, mine, stillWanted)
                     } catch (_: DanmakuFileException) {
                         // 下一轮
                     }
@@ -187,12 +217,13 @@ object SubtitleAutoBest {
     private const val DANMAKU_RETRIES = 2
 
     /** 加载 [best]；下载下来是弹幕 → 抛 [DanmakuFileException]（[consider] 换下一条）。 */
-    private suspend fun load(s: SubtitleSearchSession, best: ScoredHit, select: (suspend (Int) -> Unit)?, mine: Int): AutoBestState {
+    private suspend fun load(s: SubtitleSearchSession, best: ScoredHit, select: (suspend (Int) -> Unit)?, mine: Int, stillWanted: () -> Boolean): AutoBestState {
         val hit = best.hit
         // 自动加载不写服务器：服务器源的只提示（autoBestAction 已经挡了；这里再挡一道，免得以后改了门槛漏过去）
         if (hit.toEmby) return publish(AutoBestState.Found(hit, best.score, foundNote(best)), mine)
         return try {
             val (text, format) = s.fetchText(hit)
+            if (mine != round || !stillWanted()) return publish(AutoBestState.Skipped("已换片源或手动选择字幕"), mine)
             val sub = LocalSubtitles.add(s.target.itemId, text, format, autoLocalLabel(hit), if (hit.lang == SubLang.English) "eng" else "chi")
             if (LocalSubtitles.urlOf(sub) == null) {
                 return publish(AutoBestState.Failed(hit, "加载失败"), mine)

@@ -449,9 +449,14 @@ internal fun SubsSection(pick: String?) {
     ) { OnOff(gp.subtitleOnline, { on -> store.update { it.copy(subtitleOnline = on) } }) }
     // 字幕智能匹配（1.4.1 U2，docs/subtitle-search.md §2.4）：画报自己的键 subtitleAutoBest，默认关
     SettingRow(
-        "自动加载最合适的字幕",
+        "自动加载指纹匹配的字幕",
         tag = "set-subtitleAutoBest",
     ) { OnOff(gp.subtitleAutoBest, { on -> store.update { it.copy(subtitleAutoBest = on) } }) }
+
+    SettingRow(
+        "无字幕时自动搜索并下载",
+        tag = "set-subtitleAutoDownload",
+    ) { OnOff(gp.subtitleAutoDownload, { on -> store.update { it.copy(subtitleAutoDownload = on) } }) }
 
     // 字幕样式（1.4.1）：字号、粗体、字体、描边、阴影、位置——画报自己的键 subStyle
     SubtitleStyleGroup(pick)

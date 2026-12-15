@@ -1,6 +1,11 @@
 package com.gugaart.tvbox
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlin.time.TimeSource
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -156,9 +161,16 @@ class SpiderJarSource(
         ensureLoaded()
     }
 
-    private suspend fun ensureLoaded() {
+    private suspend fun ensureLoaded(retryInit: Boolean = false) {
         if (loaded) return
-        val r = transport.call(SpiderCall(SpiderMethod.LOAD, spec), loadTimeoutMs)
+        val call = SpiderCall(SpiderMethod.LOAD, spec)
+        val r = transport.call(call, loadTimeoutMs)
+        // 只补一次已返回的初始化失败。IPC 超时的调用可能仍在执行，不叠加请求。
+        if (!r.ok && retryInit) {
+            delay(350)
+            load()
+            return
+        }
         if (!r.ok) throw TvBoxSpiderException(r.error ?: "载入爬虫失败")
         loaded = true
     }
@@ -215,8 +227,9 @@ class SpiderJarSource(
 
     override suspend fun detail(id: String): TvVodDetail? {
         val (text, proxy) = invoke(SpiderMethod.DETAIL, buildJsonObject { put("ids", buildJsonArray { add(JsonPrimitive(id)) }) })
-        val d = parseCatVodDetail(json(text), site.key, fallbackId = id) ?: return null
-        return d.copy(pic = rewriteProxy(d.pic, proxy))
+        return withContext(Dispatchers.Default) {
+            parseCatVodDetail(json(text), site.key, fallbackId = id)?.let { it.copy(pic = rewriteProxy(it.pic, proxy)) }
+        }
     }
 
     override suspend fun search(keyword: String, quick: Boolean, page: Int): TvPage = searchCall(keyword, quick, page, callTimeoutMs)
@@ -226,16 +239,35 @@ class SpiderJarSource(
      * 还没载入的先载入，载入照 [loadTimeoutMs]——不在外面套时限：外面的时限一到会把正在等的载入一起取消，
      * 客户端把它当成载入超时记进「连续超时」，两次就把 :spider 结束了。
      */
-    override suspend fun searchWithin(keyword: String, timeoutMs: Long): TvPage? = searchCall(keyword, true, 1, timeoutMs)
+    override suspend fun searchWithin(keyword: String, timeoutMs: Long): TvPage? {
+        if (!TvBoxSpiders.enabled && TvBoxSpiders.host != null) throw TvBoxSpiderException("爬虫已在设置里关闭")
+        ensureLoaded(retryInit = true)
+        val start = TimeSource.Monotonic.markNow()
+        val args = searchArgs(keyword, true, 1)
+        var reply = invoke(SpiderMethod.SEARCH, args, timeoutMs)
+        // 有些站点初始化时吞掉网络错误，之后每次搜索都立即返回空串。宿主已丢弃坏实例。
+        // 同一轮只补一次短时空响应，不延长搜索预算，不重试站点明确返回的空列表。
+        if (reply.first.isBlank() && start.elapsedNow().inWholeMilliseconds < 1_500 && timeoutMs > 500) {
+            delay(350)
+            val left = timeoutMs - start.elapsedNow().inWholeMilliseconds
+            if (left > 0) reply = invoke(SpiderMethod.SEARCH, args, left)
+        }
+        if (reply.first.isBlank()) return null
+        val root = json(reply.first)
+        if (root["list"] !is JsonArray) return null
+        return parseCatVodPage(root, site.key, 1).withProxy(reply.second)
+    }
+
+    private fun searchArgs(keyword: String, quick: Boolean, page: Int) = buildJsonObject {
+        put("key", keyword)
+        put("quick", quick)
+        put("pg", page.toString())
+    }
 
     private suspend fun searchCall(keyword: String, quick: Boolean, page: Int, timeoutMs: Long): TvPage {
         // 同时搜几个由传输层（安卓 SpiderClient 的 searchGate）和全站搜索各自管。这里以前又套了一层同一个 searchGate：
         // 外层占着名额再去等内层的名额，名额占满时互相等死（全站搜索的 jar 站点全部等到超时）。
-        val (text, proxy) = invoke(SpiderMethod.SEARCH, buildJsonObject {
-            put("key", keyword)
-            put("quick", quick)
-            put("pg", page.toString())
-        }, timeoutMs = timeoutMs)
+        val (text, proxy) = invoke(SpiderMethod.SEARCH, searchArgs(keyword, quick, page), timeoutMs)
         return parseCatVodPage(json(text), site.key, page).withProxy(proxy)
     }
 
@@ -274,6 +306,18 @@ class SpiderJarSource(
         fun callTimeoutFor(site: TvBoxSite): Long =
             ((site.timeoutSec ?: 0) * 1000L).coerceIn(CALL_TIMEOUT_MS, 60_000L)
     }
+}
+
+/** 已超过普通调用时限。弹窗还在时等用户操作，关窗后留一秒收尾，整个等待有上限。 */
+internal suspend fun awaitSpiderDialogReply(
+    reply: kotlinx.coroutines.Deferred<SpiderReply>,
+    open: () -> Boolean,
+): SpiderReply? = kotlinx.coroutines.withTimeoutOrNull(120_000L) {
+    while (open()) {
+        val result = kotlinx.coroutines.withTimeoutOrNull(500L) { reply.await() }
+        if (result != null) return@withTimeoutOrNull result
+    }
+    kotlinx.coroutines.withTimeoutOrNull(1_000L) { reply.await() }
 }
 
 /** `proxy://do=xxx&…` → `<本地代理>?do=xxx&…`（TVBox 的写法）；别的原样。 */

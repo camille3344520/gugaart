@@ -82,9 +82,9 @@ object TvBoxSources {
         TvBoxSiteKind.Remote -> RemoteSource(site, config, http)
         // jar 爬虫：交给平台的爬虫宿主（安卓的 :spider 进程）；没有宿主 / 用户没打开 = null
         TvBoxSiteKind.SpiderJar -> TvBoxSpiders.source(site, config)
-        // 饭太硬的「盘搜 / 易搜」：我们自己的实现（PanSearchSource.kt）；「我的云盘」= 界面接到我们的网盘页
+        // 饭太硬的「盘搜 / 易搜」：我们自己的实现（PanSearchSource.kt）；「我的云盘」的登录由订阅插件自己管理
         TvBoxSiteKind.PanSearch -> PanSearchSource(site, config, http)
-        TvBoxSiteKind.MyDrive -> null
+        TvBoxSiteKind.MyDrive -> TvBoxSpiders.source(site, config)
         else -> null
     }
 }

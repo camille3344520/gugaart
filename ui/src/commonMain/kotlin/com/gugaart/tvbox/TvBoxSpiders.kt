@@ -88,7 +88,7 @@ object TvBoxSpiders {
     /** [TvBoxSources.of] 用：不是 jar 站点、没宿主、没打开 → null。 */
     fun source(site: TvBoxSite, config: TvBoxConfig): TvBoxSource? {
         if (!TvBoxFeature.enabled) return null
-        if (site.kind != TvBoxSiteKind.SpiderJar) return null
+        if (site.kind != TvBoxSiteKind.SpiderJar && site.kind != TvBoxSiteKind.MyDrive) return null
         val h = host ?: return null
         if (!enabled) return null
         return h.source(site, config)

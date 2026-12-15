@@ -141,7 +141,8 @@ object SubtitleSearchBoard {
     fun openInPlayer(play: PlaySession, g: AppGraph) {
         val snap = play.controller.value
         val item = snap.item ?: return
-        val client = g.session.session.value?.client
+        val tvbox = com.gugaart.ui.tvbox.TvBoxRef.isTvBox(item.id)
+        val client = if (tvbox) null else play.remote?.client ?: g.session.session.value?.client
         val r = snap.resolved
         val target = SubtitleTarget.of(item, r?.mediaSource ?: item.mediaSources.firstOrNull(), client, r?.strmTarget, r?.remoteHeaders)
         val s = SubtitleSearchSession(target, client, net(), online(g), langs(g), aliasesFor(g, item))

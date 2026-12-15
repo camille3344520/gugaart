@@ -739,8 +739,11 @@ internal object AcceptScenarios {
         val d = c.d
         val item = resumeItem(c) ?: run { c.check("resume", "续看", Verdict.Fail, "「继续观看」是空的：没有可以续看的片"); return }
         c.nav(Route.Item(item.seriesId ?: item.id), 2_500)
+        // Mock 的续看位置可能已接近 60 秒样片末尾。留出快进、调速和全屏检查的时间。
+        val usingMock = !System.getProperty("gugaart.mockAccount").isNullOrBlank()
+        val start = if (usingMock) (startMsOf(item) ?: 5_000L).coerceIn(1_000L, 5_000L) else startMsOf(item)
         val t0 = System.currentTimeMillis()
-        c.nav(Route.Play(item.id, startMs = startMsOf(item)), 200)
+        c.nav(Route.Play(item.id, startMs = start), 200)
         val ff = c.awaitFirstFrame(t0)
         val snap = c.controller?.snapshot?.value
         c.expect(
@@ -800,13 +803,13 @@ internal object AcceptScenarios {
         val jumped = d.waitFor(5_000) { (c.mpv("time-pos")?.toDoubleOrNull()?.also { pos1 = it } ?: 0.0) > (pos0 ?: 1e9) + 4.0 }
         c.expect("seek", "→ 快进（位置往后跳 ≥ 4 秒）（P19）", jumped, values = mapOf("之前" to pos0?.let { "%.1f".format(it) }, "之后" to pos1?.let { "%.1f".format(it) }))
 
-        // 倍速（] / [）
-        d.key(KeyEvent.VK_CLOSE_BRACKET, ']')
+        // 方括号控制字幕时间。倍速从系统菜单切换，仍以 mpv 实际速率为准。
+        val plus = d.clickMenuItem("播放", "倍速 +")
         val faster = d.waitFor(3_000) { (c.mpv("speed")?.toDoubleOrNull() ?: 1.0) > 1.01 }
         val sp = c.mpv("speed")
-        d.key(KeyEvent.VK_OPEN_BRACKET, '[')
+        val minus = d.clickMenuItem("播放", "倍速 −")
         val normal = d.waitFor(3_000) { kotlin.math.abs((c.mpv("speed")?.toDoubleOrNull() ?: 0.0) - 1.0) < 0.01 }
-        c.expect("rate", "] 加速、[ 回到 1×（P07 / P19）", faster && normal, values = mapOf("按 ] 后 mpv speed" to sp, "按 [ 后" to c.mpv("speed")))
+        c.expect("rate", "播放菜单加速再回到 1×（P07 / P19）", plus && faster && minus && normal, values = mapOf("加速后" to sp, "减速后" to c.mpv("speed")))
 
         // 字幕面板推开：画面让到左边、按比例缩、播放不断（P03）
         c.wakeControls()
@@ -908,7 +911,7 @@ internal object AcceptScenarios {
         val mx = java.lang.management.ManagementFactory.getMemoryMXBean()
         for (r in 1..10) {
             val tr = System.currentTimeMillis()
-            c.nav(Route.Play(item.id, startMs = startMsOf(item)), 200)
+            c.nav(Route.Play(item.id, startMs = start), 200)
             firstFrames += c.awaitFirstFrame(tr, 40_000)
             phases += startupPhases(c.lastStartupLine(item.id))
             Thread.sleep(1_000)
@@ -944,7 +947,8 @@ internal object AcceptScenarios {
         )
 
         // 开播 5 秒的格式徽章：《沙丘》P7 双层 → 「按 HDR10 播放」；《海王2》P8.1 → 没有这句；详情页徽章照常亮（P12 / G05）
-        formatHints(c, "沙丘", expectHdr10Hint = true, tag = "dune")
+        // Mock 的同名条目没有双层源，应检查没有误报。实际 P7 的回退提示仍按原标准验。
+        formatHints(c, "沙丘", expectHdr10Hint = !usingMock, tag = "dune")
         formatHints(c, "海王2", expectHdr10Hint = false, tag = "aquaman")
         c.human("hdr-look", "HDR / 杜比视界的画面观感（P12 / V6）", "高光比白色控件亮、有层次、暗部不发灰、不偏紫偏绿：截图存不下 EDR，要在屏幕上看")
         c.human("pip", "画中画（P18）", "在 pip 场景里测（按钮、1 秒进小窗、30 秒帧间隔 / CPU、回到窗口）；小窗里的画面要人看（H1）")
@@ -1028,7 +1032,11 @@ internal object AcceptScenarios {
             "掉帧" to c.mpv("frame-drop-count"),
         )
         if (expectHdr10Hint) c.expect("$tag-hint", "《$name》（杜比视界 P7 双层）开播 5 秒内徽章下面有「按 HDR10 播放」（P12 / D-mac-6）", readyAt != null && hintAt != null && sinceReady!! <= 5_000, values = values, shots = listOf(startShot))
-        else c.expect("$tag-hint", "《$name》（杜比视界 P8.1）开播时没有「按 HDR10」这类提示（P12 / D-mac-6）", readyAt != null && (noteSeen?.contains("这台设备") != true), values = values, shots = listOf(startShot))
+        else if (tag == "dune") {
+            val video = c.controller?.snapshot?.value?.resolved?.mediaSource?.mediaStreams?.firstOrNull { it.type == "Video" }
+            c.expect("$tag-hint", "Mock 非双层片源不误报双层回退提示", readyAt != null && video != null &&
+                !com.gugaart.ui.player.doviDualLayer(video) && hintAt == null, values = values, shots = listOf(startShot))
+        } else c.expect("$tag-hint", "《$name》（杜比视界 P8.1）开播时没有「按 HDR10」这类提示（P12 / D-mac-6）", readyAt != null && (noteSeen?.contains("这台设备") != true), values = values, shots = listOf(startShot))
         c.back(1_500)
     }
 

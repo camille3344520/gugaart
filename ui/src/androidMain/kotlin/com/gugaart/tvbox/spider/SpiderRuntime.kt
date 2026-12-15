@@ -43,8 +43,7 @@ object SpiderRuntime {
 
     private val jars = ConcurrentHashMap<String, LoadedJar>()
     private val jarLocks = ConcurrentHashMap<String, Any>()
-    private val spiders = ConcurrentHashMap<String, Spider>()
-    private val spiderLocks = ConcurrentHashMap<String, Any>()
+    private val spiders = SpiderInstances<Spider> { it.destroy() }
 
     @Volatile
     private var recentJar: String? = null
@@ -83,12 +82,14 @@ object SpiderRuntime {
         return try {
             // 订阅地址按 FongMi 的约定放进宿主数据库（载荷自己去读），要在建 Spider / init 之前
             SpiderHostDb.ensureConfigUrl(app, call.spec.configUrl)
-            val spider = spider(call.spec)
-            // 详情 / 播放 / 动作：载荷常在这里要 Activity（扫码对话框、嗅探），先备好一个没暂停的（SpiderActivityHost.holding）
-            val result = if (call.method in NEEDS_ACTIVITY) {
-                SpiderActivityHost.holding(graceMs = { r -> graceDelayFor(call.method, r) }) { dispatch(spider, call) }
-            } else {
-                dispatch(spider, call)
+            val result = spiders.call(spiderKey(call.spec), call.method, { createSpider(call.spec) }) { spider ->
+                // 后台补详情不能抢走主界面的遥控器焦点。扫码、播放嗅探和显式动作才预备窗口。
+                if (call.method in NEEDS_ACTIVITY || call.spec.api.removeSuffix("Guard") == "csp_MyDrive" &&
+                    call.method in DRIVE_INTERACTIONS) {
+                    SpiderActivityHost.holding(graceMs = { r -> graceDelayFor(call.method, r) }) { dispatch(spider, call) }
+                } else {
+                    dispatch(spider, call)
+                }
             }
             Log.i(TAG, "${call.spec.siteKey} ${call.method} ok ${result?.length ?: 0} chars ${System.currentTimeMillis() - started} ms")
             // 排查用：adb shell setprop log.tag.GugaSpider DEBUG 才打结果的开头
@@ -139,26 +140,25 @@ object SpiderRuntime {
 
     private fun spiderKey(spec: SpiderSpec) = "${spec.jar}|${spec.siteKey}|${spec.api}|${spec.ext.orEmpty()}"
 
-    private fun spider(spec: SpiderSpec): Spider {
-        val key = spiderKey(spec)
-        spiders[key]?.let { return it }
-        synchronized(spiderLocks.computeIfAbsent(key) { Any() }) {
-            spiders[key]?.let { return it }
-            val className = spiderClassName(spec.api) ?: throw IllegalArgumentException("api 不是 csp_ 爬虫：${spec.api}")
-            val jar = jar(spec.jar)
-            recentJar = jar.key
-            val clz = try {
-                jar.loader.loadClass(className)
-            } catch (e: ClassNotFoundException) {
-                throw IllegalStateException("spider 包里没有 ${spec.api}", e)
-            }
-            val instance = clz.getDeclaredConstructor().newInstance() as? Spider
-                ?: throw IllegalStateException("${spec.api} 不是 Spider（宿主基类对不上）")
-            instance.siteKey = spec.siteKey
-            instance.init(app, spec.ext ?: "")
-            spiders[key] = instance
-            return instance
+    private fun createSpider(spec: SpiderSpec): Spider {
+        val className = spiderClassName(spec.api) ?: throw IllegalArgumentException("api 不是 csp_ 爬虫：${spec.api}")
+        val jar = jar(spec.jar)
+        recentJar = jar.key
+        val clz = try {
+            jar.loader.loadClass(className)
+        } catch (e: ClassNotFoundException) {
+            throw IllegalStateException("spider 包里没有 ${spec.api}", e)
         }
+        val instance = clz.getDeclaredConstructor().newInstance() as? Spider
+            ?: throw IllegalStateException("${spec.api} 不是 Spider（宿主基类对不上）")
+        instance.siteKey = spec.siteKey
+        try {
+            instance.init(app, spec.ext ?: "")
+        } catch (t: Throwable) {
+            runCatching { instance.destroy() }
+            throw t
+        }
+        return instance
     }
 
     private fun jar(raw: String): LoadedJar {
@@ -256,7 +256,8 @@ object SpiderRuntime {
     }
 
     private const val MAX_JAR_BYTES = 32 * 1024 * 1024
-    private val NEEDS_ACTIVITY = setOf(SpiderMethod.DETAIL, SpiderMethod.PLAYER, SpiderMethod.ACTION)
+    private val DRIVE_INTERACTIONS = setOf(SpiderMethod.CATEGORY, SpiderMethod.DETAIL)
+    private val NEEDS_ACTIVITY = setOf(SpiderMethod.PLAYER, SpiderMethod.ACTION)
 
     // ---- 本地代理 ----
 
@@ -299,7 +300,6 @@ object SpiderRuntime {
 
     /** 开关关掉 / 进程要退：放掉 Spider。 */
     fun shutdown() {
-        for (s in spiders.values) runCatching { s.destroy() }
         spiders.clear()
         SpiderActivityHost.finishAll()
         proxy?.stop()

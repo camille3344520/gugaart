@@ -23,6 +23,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import com.gugaart.tvbox.awaitSpiderDialogReply
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -126,6 +129,16 @@ class SpiderClient(context: Context) : TvBoxSpiderTransport {
                 reply.await().also { synchronized(timeoutLock) { timeoutGuard.onSuccess() } }
             }
         } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            // 饭太硬扫码期间 player 会一直等到用户关窗。保留原来的请求，不能在后台又换一条。
+            if ((call.method == SpiderMethod.PLAYER || call.method == SpiderMethod.ACTION) && TvBoxSpiders.isDialogOpen) {
+                val result = awaitSpiderDialogReply(reply) { TvBoxSpiders.isDialogOpen }
+                if (result != null) {
+                    synchronized(timeoutLock) { timeoutGuard.onSuccess() }
+                    return result
+                }
+                throw TvBoxSpiderException("扫码等待超时")
+            }
             val shouldKill = synchronized(timeoutLock) { timeoutGuard.onTimeout(call.method) }
             if (shouldKill) {
                 Log.w(TAG, "$KILL_AFTER_TIMEOUTS non-search timeouts without recent success: killing :spider")

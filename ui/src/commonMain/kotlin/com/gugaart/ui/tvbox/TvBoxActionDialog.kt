@@ -80,7 +80,6 @@ import com.gugaart.ui.components.typingTarget
 import com.gugaart.ui.desktop.DeskChip
 import com.gugaart.ui.desktop.DesktopKeys
 import com.gugaart.ui.desktop.rsp
-import com.gugaart.ui.qr.QrImage
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.tv.TvBack
 import com.gugaart.ui.tv.TvButton
@@ -1112,7 +1111,7 @@ private fun ActionVisualBox(
         contentAlignment = Alignment.Center,
     ) {
         when {
-            qrText != null -> QrImage(qrText, Modifier.size(innerDp))
+            qrText != null -> SpiderPanQr(qrText, Modifier.size(innerDp))
             imageUrl != null && imageUrl.startsWith("data:image/", ignoreCase = true) && imageUrl.contains(";base64,", ignoreCase = true) -> {
                 val bmp: ImageBitmap? = remember(imageUrl) {
                     val b64 = imageUrl.substringAfter(";base64,").trim()

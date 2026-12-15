@@ -225,6 +225,12 @@ private fun PhoneSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
     var tid by rememberSaveable(site.key) { mutableStateOf("") }
     var folder by rememberSaveable(site.key) { mutableStateOf<String?>(null) }
     val h = home
+    val drive = site.kind == com.gugaart.tvbox.TvBoxSiteKind.MyDrive
+    LaunchedEffect(site.key, h) {
+        if (drive && tid.isEmpty() && h?.list?.isEmpty() == true) {
+            tid = h.categories.firstOrNull()?.id.orEmpty()
+        }
+    }
     val items = remember(site.key, tid) { mutableStateListOf<TvVod>() }
     var page by remember(site.key, tid) { mutableIntStateOf(0) }
     var pageCount by remember(site.key, tid) { mutableIntStateOf(1) }
@@ -268,7 +274,7 @@ private fun PhoneSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
         }
     }
     val shown = if (tid.isEmpty()) h?.list.orEmpty() else items
-    val recent = TvBoxHistory.recent(sub.id, 12)
+    val recent = if (drive) emptyList() else TvBoxHistory.recent(sub.id, 12)
     fun open(v: TvVod) {
         when {
             v.isAction -> TvBoxActionState.trigger(
@@ -334,12 +340,14 @@ private fun PhoneSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
                     for (s in runnable) Chip(s.name, s.key == site.key, { TvBoxHub.pickSite(sub.id, s.key) })
                 }
                 val cats = h?.categories.orEmpty()
+                val showHome = !drive || !h?.list.isNullOrEmpty()
                 val tabs = buildList {
-                    add("推荐" to tid.isEmpty())
+                    if (showHome) add("推荐" to tid.isEmpty())
                     for (c in cats) add(c.name to (tid == c.id))
                     folder?.takeIf { tid.isNotEmpty() && cats.none { it.id == tid } }?.let { add(it to true) }
                 }
-                PhoneTabs(tabs) { i ->
+                if (tabs.isNotEmpty()) PhoneTabs(tabs) { index ->
+                    val i = if (showHome) index else index + 1
                     when {
                         i == 0 -> { tid = ""; folder = null }
                         i - 1 < cats.size -> { tid = cats[i - 1].id; folder = null }
@@ -432,12 +440,12 @@ fun TvBoxPhoneSites(today: Today) {
                     val why = unsupportedNote(s)
                     val note = listOfNotNull(kindLabel(s.kind), why ?: when {
                         s.kind == TvBoxSiteKind.PanSearch -> "在搜索里用"
-                        s.kind == TvBoxSiteKind.MyDrive -> "就是上面的网盘"
+                        s.kind == TvBoxSiteKind.MyDrive -> if (TvBoxHub.driveAvailable(s, st.config)) "订阅网盘配置" else "使用上方网盘"
                         s.key == current -> "正在用"
                         else -> null
                     }).joinToString(" · ")
                     PhoneRow(Rules.episodeNo(i + 1), s.name, note, dim = why != null, spotNote = why == null, onClick = when {
-                        why != null || s.kind == TvBoxSiteKind.MyDrive -> null
+                        why != null || (s.kind == TvBoxSiteKind.MyDrive && !TvBoxHub.driveAvailable(s, st.config)) -> null
                         s.kind == TvBoxSiteKind.PanSearch -> ({ g.nav.navigate(Route.Search()) })
                         else -> ({
                             TvBoxHub.pickSite(sub.id, s.key)
@@ -836,7 +844,12 @@ fun TvBoxPhoneSearch(q: String?, today: Today) {
     var term by rememberSaveable(q) { mutableStateOf(q.orEmpty()) }
     val spidersOn = TvBoxSpiderSwitch.version
     val sites = remember(config, spidersOn) { config?.let { TvBoxHub.searchSites(it) }.orEmpty() }
-    val run = rememberTvBoxSearch(g, sub.id, config, sites, term)
+    var submission by remember { mutableIntStateOf(0) }
+    fun submit() {
+        term = query.trim()
+        submission++
+    }
+    val run = rememberTvBoxSearch(g, sub.id, config, sites, term, submission)
     val grid = rememberSaveable(term, saver = androidx.compose.foundation.lazy.grid.LazyGridState.Saver) {
         androidx.compose.foundation.lazy.grid.LazyGridState(run?.scrollIndex ?: 0, run?.scrollOffset ?: 0)
     }
@@ -875,9 +888,9 @@ fun TvBoxPhoneSearch(q: String?, today: Today) {
                     Masthead(volume = "", date = "一起搜 ${sites.size} 个站", title = "搜索", leading = "TVBOX")
                     PaperField(
                         "片名", query, { query = it }, Modifier.padding(top = 16.dp),
-                        placeholder = "输入片名，回车搜", ime = ImeAction.Search, onIme = { term = query.trim() },
+                        placeholder = "输入片名，回车搜", ime = ImeAction.Search, onIme = ::submit,
                         tag = "tvbox-phone-search-field",
-                        trailing = { Chip("搜", true, { term = query.trim() }) },
+                        trailing = { Chip("搜", true, ::submit) },
                     )
                     when {
                         term.isBlank() -> SearchIdleView(seed = today.day)

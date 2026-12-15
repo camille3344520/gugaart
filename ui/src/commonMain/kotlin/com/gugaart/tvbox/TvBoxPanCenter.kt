@@ -58,7 +58,7 @@ enum class SpiderPan(val label: String, val app: String, val provider: String?, 
             val t = text?.trim()?.lowercase() ?: return null
             if (t.isEmpty()) return null
             return when {
-                "夸克" in t || "quark" in t -> Quark
+                "夸克" in t || "夸父" in t || "quark" in t -> Quark
                 "百度" in t || "baidu" in t || "度盘" in t -> Baidu
                 "天翼" in t || "189云" in t || N189.containsMatchIn(t) && ("盘" in t || "云" in t) -> Tianyi
                 "移动云" in t || "和彩云" in t || "移动网盘" in t || N139.containsMatchIn(t) && ("盘" in t || "云" in t) -> Yidong
@@ -66,7 +66,7 @@ enum class SpiderPan(val label: String, val app: String, val provider: String?, 
                 "光鸭" in t || "guangya" in t -> GuangYa
                 N115.containsMatchIn(t) && ("盘" in t || "原画" in t || t.startsWith("115")) -> Pan115
                 N123.containsMatchIn(t) && ("盘" in t || "pan" in t || t.startsWith("123")) -> Pan123
-                UC_WORD.containsMatchIn(t) -> UC
+                "优汐" in t || UC_WORD.containsMatchIn(t) -> UC
                 else -> null
             }
         }

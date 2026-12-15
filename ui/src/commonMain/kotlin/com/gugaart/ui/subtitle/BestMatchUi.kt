@@ -54,13 +54,6 @@ import kotlinx.coroutines.launch
  * 开播后调一次自动加载的接线。
  */
 
-/**
- * 自动加载**关着**时也在开播后搜一次（只在这一集没有中文字幕时），最合适那条是指纹精确就提示「找到精确匹配的字幕 · 用上」。
- * 主理人 2026-11-24 的决定（plan-1.4.1 §3 第 2 条）。改成 false = 关着就一次请求都不发（那句提示也就只在开着时出现）。
- * 这一次搜索尊重「在线字幕源」（`subtitleOnline`）：关着只问服务器，不向迅雷 / 射手发请求（协调者 2026-11-25 定）。
- */
-const val AUTO_BEST_HINT_WHEN_OFF = true
-
 /** 开播后等多久再搜：让开播那几秒的带宽和「片源效果」那排徽章先过去（徽章亮 5 秒）。 */
 const val AUTO_BEST_DELAY_MS = 6_000L
 
@@ -204,49 +197,70 @@ object AutoBestBoard {
     }
 }
 
-/**
- * 开播后调一次自动加载（三端共用，`rememberPlaySession` 里挂一次）：每一集 Ready 之后等 [AUTO_BEST_DELAY_MS]，
- * 这一集没有中文字幕 → [SubtitleAutoBest.consider]（开关开着 = 指纹精确就加载；关着 = 指纹精确只提示）。
- * [explicit]：路由自己带着字幕（详情页里挑好的）= 不插手。
- */
+/** 每集每份片源只试一次。两个自动开关默认都关着，手动模式不请求字幕站。 */
 @Composable
 fun RememberAutoBest(play: PlaySession, explicit: Boolean) {
     val g = LocalGraph.current
     LaunchedEffect(play) {
         val outer = this
-        var seen: String? = null
+        var seen: Pair<String, String?>? = null
         var job: Job? = null
         try {
             play.controller.snapshot.collect { snap ->
-                if (snap.itemId != seen && SubtitleAutoBest.itemId != null && SubtitleAutoBest.itemId != snap.itemId) {
-                    // 换集了：上一集的提示和还没搜完的那一轮都不要了
+                if (seen != null && seen?.first != snap.itemId) {
                     job?.cancel()
                     AutoBestBoard.reset()
+                    seen = null
                 }
-                if (snap.phase != PlayPhase.Ready || seen == snap.itemId) return@collect
+                if (snap.phase != PlayPhase.Ready) return@collect
                 val item = snap.item ?: return@collect
                 val resolved = snap.resolved ?: return@collect
-                seen = snap.itemId
+                val source = resolved.mediaSource
+                val key = snap.itemId to source.id
+                if (seen == key) return@collect
+                seen = key
                 job?.cancel()
                 AutoBestBoard.reset()
                 if (explicit) return@collect
                 job = outer.launch {
                     delay(AUTO_BEST_DELAY_MS)
-                    val prefs = GugaPrefs.parse(g.deps.local.get(GugaSettingsStore.KEY))
-                    if (!prefs.subtitleAutoBest && !AUTO_BEST_HINT_WHEN_OFF) return@launch
-                    // 用户已经自己搜过、用上了（或者播放器外选了「播放并加载」）：不再插手
-                    if (SubtitleSearchBoard.pinned == item.id || SubtitleSearchBoard.pendingLocal?.first == item.id) return@launch
-                    val client = g.session.session.value?.client
-                    val target = SubtitleTarget.of(item, resolved.mediaSource, client, resolved.strmTarget, resolved.remoteHeaders)
+                    fun settings() = GugaPrefs.parse(g.deps.local.get(GugaSettingsStore.KEY))
+                    fun canSelect(): Boolean {
+                        val now = play.controller.value
+                        return now.phase == PlayPhase.Ready && now.itemId == item.id &&
+                            now.resolved?.mediaSource?.id == source.id && now.resolved?.url == resolved.url &&
+                            !play.hasUserChosenSubtitle(item.id, source.id) &&
+                            SubtitleSearchBoard.pinned != item.id && SubtitleSearchBoard.pendingLocal?.first != item.id &&
+                            SubtitleSearchBoard.session?.target?.itemId != item.id
+                    }
+                    fun hasTracks(): Boolean {
+                        val now = play.controller.value
+                        val r = now.resolved ?: return true
+                        return r.mediaSource.mediaStreams.any { it.type.equals("Subtitle", true) } ||
+                            r.externalSubtitles.isNotEmpty() || LocalSubtitles.of(item.id).isNotEmpty() ||
+                            !play.controller.engineFlow.value?.tracks?.value?.subtitle.isNullOrEmpty() ||
+                            (now.subtitleIndex ?: -1) >= 0
+                    }
+                    val prefs = settings()
+                    if (!canSelect() || prefs.subtitleDefault == com.gugaart.ui.data.SubtitleDefault.Off) return@launch
+                    val missing = missingSubtitleEligible(prefs, hasTracks(), manuallyChosen = false)
+                    if (!missing && !prefs.subtitleAutoBest) return@launch
+                    val tvbox = com.gugaart.ui.tvbox.TvBoxRef.isTvBox(item.id)
+                    val client = if (tvbox) null else play.remote?.client ?: g.session.session.value?.client
+                    val target = SubtitleTarget.of(item, source, client, resolved.strmTarget, resolved.remoteHeaders)
                     SubtitleAutoBest.consider(
                         target, client, SubtitleSearchBoard.net(),
                         online = prefs.subtitleOnline,
                         enabled = prefs.subtitleAutoBest,
                         langs = SubtitleSearchBoard.langs(g),
-                        hasChinese = hasChineseSubtitle(resolved.mediaSource.mediaStreams, LocalSubtitles.of(item.id)),
-                        select = { idx -> if (!play.hasUserChosenSubtitle(item.id, resolved.mediaSource.id)) AutoBestBoard.select(play, item.id, idx) },
-                        offerWhenOff = AUTO_BEST_HINT_WHEN_OFF,
+                        hasChinese = hasChineseSubtitle(source.mediaStreams, LocalSubtitles.of(item.id)),
+                        select = { idx -> if (canSelect()) AutoBestBoard.select(play, item.id, idx) },
                         aliases = SubtitleSearchBoard.aliasesFor(g, item),
+                        downloadMissing = missing,
+                        stillWanted = {
+                            canSelect() && if (missing) missingSubtitleEligible(settings(), hasTracks(), manuallyChosen = false)
+                            else settings().subtitleAutoBest
+                        },
                     )
                 }
             }

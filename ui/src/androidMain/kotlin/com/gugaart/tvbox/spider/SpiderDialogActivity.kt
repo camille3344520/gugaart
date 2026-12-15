@@ -195,6 +195,8 @@ class SpiderDialogActivity : Activity() {
                 sawDialog = true
             } else if (sawDialog && !SpiderActivityHost.held && SystemClock.uptimeMillis() >= SpiderActivityHost.releaseAfterMs) {
                 // 对话框刚关掉：再等一拍确认不是在切下一个框，然后收掉
+                // 轮询比宽限期短，反复取消会让关窗任务一直得不到执行。
+                sawDialog = false
                 handler.removeCallbacks(closeCheck)
                 handler.postDelayed(closeCheck, DIALOG_SWAP_GRACE_MS)
             }

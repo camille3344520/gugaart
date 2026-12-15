@@ -26,7 +26,7 @@ class SpiderService : Service() {
     private lateinit var thread: HandlerThread
     private lateinit var messenger: Messenger
     private val clients = java.util.concurrent.CopyOnWriteArraySet<Messenger>()
-    // 24：全站搜索同时 6 个 jar（TvBoxSpiders.MAX_CONCURRENT_SEARCHES），客户端 8 秒放弃的搜索在这边还会跑一会儿，
+    // 24：全站搜索同时 6 个 jar（TvBoxSpiders.MAX_CONCURRENT_SEARCHES），客户端超时放弃的搜索在这边还会跑一会儿，
     // 留够线程给详情 / 播放，不让它们被「爬虫进程忙」拒掉
     private val pool = ThreadPoolExecutor(0, 24, 60, TimeUnit.SECONDS, SynchronousQueue()) { r ->
         Thread(r, "gugaart-spider-call").apply { isDaemon = true }

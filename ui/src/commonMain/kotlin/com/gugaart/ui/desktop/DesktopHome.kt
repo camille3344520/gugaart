@@ -30,6 +30,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -288,8 +290,13 @@ private fun DesktopHome(data: HomeData, today: Today, onRefresh: () -> Unit) {
     // 预置状态（测试 / 截图）
     val state = preset.state
     // 首页栏目（2026-12-08）：设置里排的顺序、隐藏的栏
-    val homePrefs by com.gugaart.ui.screens.settings.rememberGugaStore().prefs.collectAsState()
-    val shown = com.gugaart.ui.screens.home.HomeRows.shown(homePrefs, com.gugaart.ui.screens.home.HomeRows.DESKTOP)
+    // 第一次滚过封面会写入「已看过目录提示」。只有栏目顺序或可见性真的变化才重排首页。
+    val prefs = com.gugaart.ui.screens.settings.rememberGugaStore().prefs.collectAsState()
+    val shown by remember(prefs) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            com.gugaart.ui.screens.home.HomeRows.shown(prefs.value, com.gugaart.ui.screens.home.HomeRows.DESKTOP)
+        }
+    }
     val sections = remember(data, shown) { homeSections(data, shown) }
     LaunchedEffect(state) { if (state == "mid") flow.anim.snapTo((preset.homeIssue + 0.45f).coerceAtMost((covers.size - 1).toFloat())) }
     LaunchedEffect(state, issue?.id) { if (state == "fav" && issue != null) chrome.favorites[issue.seriesId ?: issue.id] = true }
