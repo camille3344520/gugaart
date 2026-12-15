@@ -11,6 +11,14 @@
       "iconURL": "https://raw.githubusercontent.com/camille3344520/gugaart/main/shell-ios/xcode/Gugaart/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
       "versions": [
         {
+          "version": "2.3.0",
+          "date": "2026-12-15T16:23:17Z",
+          "localizedDescription": "这次更新主要修复了 TVBox 漏搜、扫码登录和详情页操作卡顿的问题。五个平台都可以在没有字幕时自动搜索并下载字幕，默认仍由你手动选择。",
+          "downloadURL": "https://github.com/camille3344520/gugaart/releases/download/v2.3.0/gugaart-2.3.0-ios-unsigned.ipa",
+          "size": 60714804,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "2.2.0",
           "date": "2026-12-11T19:42:05Z",
           "localizedDescription": "这一版加了定时关闭、AI 字幕翻译、简繁转换、应用锁、花絮与防剧透、手机扫码登录电视、只听声音和弹幕避开人物，还修了几处老问题。",
