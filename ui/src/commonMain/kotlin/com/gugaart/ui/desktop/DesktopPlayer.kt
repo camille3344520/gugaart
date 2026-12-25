@@ -1,0 +1,1143 @@
+package com.gugaart.ui.desktop
+
+import com.gugaart.ui.subtitle.SubtitleSearchHost
+import com.gugaart.ui.player.DanmakuPickerHost
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
+import com.gugaart.ui.components.holdTouches
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.em
+import com.gugaart.ui.components.SealSlot
+import com.gugaart.ui.components.TextLink
+import com.gugaart.ui.components.TitleLogo
+import com.gugaart.ui.components.drawCover
+import com.gugaart.ui.components.verticalCells
+import com.gugaart.ui.data.Art
+import com.gugaart.ui.data.Framing
+import com.gugaart.ui.data.Rules
+import com.gugaart.ui.data.artOf
+import com.gugaart.ui.desktop.detail.DButton
+import com.gugaart.ui.desktop.detail.DKbd
+import com.gugaart.ui.desktop.detail.hover
+import com.gugaart.ui.desktop.detail.rememberHover
+import com.gugaart.ui.desktop.detail.rsp
+import com.gugaart.ui.lock.AppLock
+import com.gugaart.ui.mascot.Byline
+import com.gugaart.ui.mascot.LocalGugaPrefs
+import com.gugaart.ui.mascot.LocalHour
+import com.gugaart.ui.mascot.MascotLines
+import com.gugaart.ui.mascot.MascotPose
+import com.gugaart.ui.player.LocalPlayerPanelDriver
+import com.gugaart.ui.player.LocalPlayerStill
+import com.gugaart.ui.player.LocalViewportMode
+import com.gugaart.ui.player.PanelBody
+import com.gugaart.ui.player.PlaySession
+import com.gugaart.ui.player.PlayerPanel
+import com.gugaart.ui.player.PlayerSpec
+import com.gugaart.ui.player.ViewportMode
+import com.gugaart.ui.player.effectivePanel
+import com.gugaart.ui.player.HeatSpec
+import com.gugaart.ui.player.drawHeatColumns
+import com.gugaart.ui.player.heatDots
+import com.gugaart.ui.player.rateLabel
+import com.gugaart.ui.player.SeekStepIcon
+import com.gugaart.ui.player.specOf
+import com.gugaart.ui.screens.LocalChrome
+import com.gugaart.ui.screens.LocalPreset
+import com.gugaart.ui.screens.PageChrome
+import com.gugaart.ui.screens.detail.specLine
+import com.gugaart.ui.theme.Guga
+import com.gugugaga.app.AppGraph
+import com.gugugaga.app.nav.Route
+import com.gugugaga.app.player.AutoNextState
+import com.gugugaga.app.player.ControlsVisibility
+import com.gugugaga.app.player.DanmakuHost
+import com.gugugaga.app.player.ErrorActionId
+import com.gugugaga.app.player.KeyState
+import com.gugugaga.app.player.KeyTarget
+import com.gugugaga.app.player.PlayPhase
+import com.gugugaga.app.player.PlaybackSettings
+import com.gugugaga.app.player.PlayerDanmaku
+import com.gugugaga.app.player.PlayerEngine
+import com.gugugaga.app.player.PlayerFormat
+import com.gugugaga.app.player.PlayerKeyCommand
+import com.gugugaga.app.player.PlayerKeyRouter
+import com.gugugaga.app.player.PlayerKeys
+import com.gugugaga.app.player.PlayerSlots
+import com.gugugaga.app.player.PlayController
+import com.gugugaga.app.player.PlayerSnapshot
+import com.gugugaga.app.player.VeilLayer
+import com.gugugaga.app.ui.LocalGraph
+import com.gugugaga.ds.glass.GlassBackend
+import com.gugugaga.ds.glass.GlassScene
+import com.gugugaga.ds.glass.MaterialName
+import com.gugugaga.ds.glass.glass
+import com.gugugaga.ds.icons.GuguIcon
+import com.gugugaga.ds.icons.Icon
+import com.gugugaga.ds.physics.LocalInputMode
+import com.gugugaga.ds.physics.pressGraphics
+import com.gugugaga.ds.physics.pressable
+import com.gugugaga.ds.physics.rememberPressState
+import com.gugugaga.ds.theme.LocalWindowDp
+import com.gugugaga.ds.theme.UiMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
+
+
+object DesktopPlayerSpec {
+
+    const val SEEK_THUMB_REM = 16f
+
+
+    const val TOP = 6.4f
+    const val BOTTOM = 11.8f
+    const val EDGE = 5.6f
+
+    const val SIDE = 40f
+    const val SIDE_XL = 46f
+
+    const val NARROW = 900f
+
+    const val VOLUME_BAR = 1100f
+    const val NARROW_TOP = 5.2f
+    const val NARROW_BOTTOM = 9.6f
+    const val NARROW_EDGE = 1.6f
+
+    const val GIVE_WAY_MS = 450
+
+    const val SKIP_LIFT_MS = 200
+
+    val MARGIN = Color(0xFF0B0A08)
+
+    val PIP_PAPER = Color(0xFF14110D)
+
+    const val HOVER_SAMPLE = 0.72f
+}
+
+private val WORD_ICONS = mapOf(
+    PlayerPanel.Eps to GuguIcon.ListVideo,
+    PlayerPanel.Sub to GuguIcon.Captions,
+    PlayerPanel.Audio to GuguIcon.AudioLines,
+    PlayerPanel.Speed to GuguIcon.Gauge,
+    PlayerPanel.Quality to GuguIcon.Monitor,
+    PlayerPanel.Core to GuguIcon.Clapperboard,
+    PlayerPanel.Dm to GuguIcon.MessageSquareText,
+)
+
+
+private const val FOCUS_RETRY_MS = 60L
+private const val FOCUS_TRIES = 20
+
+
+private const val ENTER_HELD_MS = 1_000L
+
+
+private class EnterHold {
+    private val opened = kotlin.time.TimeSource.Monotonic.markNow()
+    private var down = false
+    private var used = false
+
+
+    fun on(type: KeyEventType, act: () -> Boolean): Boolean = when (type) {
+        KeyEventType.KeyDown -> {
+            if (!down) {
+                down = true
+                used = opened.elapsedNow().inWholeMilliseconds >= ENTER_HELD_MS && act()
+            }
+            used
+        }
+        KeyEventType.KeyUp -> used.also { release() }
+        else -> false
+    }
+
+
+    fun release() {
+        down = false
+        used = false
+    }
+}
+
+
+private fun plainKey(e: KeyEvent): Boolean =
+    !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed && e.key != Key.Escape && e.key != Key.Back && e.key != Key.Tab
+
+
+
+
+
+
+
+
+private fun markPlayingPlayed(g: AppGraph, chrome: PageChrome, play: PlaySession) {
+    val item = play.controller.value.item ?: return
+    if (com.gugaart.ui.tvbox.TvBoxRef.isTvBox(item.id)) return
+    val client = play.remote?.client ?: g.session.session.value?.client ?: return
+    val before = chrome.played[item.id]
+    if (chrome.isPlayed(item.id, item.userData?.played == true && (item.userData?.playbackPositionTicks ?: 0) <= 0)) {
+        play.flash("已经标成看过了")
+        return
+    }
+    chrome.played[item.id] = true
+    g.scope.launch {
+        try {
+            client.setPlayed(item.id, true)
+            play.flash("已标成看过")
+            com.gugaart.ui.trakt.TraktService.markFromEmby(client, item.id, true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            if (before == null) chrome.played.remove(item.id) else chrome.played[item.id] = before
+            play.flash("没能标记已看 · 稍后再试")
+        }
+    }
+}
+
+
+fun chapterAt(ms: Double, introEndMs: Double?, creditsStartMs: Double?): String? = when {
+    introEndMs == null && creditsStartMs == null -> null
+    introEndMs != null && ms < introEndMs -> "片头"
+    creditsStartMs != null && ms >= creditsStartMs -> "片尾"
+    else -> "正片"
+}
+
+
+
+
+
+
+
+
+
+
+
+
+@Composable
+fun DesktopPlayer(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
+    val g = LocalGraph.current
+
+    val coreVisible = remember(play) { com.gugaart.ui.player.coreWordVisible(com.gugaart.ui.player.coreOptionsFor(play, g)) }
+    val controller = play.controller
+    val colors = Guga.colors
+    val preset = LocalPreset.current
+    val scope = rememberCoroutineScope()
+    val raw by controller.snapshot.collectAsState()
+
+    val spiderWait = com.gugaart.ui.tvbox.rememberTvBoxSpiderWait(play, raw)
+    val autoSwitch = com.gugaart.ui.tvbox.rememberTvBoxAutoSwitch(play, raw, spiderWait.waiting)
+    val failover = raw.phase == PlayPhase.Error && !spiderWait.waiting && autoSwitch.needLogin == null && autoSwitch.switching
+    val snap by rememberUpdatedState(if (failover) raw.copy(phase = PlayPhase.Loading) else raw)
+    val waiting = com.gugaart.ui.player.rememberPlayWait(play, snap, scrubbing = false)
+
+    val clock = controller.clock.collectAsState()
+    val clockDuration = remember(clock) { androidx.compose.runtime.derivedStateOf { clock.value.durationMs } }
+    val engine by controller.engineFlow.collectAsState()
+    com.gugaart.ui.player.RememberShaderApply(play)
+    com.gugaart.ui.player.RememberSecondSubtitleApply(play)
+    val settings by danmaku.settingsState.collectAsState()
+    val appSettings by g.settings.state.collectAsState()
+    val prefs by play.prefs.state.collectAsState()
+    val danmakuConfigured = com.gugaart.ui.danmaku.rememberDanmakuConfigured()
+    val danmakuUnconfigured = (danmaku.state.phase == com.gugugaga.danmaku.match.DanmakuPhase.Unconfigured || !danmakuConfigured) &&
+        com.gugaart.ui.player.LocalDanmakuSlotOverride.current == null &&
+        com.gugaart.ui.player.DanmakuPickerBoard.stateOverride == null
+    val render = remember(settings) { danmaku.prefsNow().render }
+    val controls = remember { ControlsVisibility(scope, 3_000) { controller.noteUserActivity() } }
+    val window = g.deps.windowControls
+
+    val pip = play.platform.pictureInPicture
+    val inPip = pip?.active == true
+    var opened by remember { mutableStateOf(PlayerPanel.of(preset.playerPanel)) }
+
+    val castAsked = PlayerCommandSink.castPanelRequested
+    LaunchedEffect(castAsked) {
+        if (castAsked) {
+            PlayerCommandSink.castPanelRequested = false
+            if (com.gugaart.ui.cast.Cast.host != null) opened = PlayerPanel.Cast
+        }
+    }
+    LocalPlayerPanelDriver.current?.let { driver -> LaunchedEffect(driver.value) { opened = PlayerPanel.of(driver.value) } }
+    var dismissedNext by remember(snap.itemId) { mutableStateOf(false) }
+    val playing = snap.phase == PlayPhase.Ready && !snap.paused
+    val panel = effectivePanel(opened, snap.autoNext, snap.next != null, dismissedNext)
+    val awake = playing || snap.phase == PlayPhase.Preparing || snap.phase == PlayPhase.Loading
+    LaunchedEffect(awake) { play.platform.keepAwake(awake) }
+    DisposableEffect(play) {
+        play.platform.playerVisible(true)
+        onDispose {
+            play.platform.playerVisible(false)
+            play.platform.keepAwake(false)
+        }
+    }
+
+
+    val drawnKeys by rememberUpdatedState(LocalDesktopHost.current.windowKeys == WindowKeysStyle.DrawnRight)
+    DisposableEffect(Unit) {
+        onDispose { if (drawnKeys && window?.fullscreen == true) window.setFullscreen(false) }
+    }
+    LaunchedEffect(playing, panel) { controls.canHide = playing && panel == null && !preset.playerPin }
+    LaunchedEffect(preset.playerControls, snap.phase) { if (!preset.playerControls && snap.phase == PlayPhase.Ready) controls.hide() }
+    var showBuffer by remember { mutableStateOf(false) }
+    LaunchedEffect(snap.buffering, snap.phase) {
+        showBuffer = preset.playerBuffer
+        if (snap.buffering || snap.phase == PlayPhase.Loading || snap.phase == PlayPhase.Preparing) {
+            delay(150)
+            showBuffer = true
+        }
+    }
+    val client = g.session.session.collectAsState().value?.client
+    val art = com.gugaart.ui.tvbox.rememberTvBoxPlayerArt(snap.itemId, remember(snap.item, client) { snap.item?.let { client?.artOf(it) } ?: Art() })
+    val heat = com.gugaart.ui.player.LocalHeatPreview.current ?: remember(danmaku.heat) { heatDots(danmaku.heat?.model?.values, 140) }
+    val introEnd = snap.markers.intro?.endMs?.toDouble()
+    val creditsStart = snap.markers.credits?.startMs?.toDouble()
+    val position: () -> Double = { clock.value.positionMs }
+    val duration = clockDuration.value.takeIf { it > 0 } ?: snap.resolved?.durationMs?.toDouble() ?: 0.0
+
+    val speed = com.gugaart.ui.player.rememberNetSpeed(play.controller)
+    val show = controls.visible || panel != null
+
+
+    val snapNow by rememberUpdatedState(snap)
+    val episodesNow by rememberUpdatedState(com.gugaart.ui.player.LocalPlayerEpisodes.current)
+    val prefsNow by rememberUpdatedState(prefs)
+    val durationNow by rememberUpdatedState(duration)
+    val stepSec = maxOf(1, PlaybackSettings.of(appSettings).seekStepSec.toInt())
+    val stepNow by rememberUpdatedState(stepSec * 1_000.0)
+    val openedNow by rememberUpdatedState(opened)
+    val run: (PlayerKeyCommand) -> Unit = remember(controller) {
+        { cmd ->
+            controls.bump()
+            controller.userGesture()
+            when (cmd) {
+                PlayerKeyCommand.PlayPause -> controller.togglePlay()
+                is PlayerKeyCommand.Seek -> controller.seekBy(cmd.dir * (if (cmd.big == true) stepNow * 3 else stepNow))
+                is PlayerKeyCommand.Volume -> controller.setVolume(((if (prefsNow.muted) 0.0 else prefsNow.volume) + cmd.delta).coerceIn(0.0, 1.0))
+                PlayerKeyCommand.Mute -> controller.toggleMute()
+                PlayerKeyCommand.Fullscreen -> window?.let { it.setFullscreen(!it.fullscreen) }
+                PlayerKeyCommand.Danmaku -> danmaku.updateRender("enabled" to JsonPrimitive(!danmaku.prefsNow().render.enabled))
+                is PlayerKeyCommand.Rate -> controller.setRate(PlayerFormat.stepRate(snapNow.rate, cmd.dir))
+                PlayerKeyCommand.Next -> if (snapNow.next != null) controller.playNext()
+                PlayerKeyCommand.Prev -> if (snapNow.prev != null) controller.playPrev()
+                PlayerKeyCommand.Episodes -> if (episodesNow != null || snapNow.episodes.isNotEmpty()) opened = PlayerPanel.Eps
+                PlayerKeyCommand.Skip -> controller.skip()
+                PlayerKeyCommand.Stop -> play.exit()
+                is PlayerKeyCommand.Fraction -> if (durationNow > 0) controller.seekTo(durationNow * cmd.f)
+                PlayerKeyCommand.NextPeak -> slots.nextPeakAfter?.invoke(controller.positionMs())?.let { controller.seekTo(it) }
+                PlayerKeyCommand.Subtitles -> opened = PlayerPanel.Sub
+                PlayerKeyCommand.Favorite -> controller.toggleFavorite()
+                else -> {}
+            }
+        }
+    }
+
+    var keysHint by remember { mutableStateOf(false) }
+
+    val timingDown = remember { arrayOfNulls<kotlin.time.TimeSource.Monotonic.ValueTimeMark>(1) }
+
+    val inputMode = LocalInputMode.current
+    var onControl by remember { mutableStateOf(false) }
+    val enterFree = { !(onControl && inputMode.keyboard) }
+
+    val enter = remember { EnterHold() }
+    val handleKey: (KeyEvent) -> Boolean = remember(run) {
+        keys@{ e ->
+            if (e.key == Key.Enter || e.key == Key.NumPadEnter) {
+                val free = !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed && !g.isTyping && enterFree()
+                return@keys enter.on(e.type) {
+                    (free && snapNow.skip != null && snapNow.phase == PlayPhase.Ready).also { if (it) run(PlayerKeyCommand.Skip) }
+                }
+            }
+            val st = KeyState(UiMode.Desktop, controls.visible, snapNow.skip != null && snapNow.phase == PlayPhase.Ready, KeyTarget.Other)
+            if (e.type == KeyEventType.KeyUp && (e.key == Key.LeftBracket || e.key == Key.RightBracket)) timingDown[0] = null
+
+            if (g.isTyping) return@keys false
+            if (e.type == KeyEventType.KeyDown && e.key == Key.Slash && openedNow == null && !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed) {
+                keysHint = !keysHint
+                controls.bump()
+                return@keys true
+            }
+            val like = if (e.type == KeyEventType.KeyDown && openedNow == null && !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed) PlayerKeys.eventLike(e) else null
+            val timing = like?.let { com.gugaart.ui.player.subtitleTimingKey(it.key) }
+            if (timing != null) {
+                val at = timingDown[0] ?: kotlin.time.TimeSource.Monotonic.markNow().also { timingDown[0] = it }
+                if (snapNow.subtitleIndex != null) {
+                    play.stepSubtitleTiming(timing * com.gugaart.ui.player.subtitleTimingStep(at.elapsedNow().inWholeMilliseconds))
+                    controls.bump()
+                }
+                return@keys true
+            }
+            val cmd = like?.let { PlayerKeys.resolve(it, st) }
+            if (cmd != null) run(cmd)
+            cmd != null && cmd != PlayerKeyCommand.Bump
+        }
+    }
+
+    val handleBack: (KeyEvent) -> Boolean = remember(window) {
+        { e ->
+            if (e.key != Key.Escape && e.key != Key.Back) false
+            else when {
+                openedNow != null -> {
+                    if (e.type == KeyEventType.KeyUp) opened = null
+                    true
+                }
+                window?.fullscreen == true -> {
+                    if (e.type == KeyEventType.KeyUp) window.setFullscreen(false)
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+    val chrome = LocalChrome.current
+    DisposableEffect(handleKey, handleBack) {
+
+        val detach = PlayerKeyRouter.attach { e -> !AppLock.shown && (handleKey(e) || handleBack(e)) }
+
+        PlayerCommandSink.sink = { cmd -> run(cmd) }
+        PlayerCommandSink.mark = { cmd -> if (cmd == DesktopCommand.Favorite) run(PlayerKeyCommand.Favorite) else markPlayingPlayed(g, chrome, play) }
+        onDispose {
+            detach()
+            PlayerCommandSink.sink = null
+            PlayerCommandSink.mark = null
+        }
+    }
+
+
+    val focus = remember { FocusRequester() }
+    var focusInside by remember { mutableStateOf(false) }
+    val locked = AppLock.shown
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+
+    LaunchedEffect(windowFocused) { if (!windowFocused) enter.release() }
+    LaunchedEffect(focusInside, snap.phase, locked, windowFocused) {
+        withFrameNanos { }
+
+        repeat(FOCUS_TRIES) {
+            if (focusInside || AppLock.shown) return@LaunchedEffect
+            runCatching { focus.requestFocus() }
+            delay(FOCUS_RETRY_MS)
+        }
+    }
+
+    val pageOver = snap.phase == PlayPhase.Error || (snap.phase == PlayPhase.Ended && snap.autoNext == AutoNextState.Idle)
+    LaunchedEffect(pageOver) { if (pageOver) opened = null }
+
+
+    val win = LocalWindowDp.current
+    val narrow = win.width.value <= DesktopPlayerSpec.NARROW
+    val insetMode = LocalViewportMode.current == ViewportMode.Inset
+    val topH = Guga.rem(if (narrow) DesktopPlayerSpec.NARROW_TOP else DesktopPlayerSpec.TOP)
+    val bottomH = Guga.rem(if (narrow) DesktopPlayerSpec.NARROW_BOTTOM else DesktopPlayerSpec.BOTTOM)
+    val edgeW = Guga.rem(if (narrow) DesktopPlayerSpec.NARROW_EDGE else DesktopPlayerSpec.EDGE)
+    val sideW = if (narrow) win.width / 2 else Guga.rem(if (win.width.value >= 2200f) DesktopPlayerSpec.SIDE_XL else DesktopPlayerSpec.SIDE)
+    val spec = tween<Dp>(DesktopPlayerSpec.GIVE_WAY_MS)
+
+    val giveWay = panel != null && insetMode
+    val pt by animateDpAsState(if (giveWay) topH else 0.dp, spec, label = "pt")
+    val pb by animateDpAsState(if (giveWay) bottomH else 0.dp, spec, label = "pb")
+    val px by animateDpAsState(if (giveWay) edgeW else 0.dp, spec, label = "px")
+    val side by animateDpAsState(if (panel != null && insetMode) sideW else 0.dp, spec, label = "side")
+
+
+    val deskHost = LocalDesktopHost.current
+    val macFull = window?.fullscreen == true && deskHost.windowKeys == WindowKeysStyle.SystemLeft
+    val safe = if (macFull) deskHost.safeTop else 0.dp
+    val bg = if (macFull) DesktopSpec.FULLSCREEN_BLACK else DesktopPlayerSpec.MARGIN
+    val chromeBg = if (insetMode) bg else bg.copy(alpha = 0.9f)
+
+    val topBg: Brush = if (giveWay) SolidColor(chromeBg) else Brush.verticalGradient(listOf(bg.copy(alpha = 0.78f), Color.Transparent))
+    val dockBg: Brush = if (giveWay) SolidColor(chromeBg) else Brush.verticalGradient(listOf(Color.Transparent, bg.copy(alpha = 0.6f), bg.copy(alpha = 0.9f)))
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { handleKey(it) }
+
+            .onKeyEvent { e -> handleBack(e) || (!g.isTyping && plainKey(e)) }
+            .onFocusChanged {
+                focusInside = it.hasFocus
+                onControl = it.hasFocus && !it.isFocused
+            }
+            .focusRequester(focus)
+            .focusable()
+
+            .drawBehind {
+                val sp = safe.toPx()
+                if (sp > 0.5f) {
+                    drawRect(bg, Offset.Zero, Size(size.width, sp))
+                    drawRect(bg, Offset(0f, size.height - sp), Size(size.width, sp))
+                }
+            }
+
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    var last = Offset.Unspecified
+                    while (true) {
+                        val e = awaitPointerEvent(PointerEventPass.Initial)
+                        val p = e.changes.firstOrNull()?.position ?: continue
+                        if (e.type == PointerEventType.Move && p != last) controls.bump()
+                        last = p
+                    }
+                }
+            }
+            .testTag("player-desktop"),
+    ) {
+        if (pageOver) {
+            if (snap.phase == PlayPhase.Error) DesktopPlayerError(play, snap, spiderWait::onManualRetry) else DesktopEndedPage(play, snap, art)
+            return@Box
+        }
+
+        BoxWithConstraints(
+            Modifier.fillMaxSize().padding(start = px, top = pt + safe, end = px + side, bottom = pb + safe)
+
+                .volumeWheel { controller.userGesture(); controller.setVolume(volumeAfter(prefsNow.volume, prefsNow.muted, it)) },
+        ) {
+            val v = snap.resolved?.mediaSource?.mediaStreams?.firstOrNull { it.type == "Video" }
+            val vw = v?.width ?: 0
+            val vh = v?.height ?: 0
+            val ratio = if (vw > 0 && vh > 0) vw.toFloat() / vh else 16f / 9f
+            val fw = minOf(maxWidth, maxHeight * ratio)
+            val fh = fw / ratio
+
+            val gapTop = pictureTopGap(maxHeight.value, fh.value, if (render.enabled) render.area.toFloat() else 0f).dp
+            val gapBelow = maxHeight - gapTop - fh
+            Canvas(Modifier.fillMaxSize()) {
+                val w = fw.toPx()
+                val h = fh.toPx()
+                val l = (size.width - w) / 2
+                val t = gapTop.toPx()
+                if (l > 0.5f) {
+                    drawRect(bg, Offset.Zero, Size(l, size.height))
+                    drawRect(bg, Offset(l + w, 0f), Size(size.width - l - w, size.height))
+                }
+                if (t > 0.5f) {
+                    drawRect(bg, Offset(l, 0f), Size(w, t))
+                    drawRect(bg, Offset(l, t + h), Size(w, size.height - t - h))
+                }
+            }
+            Box(Modifier.align(Alignment.TopCenter).padding(top = gapTop).size(fw, fh).clipToBounds().then(if (giveWay) Modifier.border(1.dp, colors.ink.copy(alpha = 0.14f)) else Modifier).testTag("player-frame")) {
+                Picture(play, snap, engine, slots, render.enabled, duration, showBuffer || failover || waiting.shown.kind == com.gugaart.ui.player.WaitKind.Moving, wait = waiting.now.let { if (failover) it.copy(fact = com.gugaart.ui.tvbox.tvboxSeeking(snap.itemId) ?: "这条放不了，正在换一条", canSkip = false) else it }, controls = show, enterFree = enterFree, dock = if (show && !giveWay) (bottomH - gapBelow).coerceAtLeast(0.dp) else 0.dp, onClick = {
+
+                    if (opened != null) {
+                        opened = null
+                    } else {
+                        controller.userGesture()
+                        controller.togglePlay()
+                    }
+                    controls.bump()
+                }, onDoubleClick = { window?.let { it.setFullscreen(!it.fullscreen) } })
+                if (inPip && pip != null) DesktopPipNote(onBack = { pip.toggle() })
+            }
+
+
+            (com.gugaart.ui.player.LocalDanmakuSlotOverride.current ?: slots.danmaku)?.takeIf { !inPip }?.let { dm ->
+                val holding = rememberUpdatedState(snap.holding)
+                val dur = rememberUpdatedState(duration)
+                Box(Modifier.align(Alignment.TopCenter).size(fw, gapTop + fh).clipToBounds().testTag("player-danmaku")) {
+
+                    val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { gapTop.toPx() }
+                    com.gugaart.ui.player.PersonMaskBox(engine, snap.paused, com.gugaart.ui.player.danmakuDrawing(danmaku, render.enabled), Modifier.matchParentSize(), picture = { s -> androidx.compose.ui.geometry.Rect(0f, gapPx.coerceAtMost(s.height), s.width, s.height) }) {
+                        dm(DanmakuHost(snap.itemId, snap.item, controller.presentationClock, holding, render.enabled, dur, UiMode.Desktop), Modifier.matchParentSize())
+                    }
+                }
+            }
+        }
+
+        if (show) {
+            val host = LocalDesktopHost.current
+
+            val macInset = host.windowKeys == WindowKeysStyle.SystemLeft && window?.fullscreen != true
+
+            Row(Modifier.align(Alignment.TopStart).padding(top = safe).fillMaxWidth().height(topH).background(topBg).padding(start = if (macInset) maxOf(Guga.rem(2f), host.leadingInsetPx.dp) else Guga.rem(2f)).testTag("player-top"), verticalAlignment = Alignment.CenterVertically) {
+                EdgeButton(GuguIcon.ChevronLeft, "返回", play.exit, tag = "player-back")
+                Spacer(Modifier.width(Guga.rem(1.6f)))
+                val title: @Composable () -> Unit = {
+                    Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                        val showLogo = snap.item?.seriesName != null || (art.logo != null && !preset.textTitles)
+                        if (showLogo) TitleLogo(snap.item?.seriesName ?: snap.title, art.logo, Guga.rem(11f), Guga.rem(3.8f), Modifier.padding(end = Guga.rem(1.4f)), textOnly = preset.textTitles, baseSize = rsp(2.2f))
+                        val named = snap.item?.name ?: snap.title
+                        val ep = snap.item?.indexNumber?.takeIf { snap.item?.seriesName != null }
+                        BasicText(if (ep == null) named else com.gugaart.ui.player.episodeHeadline(ep, named).replace("　", " · "), Modifier.weight(1f, fill = false), style = Guga.song(Guga.player.headline, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (!narrow) specOf(snap, play).takeIf { it.isNotEmpty() }?.let { BasicText(it, Modifier.padding(start = Guga.rem(1.4f)), style = Guga.note(Guga.player.spec, colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
+
+                Box(Modifier.weight(1f).fillMaxHeight()) { if (window != null) window.DragArea(Modifier.fillMaxSize()) { title() } else title() }
+                if (!narrow) DesktopPauseSeat(snap.paused && snap.phase == PlayPhase.Ready, position)
+                SealSlot(snap.favorite == true, Modifier.padding(start = Guga.rem(1f)), size = Guga.rem(3.6f))
+                Spacer(Modifier.width(Guga.rem(1f)))
+
+                if (com.gugaart.ui.cast.Cast.host != null) {
+                    EdgeButton(GuguIcon.Tv, "投屏", { opened = if (opened == PlayerPanel.Cast) null else PlayerPanel.Cast }, selected = com.gugaart.ui.cast.Cast.active != null, tag = "player-cast")
+                    Spacer(Modifier.width(Guga.rem(1f)))
+                }
+                EdgeButton(GuguIcon.Heart, if (snap.favorite == true) "取消收藏" else "收藏", { controller.toggleFavorite() }, selected = snap.favorite == true, tag = "player-fav")
+
+                if (pip != null) {
+                    Spacer(Modifier.width(Guga.rem(1.6f)))
+                    EdgeFrame(if (inPip) "回到窗口" else "画中画", { pip.toggle() }, tag = "player-pip") { hover ->
+                        PipGlyph(if (inPip) colors.seal else if (hover) colors.onInk else colors.ink, Guga.rem(2f))
+                    }
+                }
+
+                if (window != null) {
+                    Spacer(Modifier.width(Guga.rem(1.6f)))
+                    EdgeButton(if (window.alwaysOnTop) GuguIcon.PinOff else GuguIcon.Pin, if (window.alwaysOnTop) "取消置顶" else "窗口置顶", { window.setAlwaysOnTop(!window.alwaysOnTop) }, tag = "player-pin")
+                }
+                Spacer(Modifier.width(Guga.rem(1.6f)))
+                if (host.windowKeys != WindowKeysStyle.SystemLeft && window?.fullscreen != true) Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.TopEnd) { WindowKeys() }
+            }
+
+            if (px > 0.dp && !narrow) {
+                Box(Modifier.align(Alignment.TopStart).padding(top = pt + safe, bottom = pb + safe).width(px).fillMaxHeight().background(chromeBg), contentAlignment = Alignment.Center) {
+                    val caption = listOfNotNull(snap.item?.parentIndexNumber?.let { "第 $it 季" }, snap.item?.indexNumber?.takeIf { snap.item?.seriesName != null }?.let { com.gugaart.ui.player.episodeWord(it, snap.item?.name) }, snap.item?.name?.let { "《$it》" } ?: snap.title).joinToString(" · ")
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        for (cell in verticalCells(caption).take(26)) BasicText(cell, style = Guga.song(rsp(1.15f), color = colors.faint, lineHeight = rsp(1.75f)), maxLines = 1)
+                    }
+                }
+                Box(Modifier.align(Alignment.TopEnd).padding(top = pt + safe, bottom = pb + safe, end = side).width(px).fillMaxHeight().background(chromeBg))
+            }
+
+            if (!giveWay && !inPip) com.gugaart.ui.player.SubtitleLift(play, (bottomH / win.height).toDouble())
+
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(bottomH).background(dockBg).padding(horizontal = edgeW).padding(bottom = Guga.rem(1f)).testTag("player-dock"), verticalArrangement = Arrangement.Bottom) {
+                Layout(
+                    modifier = Modifier.fillMaxWidth().height(Guga.rem(5.2f)),
+                    content = {
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PlayerTimeText(position, Guga.numeral(Guga.player.clock))
+                            BasicText(" / ${Rules.clock(duration.toLong())}", style = Guga.numeral(Guga.player.clock, colors.dim), maxLines = 1)
+
+                            DockVolume(
+                                prefs.volume, prefs.muted, slider = win.width.value >= DesktopPlayerSpec.VOLUME_BAR,
+                                onSet = { controller.setVolume(it); controls.bump() },
+                                onToggle = { controller.userGesture(); controller.toggleMute(); controls.bump() },
+                                Modifier.padding(start = Guga.rem(if (narrow) 0.4f else 1.2f)),
+                            )
+
+                            if (!narrow) com.gugaart.ui.player.NetSpeedText(speed, Modifier.padding(start = Guga.rem(1.6f)).testTag("player-speed"), Guga.note(Guga.player.hint, colors.ink, letterSpacing = 0.04.em))
+
+                            com.gugaart.ui.player.rememberSleepLeft(play, snap)?.let { BasicText(com.gugaart.ui.player.sleepBadgeText(it), Modifier.padding(start = Guga.rem(1.6f)).testTag("player-sleep"), style = Guga.note(Guga.player.hint, colors.spot, letterSpacing = 0.04.em), maxLines = 1) }
+                            if (keysHint && !narrow && win.width.value >= 1280f) {
+                                BasicText(
+                                    "空格 暂停 · ← → ${(stepNow / 1000).toInt()} 秒 · ↑ ↓ 音量 · [ ] 字幕时间",
+                                    Modifier.padding(start = Guga.rem(1.6f)).testTag("player-keys-hint").border(1.dp, colors.line).padding(horizontal = Guga.rem(0.8f), vertical = Guga.rem(0.2f)),
+                                    style = Guga.note(Guga.player.hint, colors.dim, letterSpacing = 0.04.em),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(0.6f))) {
+                            DockKey(GuguIcon.SkipBack, "上一集", enabled = snap.prev != null) { controller.playPrev(); controls.bump() }
+                            DockKey("退 $stepSec 秒", onClick = { controller.seekBy(-stepNow); controls.bump() }) { ink -> SeekStepIcon(false, stepSec, ink, Guga.rem(2f)) }
+                            DockKey(if (snap.paused) GuguIcon.Play else GuguIcon.Pause, if (snap.paused) "播放" else "暂停", big = true, tag = "player-play") { controller.userGesture(); controller.togglePlay(); controls.bump() }
+                            DockKey("进 $stepSec 秒", onClick = { controller.seekBy(stepNow); controls.bump() }) { ink -> SeekStepIcon(true, stepSec, ink, Guga.rem(2f)) }
+                            DockKey(GuguIcon.SkipForward, "下一集", enabled = snap.next != null) { controller.playNext(); controls.bump() }
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                            for (p in PlayerPanel.WORDS) {
+                                if (p == PlayerPanel.Eps && com.gugaart.ui.player.LocalPlayerEpisodes.current == null && snap.episodes.isEmpty()) continue
+                                val value = when (p) {
+                                    PlayerPanel.Eps -> snap.item?.indexNumber?.let { n -> com.gugaart.ui.player.LocalPlayerEpisodes.current?.season?.number?.let { s -> "第 $s 季 · 第 $n 集" } ?: "第 $n 集" }
+                                    PlayerPanel.Sub -> com.gugaart.ui.player.subtitleWordValue(snap)
+                                    PlayerPanel.Audio -> com.gugaart.ui.player.audioWordValue(snap)
+                                    PlayerPanel.Speed -> rateLabel(snap.rate)
+                                    PlayerPanel.Quality -> if (snap.maxBitrateMbps > 0) "${snap.maxBitrateMbps.toInt()} Mbps" else specLine(snap.resolved?.mediaSource)?.substringBefore(" · ") ?: "原画"
+                                    PlayerPanel.Core -> if (coreVisible) com.gugaart.ui.player.engineShort(snap.engineId) else null
+                                    PlayerPanel.Dm -> if (danmakuUnconfigured) "未配置" else if (render.enabled) "开" else "关"
+                                    PlayerPanel.Next, PlayerPanel.Cast -> null
+                                }
+                                DockWord(
+                                    p,
+                                    value?.take(8),
+                                    panel == p,
+                                    compact = win.width.value < 1800f,
+                                    iconOnly = win.width.value < 1280f,
+                                    warn = p == PlayerPanel.Dm && (danmakuUnconfigured || slots.danmakuWarns?.invoke() == true),
+                                    forceValue = p == PlayerPanel.Dm && danmakuUnconfigured,
+                                    word = if (p == PlayerPanel.Core && !coreVisible) com.gugaart.ui.player.INFO_WORD else p.word,
+                                ) {
+                                    if (p == PlayerPanel.Dm && danmakuUnconfigured) {
+                                        g.nav.navigate(Route.Settings("danmaku"))
+                                    } else {
+                                        opened = if (opened == p) null else p
+                                        controls.bump()
+                                    }
+                                }
+                            }
+                            if (window != null) DockKey(if (window.fullscreen) GuguIcon.Minimize else GuguIcon.Maximize, if (window.fullscreen) "退出全屏" else "全屏", tag = "player-full") { window.setFullscreen(!window.fullscreen) }
+                        }
+                    },
+                ) { measurables, constraints ->
+                    val w = constraints.maxWidth
+                    val h = constraints.maxHeight
+                    val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                    val mid = measurables[1].measure(loose)
+                    val right = measurables[2].measure(loose.copy(maxWidth = (w - mid.width).coerceAtLeast(0)))
+                    val left = measurables[0].measure(loose.copy(maxWidth = (w - mid.width - right.width).coerceAtLeast(0)))
+                    val idealMidX = (w - mid.width) / 2
+                    val minMidX = left.width
+                    val maxMidX = (w - right.width - mid.width).coerceAtLeast(minMidX)
+                    val midX = idealMidX.coerceIn(minMidX, maxMidX)
+                    layout(w, h) {
+                        left.placeRelative(0, (h - left.height) / 2)
+                        mid.placeRelative(midX, (h - mid.height) / 2)
+                        right.placeRelative(w - right.width, (h - right.height) / 2)
+                    }
+                }
+
+                val seekThumbs = com.gugaart.ui.player.rememberSeekThumbs()
+                DesktopTimeline(
+                    position, duration, heat, introEnd, creditsStart,
+                    sampleHover = if (preset.state == "hover") DesktopPlayerSpec.HOVER_SAMPLE else null,
+                    onScrubStart = { controller.setScrubbing(true); controls.bump() },
+                    onScrub = { controller.scrubTo(it) },
+
+
+                    onScrubEnd = { controller.setScrubbing(false); controller.seekTo(it); controls.bump() },
+                    onScrubCancel = { controller.scrubCancel(); controls.bump() },
+                    onSeek = { controller.seekTo(it); controls.bump() },
+                    thumbAt = seekThumbs::image,
+                    onPreview = { seekThumbs.prepare(play, g) },
+                )
+
+                DisposableEffect(controller) { onDispose { controller.setScrubbing(false) } }
+            }
+        }
+
+        if (!inPip) VolumeFlash(prefs.volume, prefs.muted, dockShown = show, Modifier.align(Alignment.CenterEnd).padding(end = Guga.rem(3f)))
+
+        if (panel != null) {
+            Column(
+                Modifier.align(Alignment.TopEnd).padding(top = if (insetMode) pt else topH, bottom = if (insetMode) pb else bottomH).width(sideW).fillMaxHeight().background(chromeBg)
+                    .drawBehind { drawLine(colors.line, Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx()) }
+                    .padding(horizontal = Guga.rem(if (narrow) 1.4f else 2.4f))
+
+                    .holdTouches().testTag("player-side"),
+            ) {
+                Box(Modifier.weight(1f)) {
+                    Column {
+                        PanelBody(panel, play, snap, danmaku, slots, art, position, close = {
+                            if (panel == PlayerPanel.Next) dismissedNext = true
+                            opened = null
+                        })
+                    }
+                }
+
+                val closePress = rememberPressState()
+                if (panel != PlayerPanel.Next) BasicText(
+                    "收起  →",
+                    Modifier.padding(vertical = Guga.rem(1f)).deskFocusRing(closePress).pressable(closePress, label = "收起面板") {
+                        opened = null
+                    }.testTag("player-side-close"),
+                    style = Guga.song(Guga.player.body, FontWeight.Bold, colors.dim),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        DanmakuPickerHost(danmaku, snap.itemId, Guga.rem(48f))
+
+        SubtitleSearchHost(play, Guga.rem(48f))
+    }
+}
+
+
+
+
+
+
+
+fun pictureTopGap(available: Float, picture: Float, area: Float): Float {
+    val spare = (available - picture).coerceAtLeast(0f)
+    val half = spare / 2f
+    if (area <= 0f || area >= 1f) return half
+    val need = area * picture / (1f - area)
+    return minOf(spare, maxOf(half, need))
+}
+
+
+@Composable
+private fun BoxScope.Picture(play: PlaySession, snap: PlayerSnapshot, engine: PlayerEngine?, slots: PlayerSlots, danmakuOn: Boolean, duration: Double, showBuffer: Boolean, wait: com.gugaart.ui.player.PlayWait, controls: Boolean, enterFree: () -> Boolean, dock: Dp, onClick: () -> Unit, onDoubleClick: () -> Unit) {
+    val controller = play.controller
+    val colors = Guga.colors
+    LocalPlayerStill.current?.let { still -> Canvas(Modifier.matchParentSize()) { drawCover(still, Framing(0.5f, 0.3f)) } }
+    com.gugaart.ui.player.GugaVideoSurface(engine, Modifier.matchParentSize()) { VeilLayer(controller.veil) }
+    val dim = when {
+        showBuffer -> PlayerSpec.BUFFER_DIM
+        snap.paused && snap.phase == PlayPhase.Ready -> PlayerSpec.PAUSE_DIM
+        else -> 0f
+    }
+    Box(
+        Modifier.matchParentSize().drawBehind { if (dim > 0f) drawRect(colors.paper.copy(alpha = dim)) }
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { onDoubleClick() }, onTap = { onClick() }) }
+            .testTag(if (snap.paused) "player-picture-paused" else "player-picture"),
+    )
+    if (showBuffer) {
+        Column(Modifier.align(Alignment.Center).background(colors.inkWell).padding(horizontal = Guga.rem(2.8f), vertical = Guga.rem(1.6f)).testTag("player-buffer"), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.width(Guga.rem(12f)).height(1.dp).background(colors.ink))
+            BasicText("缓冲中", Modifier.padding(top = Guga.rem(1.1f)), style = Guga.song(rsp(1.6f), FontWeight.Bold, letterSpacing = 0.2.em), maxLines = 1)
+
+
+            val line = (if (wait.kind == com.gugaart.ui.player.WaitKind.Moving) listOfNotNull(wait.headline, wait.fact).joinToString(" · ") else wait.fact)?.takeIf { it.isNotEmpty() } ?: play.notice?.title ?: snap.switching?.why
+            if (line != null) BasicText(line, Modifier.padding(top = Guga.rem(0.6f)).widthIn(max = Guga.rem(44f)).testTag("player-buffer-line"), style = Guga.note(rsp(1.3f), colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (wait.canSkip) com.gugaart.ui.components.TextLink("换下一条", { com.gugaart.ui.tvbox.skipTvBoxLine(play) }, Modifier.padding(top = Guga.rem(0.8f)).testTag("player-skip-line"))
+        }
+    }
+
+    com.gugaart.ui.player.FormatFlash(snap, 1.15f, Modifier.align(Alignment.TopStart).padding(start = Guga.rem(2f), top = Guga.rem(2f)))
+
+
+    Column(Modifier.align(Alignment.TopStart).padding(start = Guga.rem(2f), top = Guga.rem(2f) + 56.dp), verticalArrangement = Arrangement.spacedBy(Guga.rem(0.6f))) {
+        com.gugaart.ui.subtitle.AutoBestFlash(play, controls, scale = 1.15f, maxWidth = Guga.rem(56f))
+        com.gugaart.ui.player.PlayerNoticeFlash(play, 1.15f, maxWidth = Guga.rem(56f))
+    }
+
+
+    snap.skip?.let { skip ->
+        val none = remember { ImageBitmap(1, 1) }
+
+        val lift = animateDpAsState(if (dock > 0.dp) (dock - Guga.rem(2f)).coerceAtLeast(0.dp) else 0.dp, tween(DesktopPlayerSpec.SKIP_LIFT_MS), label = "skip-lift")
+        GlassScene(backend = GlassBackend.Plates, backdrop = none, modifier = Modifier.matchParentSize(), backdropVisible = false) {
+            val press = rememberPressState()
+            Row(
+                Modifier.align(Alignment.BottomEnd).offset { IntOffset(0, -lift.value.roundToPx()) }.padding(end = Guga.rem(3.2f), bottom = Guga.rem(3.2f)).height(Guga.rem(4.4f)).glass(MaterialName.Bar, Guga.rem(2.2f), press)
+                    .deskFocusRing(press).pressable(press, label = skip.label) { controller.skip() }.padding(horizontal = Guga.rem(2f)).testTag("player-skip"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Guga.rem(0.8f)),
+            ) {
+                Icon(GuguIcon.FastForward, colors.ink, Guga.rem(1.8f))
+                BasicText(skip.label, style = Guga.song(rsp(1.45f), FontWeight.Bold, letterSpacing = 0.08.em), maxLines = 1)
+                if (enterFree() || press.focused) BasicText("Enter", style = Guga.numeral(rsp(1.2f), colors.ink.copy(alpha = 0.7f)), maxLines = 1)
+            }
+        }
+    }
+}
+
+
+@Composable
+internal fun EdgeButton(icon: GuguIcon, label: String, onClick: () -> Unit, selected: Boolean = false, tag: String = "player-edge-button") {
+    val colors = Guga.colors
+    EdgeFrame(label, onClick, tag) { hover -> Icon(icon, if (selected) colors.seal else if (hover) colors.onInk else colors.ink, Guga.rem(2f), filled = selected) }
+}
+
+
+@Composable
+private fun EdgeFrame(label: String, onClick: () -> Unit, tag: String, content: @Composable (Boolean) -> Unit) {
+    val colors = Guga.colors
+    val press = rememberPressState()
+    val hover = rememberHover()
+    Box(
+        Modifier.size(Guga.rem(4f)).hover(hover).pressGraphics(press).then(if (hover.value) Modifier.background(colors.ink) else Modifier).border(1.dp, colors.faint).deskFocusRing(press).pressable(press, label = label, onClick = onClick).testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) { content(hover.value) }
+}
+
+
+@Composable
+private fun DockKey(icon: GuguIcon, label: String, big: Boolean = false, enabled: Boolean = true, tag: String = "player-key", onClick: () -> Unit) {
+    DockKey(label, big, enabled, tag, onClick) { ink ->
+        Icon(icon, ink, Guga.rem(if (big) 2.8f else 2f), filled = icon == GuguIcon.Play || icon == GuguIcon.Pause)
+    }
+}
+
+@Composable
+private fun DockKey(label: String, big: Boolean = false, enabled: Boolean = true, tag: String = "player-key", onClick: () -> Unit, iconContent: @Composable (Color) -> Unit) {
+    val colors = Guga.colors
+    val press = rememberPressState()
+    val hover = rememberHover()
+    val on = hover.value && enabled
+    val ink = if (on) colors.onInk else if (enabled) colors.ink else colors.faint
+    Box(
+        Modifier.height(Guga.rem(4f)).width(Guga.rem(if (big) 5.2f else 4.4f)).hover(hover).pressGraphics(press).then(if (on) Modifier.background(colors.ink) else Modifier).deskFocusRing(press).pressable(press, enabled = enabled, label = label, onClick = onClick).testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) { iconContent(ink) }
+}
+
+
+@Composable
+private fun DockWord(panel: PlayerPanel, value: String?, active: Boolean, compact: Boolean, iconOnly: Boolean, warn: Boolean, forceValue: Boolean = false, word: String = panel.word, onClick: () -> Unit) {
+    val colors = Guga.colors
+    val press = rememberPressState()
+    val hover = rememberHover()
+    val on = active || hover.value
+    val ink = if (on) colors.onInk else colors.ink
+    Row(
+        Modifier.height(Guga.rem(4f)).hover(hover).pressGraphics(press).then(if (on) Modifier.background(colors.ink) else Modifier)
+            .deskFocusRing(press).pressable(press, label = word + (value?.let { " $it" } ?: ""), onClick = onClick).padding(horizontal = Guga.rem(if (iconOnly) 0.55f else if (compact) 0.55f else 1.2f)).testTag(if (active) "word-on" else "word"),
+        verticalAlignment = Alignment.CenterVertically,
+
+        horizontalArrangement = Arrangement.spacedBy(Guga.rem(if (compact) 0.35f else 0.7f)),
+    ) {
+        Icon(WORD_ICONS.getValue(panel), ink, Guga.rem(2f))
+        if (!iconOnly) BasicText(word, style = Guga.song(Guga.player.dock, FontWeight.SemiBold, ink), maxLines = 1)
+        if (!iconOnly && (!compact || forceValue) && value != null) BasicText(value, style = Guga.note(Guga.player.dockValue, if (on) colors.onInk else colors.dim), maxLines = 1)
+        if (warn) Box(Modifier.size(Guga.rem(0.5f)).background(colors.seal, CircleShape))
+    }
+}
+
+
+@Composable
+private fun PlayerTimeText(position: () -> Double, style: androidx.compose.ui.text.TextStyle) {
+    BasicText(Rules.clock(position().toLong()), style = style, maxLines = 1, modifier = Modifier.testTag("player-time"))
+}
+
+
+@Composable
+private fun DesktopPauseSeat(paused: Boolean, positionMs: () -> Double) {
+    val colors = Guga.colors
+    Row(Modifier.height(Guga.rem(4.4f)).widthIn(min = Guga.rem(17f)).testTag(if (paused) "pause-seat" else "pause-seat-empty"), verticalAlignment = Alignment.CenterVertically) {
+        if (!paused) return@Row
+        if (LocalGugaPrefs.current.showMascot) Byline(Guga.rem(4.4f), live = false)
+        Column(Modifier.padding(start = Guga.rem(1f))) {
+            BasicText("PAUSED · 暂停", style = Guga.note(rsp(1.05f), colors.spot, letterSpacing = 0.24.em), maxLines = 1)
+            BasicText("停在 ${Rules.clock(positionMs().toLong())}", style = Guga.note(rsp(1.25f), colors.dim), maxLines = 1)
+        }
+    }
+}
+
+
+
+
+
+
+
+@Composable
+private fun DesktopTimeline(
+    positionMs: () -> Double,
+    durationMs: Double,
+    heat: FloatArray,
+    introEndMs: Double?,
+    creditsStartMs: Double?,
+    sampleHover: Float?,
+    onScrubStart: () -> Unit,
+    onScrub: (Double) -> Unit,
+    onScrubEnd: (Double) -> Unit,
+
+    onScrubCancel: () -> Unit,
+    onSeek: (Double) -> Unit,
+
+    thumbAt: ((Double) -> androidx.compose.ui.graphics.ImageBitmap?)? = null,
+
+    onPreview: () -> Unit = {},
+) {
+    val colors = Guga.colors
+    var drag by remember { mutableStateOf<Double?>(null) }
+    var hoverX by remember { mutableStateOf(sampleHover) }
+    val previewing = hoverX != null || drag != null
+    androidx.compose.runtime.LaunchedEffect(previewing) { if (previewing) onPreview() }
+    val shown = drag ?: positionMs()
+    val dur = rememberUpdatedState(durationMs)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(Guga.rem(4.4f)).testTag("player-timeline")) {
+        val width = maxWidth
+        Canvas(
+            Modifier.fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Initial)
+                            when (e.type) {
+                                PointerEventType.Move, PointerEventType.Enter -> hoverX = (e.changes.first().position.x / size.width).coerceIn(0f, 1f)
+                                PointerEventType.Exit -> hoverX = sampleHover
+                            }
+                        }
+                    }
+                }
+                .pointerInput(Unit) { detectTapGestures { p -> if (dur.value > 0) onSeek((p.x / size.width).coerceIn(0f, 1f) * dur.value) } }
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = { p ->
+                            if (dur.value > 0) {
+                                drag = (p.x / size.width).coerceIn(0f, 1f) * dur.value
+                                onScrubStart()
+                            }
+                        },
+                        onDragEnd = { drag?.let(onScrubEnd); drag = null },
+                        onDragCancel = {
+                            if (drag != null) onScrubCancel()
+                            drag = null
+                        },
+                    ) { change, _ ->
+                        if (dur.value > 0) {
+                            val ms = (change.position.x / size.width).coerceIn(0f, 1f) * dur.value
+                            drag = ms
+                            onScrub(ms)
+                        }
+                    }
+                },
+        ) {
+            val rem = size.height / 4.4f
+            val frac = if (durationMs > 0) (shown / durationMs).toFloat().coerceIn(0f, 1f) else 0f
+            val railY = size.height - 1.75f * rem
+
+            drawHeatColumns(heat, frac, railY - 0.3f * rem, minOf(HeatSpec.DESKTOP_MAX.toPx(), 2.2f * rem), colors.spot, colors.ink)
+            drawLine(colors.ink.copy(alpha = 0.24f), Offset(0f, railY), Offset(size.width, railY), 0.3f * rem)
+            drawLine(colors.ink, Offset(0f, railY), Offset(size.width * frac, railY), 0.3f * rem)
+            drawRect(colors.ink, Offset(size.width * frac - 0.2f * rem, railY - 0.75f * rem), Size(0.4f * rem, 1.5f * rem))
+            if (durationMs > 0) for (m in listOfNotNull(introEndMs, creditsStartMs)) {
+                val x = size.width * (m / durationMs).toFloat().coerceIn(0f, 1f)
+                drawLine(colors.faint, Offset(x, railY + 0.3f * rem), Offset(x, size.height), 1.dp.toPx())
+            }
+            hoverX?.let { h -> drawLine(colors.spot, Offset(size.width * h, railY - 1.6f * rem), Offset(size.width * h, railY + rem), 1.dp.toPx()) }
+        }
+
+        if (durationMs > 0) {
+            if (introEndMs != null) {
+                BasicText("片头", Modifier.align(Alignment.BottomStart).padding(start = Guga.rem(0.5f)), style = Guga.note(rsp(1.05f), colors.faint), maxLines = 1)
+                BasicText("正片", Modifier.align(Alignment.BottomStart).offset(x = width * (introEndMs / durationMs).toFloat().coerceIn(0f, 0.9f) + Guga.rem(0.5f)), style = Guga.note(rsp(1.05f), colors.faint), maxLines = 1)
+            }
+            if (creditsStartMs != null) BasicText("片尾", Modifier.align(Alignment.BottomStart).offset(x = width * (creditsStartMs / durationMs).toFloat().coerceIn(0f, 0.96f) + Guga.rem(0.5f)), style = Guga.note(rsp(1.05f), colors.faint), maxLines = 1)
+        }
+
+        val h = hoverX
+        if (h != null && durationMs > 0) {
+            val ms = h * durationMs
+            val slip = Guga.rem(15f)
+            Row(
+                Modifier.align(Alignment.TopStart).offset(x = (width * h - slip / 2).coerceIn(0.dp, (width - slip).coerceAtLeast(0.dp)), y = -Guga.rem(3.4f)).width(slip).height(Guga.rem(3.6f))
+                    .background(Color(0xFF171410)).border(1.dp, colors.ink).padding(horizontal = Guga.rem(1.2f)).testTag("player-hover-preview"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Guga.rem(1f)),
+            ) {
+                BasicText(Rules.clock(ms.toLong()), style = Guga.numeral(rsp(1.7f)), maxLines = 1)
+                chapterAt(ms, introEndMs, creditsStartMs)?.let { BasicText(it, style = Guga.note(rsp(1.1f), colors.faint), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+
+            thumbAt?.invoke(drag ?: ms)?.let { img ->
+                val tw = Guga.rem(DesktopPlayerSpec.SEEK_THUMB_REM)
+                val th = tw * img.height.toFloat() / img.width.coerceAtLeast(1)
+                androidx.compose.foundation.Image(
+                    img, "预览",
+                    Modifier.align(Alignment.TopStart).offset(x = (width * h - tw / 2).coerceIn(0.dp, (width - tw).coerceAtLeast(0.dp)), y = -Guga.rem(3.4f) - th - Guga.rem(0.4f))
+                        .wrapContentSize(Alignment.TopStart, unbounded = true).size(tw, th).border(1.dp, colors.ink).testTag("player-seek-thumb"),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                )
+            }
+        }
+    }
+}
+
+
+
+
+
+@Composable
+private fun DesktopPlayerError(play: PlaySession, snap: PlayerSnapshot, onManualRetry: () -> Unit) {
+    val g = LocalGraph.current
+    val colors = Guga.colors
+    val view = snap.errorView
+
+    val noEngine = snap.error == PlayController.NO_ENGINE_MESSAGE
+    val controller = play.controller
+    Box(Modifier.fillMaxSize().background(Color(0xFF14110D)).testTag("player-error")) {
+        Row(Modifier.align(Alignment.Center).widthIn(max = Guga.rem(96f)).padding(horizontal = Guga.rem(6f)), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+
+                BasicText(com.gugaart.ui.player.PLAY_ERROR_TITLE, Modifier.padding(bottom = Guga.rem(1.6f)), style = Guga.song(rsp(4f), FontWeight.Black, lineHeight = rsp(5.2f), letterSpacing = 0.1.em), maxLines = 1)
+                BasicText(com.gugaart.ui.player.playErrorReason(snap), Modifier.testTag("player-error-reason"), style = Guga.song(rsp(1.5f), color = colors.dim, lineHeight = rsp(2.8f)), maxLines = 2)
+                Row(Modifier.padding(top = Guga.rem(2.8f)), horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.4f)), verticalAlignment = Alignment.CenterVertically) {
+                    for ((i, a) in com.gugaart.ui.player.playErrorActions(snap).withIndex()) {
+                        val act: () -> Unit = {
+                            when (a) {
+                                ErrorActionId.Retry -> { onManualRetry(); play.retry() }
+                                ErrorActionId.SwitchVersion -> snap.versions.firstOrNull { it.id != snap.sourceId }?.id?.let { controller.setSource(it) }
+                                ErrorActionId.SwitchCore -> controller.switchCore()
+                                ErrorActionId.UseEmbedded -> controller.useEmbedded()
+                                ErrorActionId.External -> controller.openExternalNow()
+                                ErrorActionId.Exit -> play.exit()
+                                ErrorActionId.UseWeb -> {}
+                            }
+                        }
+                        DButton(a.label, act, icon = if (i == 0) GuguIcon.RotateCcw else null, small = true, line = i > 0, tag = "player-error-action")
+                    }
+                    g.deps.copyText?.let { copy -> snap.error?.let { raw -> TextLink("复制错误信息", { copy(raw) }, color = colors.dim) } }
+                }
+            }
+
+            Column(Modifier.width(Guga.rem(28f)), horizontalAlignment = Alignment.CenterHorizontally) {
+                MascotPose("G21", Guga.rem(16f), label = "看印花稿纸")
+                if (LocalGugaPrefs.current.mascotSpeaks) {
+                    MascotLines.pick("player.error", hour = LocalHour.current, seed = snap.itemId.hashCode())?.let {
+                        BasicText(it, Modifier.padding(top = Guga.rem(1.2f)), style = Guga.song(rsp(1.4f), color = colors.dim).copy(fontStyle = FontStyle.Italic, textAlign = TextAlign.Center), maxLines = 2)
+                    }
+                }
+            }
+        }
+        DesktopStatusTop(play)
+    }
+}

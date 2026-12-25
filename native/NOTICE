@@ -1,0 +1,80 @@
+THIRD-PARTY NOTICES (native/)
+=============================
+
+The Liquid Glass of the native app (native/designsystem, package com.gugugaga.ds.glass) is a port of the iOS 27 glass material of
+the open-source Flutter package `liquid_glass_widgets`. The port rewrites the library's settings, fragment shaders and rendering maths for Kotlin Multiplatform (SkSL / AGSL / GLSL ES 1.00 / Compose); no
+Flutter or Dart code is linked. Every ported file carries this header:
+
+  Adapted from liquid_glass_widgets (MIT, Copyright (c) 2024-2026 Sebastian Degenaar),
+  https://github.com/sdegenaar/liquid_glass_widgets @ 62cca469, shaders/<file>; see native/NOTICE.
+
+Files adapted:
+  glass/GlassModel.kt, GlassShaders.kt, GlassFrost.kt (+ desktop / android / iOS actuals), Plates.kt, Frost.kt,
+  GlesGlassLayer.kt (GLSL ES 1.00 fragment shader)
+The maths of these files follows the same library:
+  physics/SlidingIndicator.kt, physics/PressConfig.kt, components/Nav.kt
+from
+  lib/src/engine/liquid_glass_settings.dart, shaders/liquid_glass_render.frag, shaders/render.glsl,
+  shaders/liquid_glass_geometry_blended.frag, lib/src/engine/liquid_glass_layer.dart,
+  lib/theme/glass_theme_helpers.dart, lib/widgets/shared/adaptive_glass.dart
+
+The library itself contains an evolved copy of `liquid_glass_renderer`; the geometry / paraxial lens / hairline pipeline we ported
+comes from that lineage, so both licences are reproduced below.
+
+------------------------------------------------------------------------------------------------------------------------
+1. liquid_glass_widgets   https://github.com/sdegenaar/liquid_glass_widgets   (commit 62cca4691fee15c8a61c546e5888c6407cd03c23)
+------------------------------------------------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2024–2026 Sebastian Degenaar
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------------------------------------------------------
+2. liquid_glass_renderer   https://github.com/whynotmake-it/flutter_liquid_glass/tree/main/packages/liquid_glass_renderer
+------------------------------------------------------------------------------------------------------------------------
+
+(the foundational rendering engine that liquid_glass_widgets vendors and evolves, version 0.2.0-dev.4; reproduced from that
+library's THIRD_PARTY_NOTICES)
+
+MIT License
+
+Copyright 2025 Tim Lehmann for whynotmake.it
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Not ported: `motor` (spring presets, MIT, Copyright (c) 2024 Tim Lehmann for whynotmake.it): the spring
+numbers were measured and are written as plain Compose springs.

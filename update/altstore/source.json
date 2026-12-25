@@ -1,0 +1,80 @@
+{
+  "name": "咕嘎画报 · EMBY",
+  "identifier": "com.gugugaga.art.altstore",
+  "sourceURL": "https://raw.githubusercontent.com/camille3344520/gugaart/main/update/altstore/source.json",
+  "apps": [
+    {
+      "name": "咕咕嘎嘎",
+      "bundleIdentifier": "com.gugugaga.art",
+      "developerName": "咕嘎画报 · EMBY",
+      "localizedDescription": "咕嘎画报是一个第三方 Emby 客户端（应用名「咕咕嘎嘎」），把你的 Emby 片库排成每天出刊的画报。支持内置 libmpv 播放、弹幕、智能字幕、多服务器与观影称号。",
+      "iconURL": "https://raw.githubusercontent.com/camille3344520/gugaart/main/shell-ios/xcode/Gugaart/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+      "versions": [
+        {
+          "version": "2.4.0",
+          "date": "2026-12-25T01:00:18Z",
+          "localizedDescription": "这一版主要做两件事：把 TVBox 版做到「点开就能看」，把五端的界面和转场重新打磨了一遍。",
+          "downloadURL": "https://github.com/camille3344520/gugaart/releases/download/v2.4.0/gugaart-2.4.0-ios-unsigned.ipa",
+          "size": 62592044,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.3.0",
+          "date": "2026-12-15T16:23:17Z",
+          "localizedDescription": "这次更新主要修复了 TVBox 漏搜、扫码登录和详情页操作卡顿的问题。五个平台都可以在没有字幕时自动搜索并下载字幕，默认仍由你手动选择。",
+          "downloadURL": "https://github.com/camille3344520/gugaart/releases/download/v2.3.0/gugaart-2.3.0-ios-unsigned.ipa",
+          "size": 60714804,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.2.0",
+          "date": "2026-12-11T19:42:05Z",
+          "localizedDescription": "这一版加了定时关闭、AI 字幕翻译、简繁转换、应用锁、花絮与防剧透、手机扫码登录电视、只听声音和弹幕避开人物，还修了几处老问题。",
+          "downloadURL": "https://github.com/camille3344520/gugaart/releases/download/v2.2.0/gugaart-2.2.0-ios-unsigned.ipa",
+          "size": 60780590,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.1.1",
+          "date": "2026-12-09T00:58:28Z",
+          "localizedDescription": "这一版加了在线片头片尾、播放信息、预缓冲、首页栏目和观影统计；电视的弹幕改成固定的流畅画法。\n2.1.0 打了标签但没有单独发布，内容都在这一版里。",
+          "downloadURL": "https://github.com/camille3344520/gugaart/releases/download/v2.1.1/gugaart-2.1.1-ios-unsigned.ipa",
+          "size": 60553944,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.0.0",
+          "date": "2026-12-02T03:52:34Z",
+          "localizedDescription": "这一版多了安卓的「TVBox 订阅版」：不登录 Emby 也能看订阅里的片子，网盘扫码就能放。\n播放 strm 指向的网盘直链时，单连接慢了会自动多开连接。",
+          "downloadURL": "https://github.com/camille3344520/gugaart/releases/download/v2.0.0/gugaart-2.0.0-ios-unsigned.ipa",
+          "size": 60486159,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "1.6.3",
+          "date": "2026-11-28T17:40:06Z",
+          "localizedDescription": "这一版让片库在大库上打开得快：几千、上万部的库不用再等「正在排片」。",
+          "downloadURL": "https://github.com/camille3344520/gugaart/releases/download/v1.6.3/gugaart-1.6.3-ios-unsigned.ipa",
+          "size": 59380342,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "1.6.2",
+          "date": "2026-11-28T15:38:22Z",
+          "localizedDescription": "这一版修弹幕和字幕的自动匹配，主要是分季的剧（比如《头文字D》6 季、《围棋少年》2 季）；电视首页背后的大图和片子对不上的问题也修了；另外电视上输入弹幕服务器地址改用电视自己的输入法。\n（1.6.1 没有单独发布，内容都在这一版里。）",
+          "downloadURL": "https://github.com/camille3344520/gugaart/releases/download/v1.6.2/gugaart-1.6.2-ios-unsigned.ipa",
+          "size": 59365098,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "1.6.0",
+          "date": "2026-11-28T04:23:34Z",
+          "localizedDescription": "这是一个大版本，把基础功能补齐：\n- 离线下载：手机和 iPhone 能把片子下到本机，没网也能看。\n- 多台服务器一起搜：片子在别的服务器上也能搜到、点进去就能看。\n- 第一次用更省事：自动找到家里网络上的 Emby，登录时直接列出用户。\n- 播放：双语字幕、进度条缩略图、音频直通开关；iPhone 能 AirPlay 投屏。\n- 电视：用 mpv 不再卡死；匹配片源帧率、片库翻页更顺、遥控器语音搜索、系统首页「继续观看」。\n- iPhone 用 AltStore 安装：加一次源，以后自动更新、自动续签。",
+          "downloadURL": "https://github.com/camille3344520/gugaart/releases/download/v1.6.0/gugaart-1.6.0-ios-unsigned.ipa",
+          "size": 59332072,
+          "minOSVersion": "15.0"
+        }
+      ]
+    }
+  ]
+}

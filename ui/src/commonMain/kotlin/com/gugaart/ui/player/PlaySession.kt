@@ -1,0 +1,707 @@
+package com.gugaart.ui.player
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.gugugaga.app.AppGraph
+import com.gugugaga.app.nav.Route
+import com.gugugaga.app.net.detectSystemProxy
+import com.gugugaga.app.player.EmbyPlayerClient
+import com.gugugaga.app.player.Notice
+import com.gugugaga.app.player.PlayController
+import com.gugugaga.app.player.PlayRequest
+import com.gugugaga.app.player.PlayerClient
+import com.gugugaga.app.player.PlayerDanmaku
+import com.gugugaga.app.player.PlayerDeps
+import com.gugugaga.app.player.PlayerEvent
+import com.gugugaga.app.player.PlayerPlatform
+import com.gugugaga.app.player.PlayerPrefsStore
+import com.gugugaga.app.player.StrmSettings
+import com.gugugaga.app.session.AppSession
+import com.gugugaga.app.settings.playbackPrefs
+import com.gugugaga.app.settings.PerfPref
+import com.gugugaga.app.settings.uiSettings
+import com.gugugaga.app.ui.LocalGraph
+import com.gugugaga.danmaku.heat.HeatFilter
+import com.gugugaga.danmaku.match.embyLocalKey
+import com.gugugaga.danmaku.render.Tier
+import com.gugugaga.danmaku.settings.parseDanmakuPrefsFromBlob
+import com.gugugaga.danmaku.ui.rememberDanmakuHeat
+import com.gugugaga.ds.theme.GuguTheme
+import com.gugugaga.ds.theme.UiMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+
+
+
+
+
+
+
+
+
+
+
+
+@Stable
+class PlaySession internal constructor(
+    val controller: PlayController,
+    val platform: PlayerPlatform,
+    val prefs: PlayerPrefsStore,
+
+    val exit: () -> Unit,
+
+    val homeClient: PlayerClient = controller.currentClient,
+
+    val homeItemId: String = controller.currentItemId,
+
+    first: PlayRequest? = null,
+) {
+
+    private val remotes = HashMap<PlayerClient, RemoteSource>()
+
+    internal fun register(client: PlayerClient, source: RemoteSource) {
+        remotes[client] = source
+    }
+
+
+
+
+
+    val remote: RemoteSource? get() = remotes[controller.currentClient]
+
+
+    var notice: Notice? by mutableStateOf(null)
+        internal set
+
+
+    var noticeSeq: Int by mutableIntStateOf(0)
+        private set
+
+
+    var noticeShowing: Boolean by mutableStateOf(false)
+        internal set
+
+
+    var sleepEnded: Boolean by mutableStateOf(false)
+        private set
+
+    fun clearSleepEnded() {
+        sleepEnded = false
+
+        if (sleepTimerLine(notice) == SLEEP_ENDED_LINE) {
+            notice = null
+            flashedSeq = noticeSeq
+        }
+    }
+
+
+    internal var flashedSeq: Int = 0
+
+
+    fun post(n: Notice) {
+        notice = n
+        noticeSeq++
+        if (sleepTimerLine(n) == SLEEP_ENDED_LINE) sleepEnded = true
+
+        if (sleepTimerLine(n) != null) wantPlay = null
+    }
+
+
+    var flashText: String? = null
+        private set
+
+
+    fun flash(text: String) {
+        flashText = text
+        post(Notice(com.gugugaga.app.player.NoticeTone.Info, text))
+    }
+
+
+    private class WantPlay(val itemId: String) {
+        var stopped = false
+        var resumed = false
+    }
+
+
+    private var wantPlay: WantPlay? = null
+
+
+    var asked: PlayRequest? by mutableStateOf(first)
+        private set
+
+
+
+
+
+
+
+    internal fun changeItem(req: PlayRequest) {
+        val before = controller.value
+        val stopped = before.phase != com.gugugaga.app.player.PlayPhase.Ended && (before.paused || controller.engineFlow.value?.clock?.value?.paused == true)
+        controller.changeItem(req)
+        val now = controller.value
+        if (now.itemId == before.itemId) return
+        asked = req
+        wantPlay = if (stopped && now.switching != null) WantPlay(req.itemId) else null
+
+        noticeSeq++
+        flashedSeq = noticeSeq
+    }
+
+
+
+
+
+
+    internal suspend fun followWantPlay() {
+        controller.snapshot.collect { s ->
+            val want = wantPlay ?: return@collect
+            if (s.paused) want.stopped = true else if (want.stopped) want.resumed = true
+            when {
+                s.itemId != want.itemId || s.phase == com.gugugaga.app.player.PlayPhase.Error -> wantPlay = null
+                want.resumed && s.paused -> wantPlay = null
+                s.holding -> {
+                    wantPlay = null
+                    controller.play()
+                }
+                s.switching == null && s.phase == com.gugugaga.app.player.PlayPhase.Ready -> {
+                    wantPlay = null
+                    if (s.paused) controller.play()
+                }
+            }
+        }
+    }
+
+
+    private var moved: String? = null
+    private var seenAt: Pair<String, Double>? = null
+
+    internal suspend fun followMoved() {
+        controller.clock.collect {
+            val s = controller.value
+            if (s.phase != com.gugugaga.app.player.PlayPhase.Ready || s.switching != null || s.holding) return@collect
+            val at = controller.engineFlow.value?.clock?.value?.positionMs ?: return@collect
+            val last = seenAt
+            if (last == null || last.first != s.itemId) seenAt = s.itemId to at else if (at != last.second) moved = s.itemId
+        }
+    }
+
+
+    private val unplayed: Boolean
+        get() = controller.value.itemId.let { id -> moved.let { it != null && it != id } && asked?.itemId == id }
+
+
+    fun positionMs(): Long = if (unplayed) 0L else controller.positionMs().toLong()
+
+
+
+
+
+    fun retry() {
+        val req = asked
+        if (req == null || !unplayed || controller.value.phase != com.gugugaga.app.player.PlayPhase.Error) return controller.retry()
+        controller.switchServer(controller.currentClient, req.copy(startMs = req.startMs ?: -1L), why = "重试")
+    }
+
+
+    internal var ahead: com.gugaart.ui.subtitle.SubtitleAhead? = null
+
+
+    var subtitleWhy: String? by mutableStateOf(null)
+        internal set
+
+
+    private val userChosenSources = HashSet<String>()
+
+    internal fun markSubtitleChosen(itemId: String, sourceId: String?) {
+        if (sourceId != null) userChosenSources += "$itemId|$sourceId"
+    }
+
+    internal fun hasUserChosenSubtitle(itemId: String, sourceId: String?): Boolean =
+        sourceId != null && "$itemId|$sourceId" in userChosenSources
+
+
+    internal var onSubtitleChosen: ((Int?) -> Unit)? = null
+
+
+    internal var onSubtitleAdded: (() -> Unit)? = null
+
+
+    fun chooseSubtitle(index: Int?) {
+        val snap = controller.value
+        markSubtitleChosen(snap.itemId, snap.resolved?.mediaSource?.id)
+        controller.selectSubtitle(index)
+        subtitleWhy = "手动"
+        onSubtitleChosen?.invoke(index)
+
+        if (index != null && index == secondSubtitleIndex) secondSubtitleIndex = null
+    }
+
+
+    var secondSubtitleIndex: Int? by mutableStateOf(null)
+        internal set
+
+
+    internal var secondChosenFor: String? = null
+
+
+    internal var onSecondSubtitleChosen: ((Int?) -> Unit)? = null
+
+
+    fun chooseSecondSubtitle(index: Int?) {
+        val s = controller.value
+        secondChosenFor = s.itemId + "|" + s.resolved?.mediaSource?.id
+        secondSubtitleIndex = index
+        onSecondSubtitleChosen?.invoke(index)
+    }
+
+
+    internal var timing: SubtitleTimingSync? = null
+
+
+    fun setSubtitleTiming(ms: Long) {
+        val v = ms.coerceIn(-SUBTITLE_TIMING_LIMIT_MS, SUBTITLE_TIMING_LIMIT_MS)
+        controller.setSubtitleDelay(v)
+        val s = controller.value
+        timing?.remember(s.itemId, s.sourceId, s.subtitleIndex, v)
+    }
+
+
+    fun stepSubtitleTiming(deltaMs: Long) = setSubtitleTiming(subtitleTimingNext(controller.value.subtitleDelayMs, deltaMs))
+}
+
+
+
+
+
+val LocalPlayerClientOverride = staticCompositionLocalOf<((AppSession) -> PlayerClient)?> { null }
+
+
+
+
+
+val LocalDanmakuSlotOverride = staticCompositionLocalOf<(@Composable (com.gugugaga.app.player.DanmakuHost, androidx.compose.ui.Modifier) -> Unit)?> { null }
+
+
+
+
+
+val LocalPlaySessionSink = staticCompositionLocalOf<((PlaySession) -> Unit)?> { null }
+
+
+val LocalPlayerDanmakuSink = staticCompositionLocalOf<((com.gugugaga.app.player.PlayerDanmaku) -> Unit)?> { null }
+
+
+
+
+
+
+@Composable
+fun rememberPlaySession(route: Route.Play): PlaySession? {
+    val g = LocalGraph.current
+    val platform = g.deps.player ?: return null
+    val session by g.session.session.collectAsState()
+
+    val tvboxRoute = com.gugaart.ui.tvbox.TvBoxRef.isTvBox(route.id)
+    val s = session
+    if (s == null && !tvboxRoute) return null
+    val scope = rememberCoroutineScope()
+    val prefs = remember { PlayerPrefsStore(g.deps.local) }
+    val clientOverride = LocalPlayerClientOverride.current
+
+    val restartTick = PlayerRestart.tick
+    val play = remember(s?.client, restartTick) {
+        var holder: PlaySession? = null
+        val restart = if (restartTick > 0) PlayerRestart.take() else null
+
+
+        var inUse: PlayerClient? = null
+
+        val ahead = if (clientOverride != null || com.gugaart.ui.subtitle.SubtitleAhead.off) null else com.gugaart.ui.subtitle.SubtitleAhead(scope) { id ->
+            inUse?.let { c -> com.gugaart.ui.subtitle.findAhead(g, holder?.controller?.currentClient ?: c, holder?.remote?.client ?: s?.client, id) }
+        }
+        val emby: PlayerClient = if (s == null) com.gugaart.ui.tvbox.TvBoxPlayerClient() else clientOverride?.invoke(s) ?: EmbyPlayerClient(s.client)
+        val home: PlayerClient = if (s == null) emby else com.gugaart.ui.subtitle.SubtitleAwareClient(
+            if (com.gugaart.ui.download.Downloads.available) com.gugaart.ui.download.DownloadedPlayerClient(emby, s.serverId, s.userId) else emby,
+            ahead, SUBTITLE_WAIT_MS,
+        )
+
+
+        val handoff = RemotePlay.take(route.id) ?: com.gugaart.ui.data.RemoteRef.parse(route.id)?.let { ref ->
+            RemoteHandoff(route.id, ref.serverId, com.gugaart.ui.data.RemoteBrowse.nameOf(ref.serverId), ref.itemId, route.mediaSourceId, route.startMs)
+        }
+        val remoteClient = handoff?.let { com.gugaart.ui.data.OtherServers.poolFor(g).clientNow(it.serverId) }
+        val remote = if (handoff != null && remoteClient != null) RemoteSource(handoff.serverId, handoff.serverName, handoff.itemId, route.id, remoteClient) else null
+        val remotePlayer = remote?.let { RemotePlay.playerClientOf(it.client) }
+
+        val tvbox = if (com.gugaart.tvbox.TvBoxFeature.enabled && tvboxRoute) {
+            com.gugaart.ui.tvbox.TvBoxHub.bind(g)
+            com.gugaart.ui.tvbox.TvBoxHistory.playerOpened()
+            com.gugaart.ui.subtitle.SubtitleAwareClient(com.gugaart.ui.tvbox.TvBoxPlayerClient(), ahead, TVBOX_SUBTITLE_WAIT_MS)
+        } else null
+        inUse = tvbox ?: remotePlayer ?: home
+        val filmItem = if (remote != null) route.id else restart?.itemId ?: route.id
+        val filmEngine = EngineMemory(g.deps.local).get(filmItem, g.queries.cachedItem(filmItem)?.seriesId)
+        val first = restart ?: (if (remote != null && handoff != null) PlayRequest(remote.itemId, handoff.mediaSourceId, handoff.startMs) else null)
+            ?: PlayRequest(route.id, route.mediaSourceId, route.startMs, route.audio, route.subtitle)
+        val controller = PlayController(
+            PlayerDeps(
+                client = inUse,
+                platform = platform,
+                playback = { playbackFor(g.settings.value, filmEngine) },
+                strm = { StrmSettings.of(g.settings.value) },
+                prefs = prefs,
+                scope = scope,
+                appScope = g.scope,
+                notify = { n -> holder?.post(n) },
+
+                systemProxy = { withContext(Dispatchers.Default) { detectSystemProxy() } },
+                resolveRedirect = { u, h, p -> g.strmRedirects.resolve(u, h, p) },
+
+                rewriter = platform.urlRewriter.takeIf { it.active } ?: com.gugugaga.app.accel.AcceleratorUrlRewriter(g.accelerator, g.log),
+
+                onNavigate = { item ->
+                    g.queue.nowPlaying(item.id)
+                    g.nav.replace(Route.Play(com.gugaart.ui.data.RemoteBrowse.wrap(g.nav, item.id)))
+
+
+                    if (AudioOnly.on) holder?.changeItem(PlayRequest(item.id))
+                },
+                onStartup = { r ->
+                    g.startupLog.add(r)
+                    g.log.add("perf", r.line())
+                    g.log.add("perf", r.timingLine())
+                },
+
+                cachedItem = { id -> if (holder?.remote != null) null else g.queries.cachedItem(id) },
+                parallelStart = g.playerParallelStart,
+
+                prefetchedPlayback = { o, caps ->
+                    if (s == null || tvbox != null) null
+                    else if (com.gugaart.ui.download.Downloads.playable(s.serverId, s.userId, o.itemId) != null) null
+                    else g.playbackPrefetch.consume("${s.serverId}|${s.userId}", o, caps)?.let { r -> (home as? com.gugaart.ui.subtitle.SubtitleAwareClient)?.withAhead(r, o.itemId) ?: r }
+                },
+                log = { level, message -> g.log.add(level, message) },
+                scrubDwellMs = { g.scrubDwellMs },
+
+                onlineMarkers = if (tvbox != null) null else com.gugugaga.app.player.OnlineMarkersSource::fetch,
+            ),
+            first,
+        )
+        var session: PlaySession? = null
+        PlaySession(controller, platform, prefs, exit = {
+
+
+            val onRemote = session?.remote != null
+            val t = playerBackTarget(g.nav.routes(), if (onRemote) null else controller.value.item, if (onRemote) route.id else controller.currentItemId)
+            if (t != null) g.nav.replace(t) else if (!g.nav.pop()) g.nav.replace(Route.Item(if (onRemote) route.id else controller.currentItemId))
+        }, homeClient = home, homeItemId = route.id, first = first).also {
+            session = it
+            it.ahead = ahead
+            if (remote != null && remotePlayer != null) it.register(remotePlayer, remote)
+            holder = it
+            controller.start()
+        }
+    }
+
+    val chrome = com.gugaart.ui.screens.LocalChrome.current
+    LaunchedEffect(play) {
+
+        var wasEnded = false
+        play.controller.snapshot.collect { snap ->
+            if (chrome.resumeHidden.containsKey(snap.itemId)) chrome.resumeHidden.remove(snap.itemId)
+            val ended = snap.phase == com.gugugaga.app.player.PlayPhase.Ended
+            if (wasEnded && !ended) play.clearSleepEnded()
+            wasEnded = ended
+        }
+    }
+    LaunchedEffect(play) { play.followWantPlay() }
+    LaunchedEffect(play) { play.followMoved() }
+    DisposableEffect(play) {
+        onDispose {
+
+            com.gugaart.ui.cast.Cast.stop(g.scope, play, resume = false)
+            play.controller.dispose()
+        }
+    }
+
+
+    if (clientOverride == null) LaunchedEffect(play) {
+        com.gugaart.ui.trakt.TraktService.bind(g)
+        com.gugaart.ui.trakt.TraktService.follow(play.controller) { id, item ->
+
+            if (com.gugaart.ui.tvbox.TvBoxRef.parse(id) != null) com.gugaart.ui.trakt.tvboxScrobbleTarget(com.gugaart.ui.tvbox.tvboxIdentified(id, item))
+            else (play.remote?.client ?: s?.client)?.let { com.gugaart.ui.trakt.resolveScrobbleTarget(it, id, item) }
+        }
+    }
+
+    val gugaPrefs = rememberUpdatedState(com.gugaart.ui.mascot.LocalGugaPrefs.current)
+    val memory = remember { SubtitleMemory(g.deps.local) }
+    val explicit = rememberUpdatedState(route.subtitle != null)
+    LaunchedEffect(play) {
+        fun tracksOf(snap: com.gugugaga.app.player.PlayerSnapshot): List<SubTrack> {
+            val emby = snap.resolved?.mediaSource?.mediaStreams.orEmpty().filter { it.type == "Subtitle" }
+            if (emby.isNotEmpty()) {
+                return emby.map { SubTrack(it.index, it.language, it.title ?: it.displayTitle, it.isExternal == true, it.isDefault == true) }
+            }
+
+            return knownTracks(play.controller.engineFlow.value?.tracks?.value)?.subtitle.orEmpty().filter { !it.external }
+                .mapIndexed { i, t -> SubTrack(i, t.lang, t.label, false, t.isDefault) }
+        }
+        fun keyOf(snap: com.gugugaga.app.player.PlayerSnapshot): String = snap.item?.seriesId ?: snap.itemId
+        play.onSubtitleAdded = { memory.forgetOff(keyOf(play.controller.value)) }
+        play.onSubtitleChosen = { index ->
+            val snap = play.controller.value
+            memory.put(keyOf(snap), SubChoice.of(tracksOf(snap).firstOrNull { it.index == index } ?: quietTrack(snap, index)))
+        }
+
+        fun found(snap: com.gugugaga.app.player.PlayerSnapshot): Int? {
+            val r = snap.resolved ?: return null
+            val item = snap.item ?: return null
+            val a = play.ahead?.now(snap.itemId) ?: return null
+            if (com.gugaart.ui.subtitle.quietSubtitles(r).none { it.index == a.quietIndex }) return null
+            if (!com.gugaart.ui.subtitle.missingAllowed(g, item)) return null
+            if (com.gugaart.ui.subtitle.missingSkipWhy(com.gugaart.ui.subtitle.missingFactsNow(g, item, r.mediaSource)) != null) return null
+            return a.quietIndex.takeIf { com.gugaart.ui.subtitle.subtitleFits(a.found.cues, com.gugaart.ui.subtitle.durationOf(play)) }
+        }
+        val pickedNonEmpty = HashSet<String>()
+        val pickedAny = HashSet<String>()
+
+        val reported = play.controller.engineFlow.flatMapLatest { it?.tracks ?: flowOf(null) }
+        combine(play.controller.snapshot, reported) { snap, _ -> snap }.collect { snap ->
+            val resolved = snap.resolved ?: return@collect
+            snap.item ?: return@collect
+            if (snap.phase != com.gugugaga.app.player.PlayPhase.Ready) return@collect
+            val sourceKey = snap.itemId + "|" + com.gugaart.ui.subtitle.subtitleSourceKey(resolved)
+            if (play.hasUserChosenSubtitle(snap.itemId, resolved.mediaSource.id)) return@collect
+            if (com.gugaart.ui.subtitle.SubtitleSearchBoard.pinned == snap.itemId) return@collect
+            if (sourceKey in pickedNonEmpty) return@collect
+            val tracks = tracksOf(snap)
+            val embyHasSubs = resolved.mediaSource.mediaStreams.any { it.type == "Subtitle" }
+            val engineTracksReported = knownTracks(play.controller.engineFlow.value?.tracks?.value) != null
+
+            if (!embyHasSubs && !engineTracksReported && (snap.framedItemId != snap.itemId || sourceKey in pickedAny)) return@collect
+            pickedAny += sourceKey
+            if (embyHasSubs || tracks.isNotEmpty() || engineTracksReported) pickedNonEmpty += sourceKey
+            if (explicit.value) {
+                play.subtitleWhy = null
+                return@collect
+            }
+            val langs = com.gugaart.ui.data.effectiveSubtitleLangs(
+                g.settings.value.playbackPrefs.subtitleLangs,
+                gugaPrefs.value.subLangsSeeded,
+            )
+            val pick = pickSubtitle(
+                gugaPrefs.value.subtitleDefault,
+                langs,
+                memory.get(keyOf(snap)),
+                tracks,
+            )
+            val own = if (pick.index == null && tracks.isEmpty()) found(snap) else null
+            play.subtitleWhy = if (own != null) "自动" else pick.why
+            val to = own ?: pick.index
+            if (snap.subtitleIndex != to) play.controller.selectSubtitle(to)
+        }
+    }
+
+
+    LaunchedEffect(play) {
+        val reported = play.controller.engineFlow.flatMapLatest { it?.tracks ?: flowOf(null) }
+        combine(play.controller.snapshot, reported) { snap, t -> lostSubtitle(snap, t) }.distinctUntilChanged().collectLatest { lost ->
+            if (lost == null) return@collectLatest
+            for (wait in LOST_WAIT_MS) {
+                delay(wait)
+                play.controller.selectSubtitle(lost.index)
+            }
+            g.log.add("perf", "字幕选了 ${LOST_WAIT_MS.size} 次，内核还是没说选上了")
+        }
+    }
+
+    val timingMemory = remember { SubtitleTimingMemory(g.deps.local) }
+    LaunchedEffect(play) {
+        val sync = SubtitleTimingSync(timingMemory)
+        play.timing = sync
+        play.controller.snapshot.collect { snap ->
+            if (snap.phase != com.gugugaga.app.player.PlayPhase.Ready) return@collect
+            sync.restore(snap.itemId, snap.sourceId, snap.subtitleIndex, snap.subtitleDelayMs)?.let(play.controller::setSubtitleDelay)
+        }
+    }
+
+
+    if (clientOverride == null) com.gugaart.ui.subtitle.RememberAutoBest(play, explicit = route.subtitle != null)
+    if (clientOverride == null) DrawPackedSubtitles(play)
+    val sink = LocalPlaySessionSink.current
+    SideEffect { sink?.invoke(play) }
+    LaunchedEffect(play, route) {
+
+        if (play.remote?.homeItemId == route.id) return@LaunchedEffect
+
+        play.changeItem(PlayRequest(com.gugaart.ui.data.RemoteRef.plain(route.id), route.mediaSourceId, route.startMs, route.audio, route.subtitle))
+    }
+
+    LaunchedEffect(route.id) { if (g.queue.current != null && g.queue.playingId != com.gugaart.ui.data.RemoteRef.plain(route.id)) g.queue.clear() }
+    return play
+}
+
+
+private const val SUBTITLE_WAIT_MS = 1_800L
+private const val TVBOX_SUBTITLE_WAIT_MS = 6_000L
+
+
+
+
+
+internal fun knownTracks(t: com.gugugaga.app.player.PlayerTracks?): com.gugugaga.app.player.PlayerTracks? =
+    t?.takeIf { it.audio.isNotEmpty() || it.video.isNotEmpty() || it.subtitle.any { s -> !s.external } }
+
+
+fun gugaDanmakuTier(perf: PerfPref, mode: UiMode): Tier = when (perf) {
+    PerfPref.Low -> Tier.Low
+    PerfPref.Mid -> Tier.Mid
+    PerfPref.High -> Tier.High
+    PerfPref.Auto -> if (mode == UiMode.Desktop) Tier.High else Tier.Mid
+}
+
+
+
+
+
+
+@Composable
+fun rememberGugaDanmaku(play: PlaySession): PlayerDanmaku {
+    val g = LocalGraph.current
+    val controller = play.controller
+    val scope = rememberCoroutineScope()
+    val mode = GuguTheme.dimens.mode
+
+    val matchInput = remember(controller) {
+        val asked = HashMap<String, com.gugugaga.core.DanmakuMatchInput>()
+        val ask: suspend (String) -> com.gugugaga.core.DanmakuMatchInput = ask@{ id ->
+            asked[id]?.let { return@ask it }
+            val input =
+                if (com.gugaart.ui.tvbox.TvBoxRef.isTvBox(id)) {
+
+
+
+                    com.gugaart.ui.tvbox.tvboxDanmakuMatchInput(play.controller.currentClient, id).also { DanmakuSeasonGuard.record(id, it, com.gugaart.ui.tvbox.tvboxSeasonFacts(id)) }
+                } else {
+
+                    val client = play.remote?.client ?: g.session.session.value?.client ?: error("没有会话")
+                    val input = client.getDanmakuMatchInputWithSeasons(id)
+
+                    DanmakuSeasonGuard.record(id, input, runCatching { DanmakuSeasonFacts.of(client, input) }.getOrNull())
+                    input
+                }
+            input.also { asked[id] = it }
+        }
+        ask
+    }
+    val localKey: (String) -> String? = { id ->
+
+        val server = if (com.gugaart.ui.tvbox.TvBoxRef.isTvBox(id)) "tvbox" else g.session.session.value?.serverId.orEmpty()
+        embyLocalKey(server, id).takeIf { it.isNotEmpty() }
+    }
+    val d = remember(controller) {
+        PlayerDanmaku(
+            scope, g.settings, play.prefs, g.danmaku,
+            matchInput = matchInput,
+            mode = mode,
+            tier = gugaDanmakuTier(g.settings.value.uiSettings.perf, mode),
+            dprCap = if (mode == UiMode.Tv) 1.0 else 3.0,
+            openSettings = { g.nav.navigate(Route.Settings("danmaku")) },
+            localKey = localKey,
+            log = { level, message -> g.log.add(level, message) },
+            perf = { message -> g.log.add("perf", message) },
+        )
+    }
+    DisposableEffect(d) { onDispose { d.dispose() } }
+    DisposableEffect(d) {
+        val session = DanmakuFinderSession(
+            matcher = { g.danmaku.matcher(d.prefsNow().sourcePriority) },
+            book = { serverDanmakuBook(g) },
+            input = matchInput,
+            localKey = localKey,
+            log = { g.log.add("info", it) },
+            scope = scope,
+            trace = { g.log.add("perf", "弹幕：$it") },
+            playing = { controller.value.itemId },
+        )
+        DanmakuFinder.session = session
+        onDispose { if (DanmakuFinder.session === session) DanmakuFinder.session = null }
+    }
+    LocalPlayerDanmakuSink.current?.let { sink -> androidx.compose.runtime.LaunchedEffect(d) { sink(d) } }
+    val settings by g.settings.state.collectAsState()
+    val prefs = remember(settings) { parseDanmakuPrefsFromBlob(settings) }
+    val pp by play.prefs.state.collectAsState()
+    SideEffect { d.playerPrefs = pp }
+
+
+    if (mode == UiMode.Tv) RememberDanmakuBudget(controller, d, prefs.render.enabled) { g.log.add("perf", it) }
+
+    val itemId by remember(controller) { controller.snapshot.map { it.itemId }.distinctUntilChanged() }.collectAsState(controller.value.itemId)
+    LaunchedEffect(d, itemId) { d.onItem(itemId) }
+    LaunchedEffect(d, itemId, prefs.render.enabled, prefs.autoMatch) {
+
+        val shown = itemId?.takeIf { prefs.render.enabled && prefs.autoMatch }?.let { DanmakuFinder.before(d, it) } ?: false
+        if (!shown) d.autoStart(prefs.render.enabled, prefs.autoMatch)
+    }
+
+    val engine by controller.engineFlow.collectAsState()
+    LaunchedEffect(engine) {
+        engine?.events?.collect { e -> if (e is PlayerEvent.Seeked && !controller.isHolding) d.layer.seeked(e.positionMs) }
+    }
+
+    val clockDuration by remember(controller) { controller.clock.map { it.durationMs }.distinctUntilChanged() }.collectAsState(controller.clock.value.durationMs)
+    val duration = clockDuration.takeIf { it > 0 } ?: controller.value.resolved?.durationMs?.toDouble() ?: 0.0
+    val render = prefs.render
+    val heat = rememberDanmakuHeat(
+        items = d.items,
+        active = render.enabled && pp.heatmap,
+        filter = HeatFilter(render.modes, render.blockWords),
+        offsetMs = render.offsetMs,
+        durationMs = duration,
+        buckets = d.heatBuckets,
+    )
+    SideEffect { d.heat = heat }
+    return d
+}
+
+private val LOST_WAIT_MS = longArrayOf(500, 1_500, 4_000)
+
+
+internal data class LostSubtitle(val itemId: String, val index: Int)
+
+
+
+
+
+internal fun lostSubtitle(snap: com.gugugaga.app.player.PlayerSnapshot, tracks: com.gugugaga.app.player.PlayerTracks?): LostSubtitle? {
+    val index = snap.subtitleIndex ?: return null
+    val engine = snap.engineId?.takeIf { it == com.gugugaga.core.EngineId.Exoplayer || it == com.gugugaga.core.EngineId.Mpv } ?: return null
+    if (snap.phase != com.gugugaga.app.player.PlayPhase.Ready) return null
+    if (snap.switching != null || snap.framedItemId != snap.itemId) return null
+    val subs = tracks?.subtitle.orEmpty()
+    if (subs.isEmpty() || subs.any { it.selected }) return null
+    val r = snap.resolved ?: return null
+    val plan = com.gugugaga.app.player.Tracks.planSubtitleSwitch(r.mediaSource, r, engine, index)
+    return if (plan.reload || plan.engineId == null) null else LostSubtitle(snap.itemId, index)
+}

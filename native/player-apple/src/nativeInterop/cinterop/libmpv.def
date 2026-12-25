@@ -1,0 +1,7 @@
+
+
+
+
+package = mpv
+headers = mpv/client.h mpv/render.h
+headerFilter = mpv/**

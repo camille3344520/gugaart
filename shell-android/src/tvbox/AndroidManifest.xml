@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+
+
+        <service
+            android:name="com.gugaart.tvbox.spider.SpiderService"
+            android:process=":spider"
+            android:exported="false" />
+
+
+
+        <activity
+            android:name="com.gugaart.tvbox.spider.SpiderDialogActivity"
+            android:process=":spider"
+            android:taskAffinity="${applicationId}.spider"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|smallestScreenSize" />
+    </application>
+</manifest>
