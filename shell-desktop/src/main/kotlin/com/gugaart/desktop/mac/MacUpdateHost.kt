@@ -41,7 +41,7 @@ internal class MacUpdateHost(
     override suspend fun install(asset: ReleaseAsset, target: DownloadTarget): InstallOutcome {
         val dmg = File(target.path)
         val exists = withContext(Dispatchers.IO) { dmg.isFile && dmg.length() > 0 }
-        if (!exists) return InstallOutcome.Failed("下载的文件不见了，请重试")
+        if (!exists) return InstallOutcome.Failed("安装包不存在，请重新下载")
         if (!dmg.extension.equals("dmg", ignoreCase = true)) return InstallOutcome.Failed("更新包不是 .dmg，无法打开")
         try {
             withContext(Dispatchers.IO) { launch(openCommand(dmg)) }

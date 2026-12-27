@@ -98,9 +98,9 @@ import kotlinx.coroutines.flow.first
 private data class PhoneDetailWhy(val title: String, val line: String)
 
 
-internal fun phoneDetailWhy(raw: String?): String = raw?.trim()?.takeIf { it in OWN_WORDS } ?: "站点出错了"
+internal fun phoneDetailWhy(raw: String?): String = raw?.trim()?.takeIf { it in OWN_WORDS } ?: "站点访问失败"
 
-private val OWN_WORDS = setOf("站点上找不到这部片", "站点没有回应", "站点没给能放的线路")
+private val OWN_WORDS = setOf("站点未收录此影片", "站点无响应", "站点未提供可播放线路")
 
 @Composable
 fun TvBoxPhoneDetail(ref: TvBoxRef, today: Today) {
@@ -125,7 +125,7 @@ private fun PhoneVodDetail(ref: TvBoxRef) {
         busy = true
         if (!ready) {
             if (failed != null && reread == attempt) {
-                why = PhoneDetailWhy("订阅没读出来", failed.reason)
+                why = PhoneDetailWhy("订阅加载失败", failed.reason)
                 busy = false
             } else {
                 reread = attempt
@@ -141,12 +141,12 @@ private fun PhoneVodDetail(ref: TvBoxRef) {
                 g.nav.replace(Route.Item(used.routeId))
                 return@LaunchedEffect
             }
-            if (d == null) why = PhoneDetailWhy("这部片没打开", phoneDetailWhy(reason))
+            if (d == null) why = PhoneDetailWhy("影片加载失败", phoneDetailWhy(reason))
             d
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            why = PhoneDetailWhy("这部片没打开", "站点出错了")
+            why = PhoneDetailWhy("影片加载失败", "站点访问失败")
             null
         }
         detail = got
@@ -174,7 +174,7 @@ private fun PhoneVodDetail(ref: TvBoxRef) {
     var image by remember(ref.item) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(image) { chrome.spot = image?.spot() }
     val late = rememberLate(d == null && busy, 150)
-    val opening = TvBoxElsewhere.progress(ref)?.let { "正在别的站找 · 问了 ${it.done} / ${it.total} 个" } ?: if (ready) "正在打开" else "正在读订阅"
+    val opening = TvBoxElsewhere.progress(ref)?.let { "正在查找其他站点 · ${it.done} / ${it.total}" } ?: if (ready) "正在加载" else "正在加载订阅"
     Box(Modifier.fillMaxSize().testTag("tvbox-phone-detail")) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
             PhoneHero(art, heroH, name, d, look, noPicture = rememberIssueSeed() == null && rememberLate(image == null, 1_500), onImage = { image = it })
@@ -185,8 +185,8 @@ private fun PhoneVodDetail(ref: TvBoxRef) {
                 w != null -> PhoneNotice(
                     "tvbox-detail-error", if (pic == null) "摊手" else null, w.title, w.line, Modifier.padding(top = 16.dp),
                     busy = if (!busy) null else opening,
-                    action = "再试一次", onAction = { attempt++ },
-                    other = if (name != null) "搜这部片" else null, onOther = { name?.let { g.nav.navigate(Route.Search(it)) } },
+                    action = "重试", onAction = { attempt++ },
+                    other = if (name != null) "搜索此影片" else null, onOther = { name?.let { g.nav.navigate(Route.Search(it)) } },
                 )
                 else -> PhoneMainWait(if (!late) null else opening, busy = true, Modifier.padding(horizontal = dimens.margin).padding(top = BUTTON_TOP).typeset(0))
             } }
@@ -303,8 +303,8 @@ private fun PhoneDetailBody(ref: TvBoxRef, d: TvVodDetail, scroll: ScrollState, 
     val main = side.padding(top = BUTTON_TOP).typeset(0)
     when {
         button.canPlay && !late -> PhoneMainButton(button.label + (at?.let { " · " + Rules.clock(it) } ?: ""), if (at == null) 0f else watch?.durationMs?.takeIf { it > 0 }?.let { at.toFloat() / it } ?: 0f, { button.onClick(g) }, main)
-        work.loading || late -> PhoneMainWait(if (searching) "正在找别的来源" else null, busy = true, main)
-        else -> PhoneMainWait("站点没给能放的线路", busy = false, main)
+        work.loading || late -> PhoneMainWait(if (searching) "正在查找其他来源" else null, busy = true, main)
+        else -> PhoneMainWait("站点未提供可播放线路", busy = false, main)
     }
 
 
@@ -339,7 +339,7 @@ private fun PhoneAbout(d: TvVodDetail, modifier: Modifier, head: Boolean = false
     )
     if (fold.text.isEmpty() && people.isEmpty()) return
     Column(modifier.fillMaxWidth().testTag("tvbox-about")) {
-        if (head) PhoneHead(if (fold.text.isEmpty()) "演职员" else "简介", Modifier.padding(bottom = 14.dp))
+        if (head) PhoneHead(if (fold.text.isEmpty()) "演职人员" else "简介", Modifier.padding(bottom = 14.dp))
         Overview(fold)
         for ((i, p) in people.withIndex()) Row(Modifier.fillMaxWidth().padding(top = if (i == 0 && fold.text.isEmpty()) 0.dp else if (i == 0) 16.dp else 6.dp)) {
             BasicText(p.first, Modifier.width(44.dp), style = Guga.song(14.sp, color = colors.dim, lineHeight = 22.sp), maxLines = 1)
@@ -372,7 +372,7 @@ private fun PhoneLines(ref: TvBoxRef, work: TvBoxWorkState, target: Int?, modifi
         val press = rememberPressState()
         Row(
             Modifier.fillMaxWidth().heightIn(min = TvBoxPhoneSpec.LINE)
-                .then(if (choice) Modifier.pressable(press, label = if (open) "收起线路" else "换线路") { if (open) close() else open = true } else Modifier)
+                .then(if (choice) Modifier.pressable(press, label = if (open) "收起线路" else "切换线路") { if (open) close() else open = true } else Modifier)
                 .testTag("tvbox-line-pick").pressGraphics(press),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -386,7 +386,7 @@ private fun PhoneLines(ref: TvBoxRef, work: TvBoxWorkState, target: Int?, modifi
                     list.line(lock) != null -> BasicText(tvboxLockLabel(list, lock), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     else -> {
                         val keep = auto?.keep.orEmpty()
-                        val who = auto?.note.orEmpty().removePrefix("现在").removeSuffix(keep).trim()
+                        val who = auto?.note.orEmpty().removePrefix("当前").removeSuffix(keep).trim()
 
                         BasicText(listOf("自动", who).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.weight(1f, fill = false), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (keep.isNotEmpty()) BasicText(" $keep", style = style, maxLines = 1)
@@ -430,7 +430,7 @@ private fun PhoneLineBack(title: String, onBack: () -> Unit) {
     val colors = Guga.colors
     val press = rememberPressState()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = TvBoxPhoneSpec.LINE).pressable(press, label = "退回线路", onClick = onBack).testTag("tvbox-line-back").lineBelow().pressGraphics(press),
+        Modifier.fillMaxWidth().heightIn(min = TvBoxPhoneSpec.LINE).pressable(press, label = "返回线路列表", onClick = onBack).testTag("tvbox-line-back").lineBelow().pressGraphics(press),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(GuguIcon.ChevronLeft, colors.spot, 11.dp)
@@ -459,13 +459,13 @@ private fun PhoneLineRow(row: TvBoxLineRow, episode: Int?, onPick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
 
-        Box(Modifier.width(21.dp)) { if (row.kind == TvBoxLineKind.Auto || row.kind == TvBoxLineKind.Site || row.kind == TvBoxLineKind.Line) RadioMark(row.selected) }
+        Box(Modifier.width(21.dp)) { if (row.kind.choice) RadioMark(row.selected) }
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             BasicText(tvboxNameBesideVia(row.name, row.vias), Modifier.weight(1f, fill = false), style = Guga.song(Guga.type.lead, if (row.selected) FontWeight.Black else FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (row.kind != TvBoxLineKind.Auto) ViaTags(row.vias, colors.dim, colors.spot, 11.sp, 19.dp, Modifier.padding(start = 9.dp))
         }
         val note = when {
-            row.missing && episode != null -> "没有第 $episode 集"
+            row.missing && episode != null -> "暂无第 $episode 集"
             row.note.endsWith("›") -> row.note.removeSuffix("›").trim()
             else -> row.note
         }
@@ -565,7 +565,7 @@ private fun PhoneEpisodes(ref: TvBoxRef, work: TvBoxWorkState, resume: TvBoxUnif
             if (on) m.onGloballyPositioned { c -> (c.positionInRoot().y + scroll.value).let { top -> cell = EpisodeSpot(e.number, top, top + c.size.height) } } else m,
             selected = on, dead = e.missing, note = pan,
             size = if (named) 14.sp else if (e.number > 999) 14.sp else 17.sp, lines = if (named) 2 else 1, numeral = !named,
-            label = listOfNotNull(e.label, if (e.missing) "没有资源" else pan?.let { "要登录$it" }).joinToString("，"),
+            label = listOfNotNull(e.label, if (e.missing) "暂无资源" else pan?.let { "需登录$it" }).joinToString("，"),
             tag = if (e.missing) "tvbox-ep-missing" else if (on) "tvbox-ep-on" else "tvbox-ep",
         )
     }
@@ -595,7 +595,7 @@ private fun TvBoxPhonePanFolder(ref: TvBoxRef, today: Today) {
             error = panProblem(e)
             null
         } catch (_: Exception) {
-            error = "目录没打开"
+            error = "目录加载失败"
             null
         }
     }
@@ -609,9 +609,9 @@ private fun TvBoxPhonePanFolder(ref: TvBoxRef, today: Today) {
             Rule(Modifier.padding(top = 12.dp), strong = true)
             val list = files
             when {
-                list == null && error != null -> StateView("tvbox-pan-error", "摊手", "目录没打开", error, action = "再试一次", onAction = { attempt++ })
+                list == null && error != null -> StateView("tvbox-pan-error", "摊手", "目录加载失败", error, action = "重试", onAction = { attempt++ })
                 list == null -> LoadingView(seed = today.day)
-                list.isEmpty() -> StateView("tvbox-pan-empty", "摊手", "这个目录是空的", null)
+                list.isEmpty() -> StateView("tvbox-pan-empty", "摊手", "目录为空", null)
                 else -> {
                     val vids = list.filter { it.isVideo }
                     for ((i, f) in list.withIndex()) {
@@ -632,7 +632,7 @@ private fun TvBoxPhonePanFolder(ref: TvBoxRef, today: Today) {
                         })
                         if (confirm != null && confirm == vi && f.isVideo) {
                             Column(Modifier.padding(vertical = 12.dp)) {
-                                BasicText("要先转存到网盘根目录的「gugaart-temp」，放下一部时清掉上一部。", style = Guga.song(13.5.sp, lineHeight = 21.sp), maxLines = 4)
+                                BasicText("需先转存到网盘根目录的「gugaart-temp」，播放下一部影片时自动删除", style = Guga.song(13.5.sp, lineHeight = 21.sp), maxLines = 4)
                                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Chip("转存并播放", true, { PanAccounts.allowSave(place.kind); confirm = null; play(vi) })
                                     Chip("取消", false, { confirm = null })

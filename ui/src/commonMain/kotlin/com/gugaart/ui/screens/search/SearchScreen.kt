@@ -118,7 +118,7 @@ fun SearchHit<Title>.toTitleHit(): TitleHit =
     if (field == FieldKind.Original) TitleHit(item, null, fieldText, fieldRange) else TitleHit(item, range)
 
 
-const val ORIGINAL_HIT_PREFIX = "原名命中："
+const val ORIGINAL_HIT_PREFIX = "原名："
 
 
 fun originalHitText(hit: TitleHit, color: androidx.compose.ui.graphics.Color): androidx.compose.ui.text.AnnotatedString? {
@@ -242,7 +242,7 @@ suspend fun searchRemote(client: EmbyClient, query: String): RemoteHits {
 
 
 fun searchTally(titles: Int, episodes: Int, people: Int): String {
-    val parts = listOfNotNull("片 $titles".takeIf { titles > 0 }, "单集 $episodes".takeIf { episodes > 0 }, "演员 $people".takeIf { people > 0 })
+    val parts = listOfNotNull("影片 $titles".takeIf { titles > 0 }, "单集 $episodes".takeIf { episodes > 0 }, "演员 $people".takeIf { people > 0 })
     return "${titles + episodes + people} 条结果：" + parts.joinToString(" · ")
 }
 
@@ -340,7 +340,7 @@ fun SearchScreen(initial: String?) {
                         }),
                     )
                 }
-                if (query.isNotEmpty()) TextLink("清除", { query = ""; search.clear(); remoteSettled = "" }, Modifier.padding(start = 12.dp), color = colors.dim)
+                if (query.isNotEmpty()) TextLink("清空", { query = ""; search.clear(); remoteSettled = "" }, Modifier.padding(start = 12.dp), color = colors.dim)
             }
             Rule(strong = true)
             val episodes = snap.episodes
@@ -380,14 +380,14 @@ fun SearchScreen(initial: String?) {
                         }
                         val rest = hits.filter { h -> works.none { it.id == h.title.id } }
                         if (rest.isNotEmpty()) {
-                            SectionHeader("片", "TITLES", Modifier.padding(top = dimens.sectionGap), trailing = "${rest.size}")
+                            SectionHeader("影片", "TITLES", Modifier.padding(top = dimens.sectionGap), trailing = "${rest.size}")
                             for ((i, h) in rest.withIndex()) {
                                 TitleRow(i + 1, h, { e -> openHit(e.id) }) { openHit(h.title.id) }
                                 Rule()
                             }
                         }
                     } else if (hits.isNotEmpty()) {
-                        SectionHeader("片", "TITLES", Modifier.padding(top = 26.dp), trailing = "${hits.size}")
+                        SectionHeader("影片", "TITLES", Modifier.padding(top = 26.dp), trailing = "${hits.size}")
                         BestMatch(hits.first(), { openHit(hits.first().title.id) }, { e -> openHit(e.id) })
                         Rule()
                         for ((i, h) in hits.drop(1).withIndex()) {
@@ -436,7 +436,7 @@ private fun PhoneOtherServers(other: OtherSearchView, startNo: Int, modifier: Mo
     val colors = Guga.colors
     val type = Guga.type
     Column(modifier.testTag("search-other")) {
-        SectionHeader("其它服务器", "OTHER SERVERS", trailing = "${other.hits.size}")
+        SectionHeader("其他服务器", "OTHER SERVERS", trailing = "${other.hits.size}")
         for ((i, h) in other.hits.withIndex()) {
             val t = h.title
             val press = rememberPressState()

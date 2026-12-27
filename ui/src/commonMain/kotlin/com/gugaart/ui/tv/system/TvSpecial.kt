@@ -91,7 +91,7 @@ fun TvSpecialSlip(news: SpecialNews) {
                 BasicText("特别称号", Modifier.background(colors.seal).padding(start = 24.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), style = Guga.song(36.sp, FontWeight.Black, Color.White, letterSpacing = 0.3.em), maxLines = 1)
                 BasicText("SPECIAL · 观影称号", style = Guga.note(22.sp, red, letterSpacing = 0.18.em), maxLines = 1)
                 Spacer(Modifier.weight(1f))
-                BasicText("已拿到 ${owned.size.coerceAtLeast(news.owned)} / ${Specials.COUNT}", style = Guga.song(24.sp, FontWeight.Bold, ink.copy(alpha = 0.7f)), maxLines = 1)
+                BasicText("已获得 ${owned.size.coerceAtLeast(news.owned)} / ${Specials.COUNT}", style = Guga.song(24.sp, FontWeight.Bold, ink.copy(alpha = 0.7f)), maxLines = 1)
             }
             BasicText(specialHead(news, owned), Modifier.padding(start = 48.dp, top = 22.dp), style = Guga.song(26.sp, FontWeight.Bold, red), maxLines = 1)
             if (list.size <= 2) {
@@ -101,7 +101,6 @@ fun TvSpecialSlip(news: SpecialNews) {
                         Column(Modifier.padding(start = 30.dp)) {
                             BasicText(t.title, Modifier.testTag("tv-special-title"), style = Guga.song(56.sp, FontWeight.Black, ink, letterSpacing = 0.06.em), maxLines = 1)
                             BasicText(t.how, Modifier.padding(top = 6.dp), style = Guga.song(28.sp, FontWeight.Bold, ink.copy(alpha = 0.75f)), maxLines = 1)
-                            BasicText(t.line, Modifier.padding(top = 6.dp), style = Guga.song(26.sp, color = ink.copy(alpha = 0.6f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -135,11 +134,11 @@ fun TvSpecialSlip(news: SpecialNews) {
                 Modifier.padding(horizontal = 48.dp).padding(top = 26.dp).fillMaxWidth().drawBehind { drawLine(ink, Offset(0f, 0f), Offset(size.width, 0f), 2.dp.toPx()) }.padding(top = 22.dp, bottom = 34.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BasicText("特别称号看「怎么看的」：凌晨看、连着看、二刷、看恐怖片……「我的」里都列着。", Modifier.weight(1f), style = Guga.song(21.sp, color = ink.copy(alpha = 0.6f)), maxLines = 2)
+                BasicText("特别称号根据观看时间、次数和题材等条件授予", Modifier.weight(1f), style = Guga.song(21.sp, color = ink.copy(alpha = 0.6f)), maxLines = 2)
                 TvGroup("spc", listOf("spc-ok"), default = "spc-ok")
-                TvBlockFocus("spc-ok", { close() }, Modifier.padding(start = 30.dp), label = "收下", kind = TvFocusKind.OnPaper) { focused ->
+                TvBlockFocus("spc-ok", { close() }, Modifier.padding(start = 30.dp), label = "确定", kind = TvFocusKind.OnPaper) { focused ->
                     Box(Modifier.height(70.dp).then(if (focused) Modifier else Modifier.border(2.dp, ink.copy(alpha = 0.5f))).padding(horizontal = 34.dp), contentAlignment = Alignment.Center) {
-                        BasicText(if (news.browse) "好" else "收下", style = Guga.song(27.sp, FontWeight.Bold, if (focused) paper else ink, letterSpacing = 0.06.em), maxLines = 1)
+                        BasicText(if (news.browse) "关闭" else "确定", style = Guga.song(27.sp, FontWeight.Bold, if (focused) paper else ink, letterSpacing = 0.06.em), maxLines = 1)
                     }
                 }
             }

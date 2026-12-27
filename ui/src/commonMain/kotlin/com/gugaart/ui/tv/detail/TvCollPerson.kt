@@ -27,8 +27,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -41,6 +43,7 @@ import com.gugaart.ui.components.rememberCrossfade
 import com.gugaart.ui.components.spot
 import com.gugaart.ui.data.Framing
 import com.gugaart.ui.data.Kind
+import com.gugaart.ui.data.Person
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.data.Title
 import com.gugaart.ui.data.rememberLoad
@@ -56,15 +59,42 @@ import com.gugaart.ui.screens.sets.loadSet
 import com.gugaart.ui.screens.toggleFavorite
 import com.gugaart.ui.screens.togglePlayed
 import com.gugaart.ui.theme.Guga
+import com.gugaart.ui.tv.TvFocusSpec
 import com.gugaart.ui.tv.TvLongPressMenu
 import com.gugaart.ui.tv.TvPage
 import com.gugaart.ui.tv.TvSpec
+import com.gugaart.ui.tv.tv
 import com.gugugaga.app.data.rememberImage
 import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.ds.icons.GuguIcon
 
 
 private fun totalRuntime(sec: Long?): String? = sec?.takeIf { it > 0 }?.let { "共 ${Rules.minutes(it)}" }
+
+
+internal fun wholeInRow(widths: List<Int>, gap: Int, room: Int): Int {
+    var x = 0
+    widths.forEachIndexed { i, w ->
+        x += w + if (i > 0) gap else 0
+        if (x > room) return i
+    }
+    return widths.size
+}
+
+
+@Composable
+private fun rememberWholeCostars(people: List<Person>): List<Person> {
+    val measurer = rememberTextMeasurer()
+    val style = chipText(Color.Unspecified)
+    val density = LocalDensity.current
+    return remember(people, style, density) {
+        with(density) {
+            val around = (TvDetailSpec.CHIP_PAD * 2 + TvDetailSpec.COSTAR_FACE + TvDetailSpec.CHIP_AIR).roundToPx()
+            val widths = people.map { around + measurer.measure(it.name, style, maxLines = 1, softWrap = false).size.width }
+            people.take(wholeInRow(widths, TvDetailSpec.CHIP_GAP.roundToPx(), TvDetailSpec.PERSON_W.roundToPx()))
+        }
+    }
+}
 
 
 fun twoRowEdge(from: String, dir: TvDir, top: String, bottom: String, has: (String) -> Boolean): String? = when {
@@ -82,6 +112,7 @@ fun twoRowEdge(from: String, dir: TvDir, top: String, bottom: String, has: (Stri
 @Composable
 fun TvCollection(set: Title, today: Today) {
     val graph = LocalGraph.current
+    val tv = com.gugaart.ui.wide.LocalWideNav.current.tv
     val chrome = LocalChrome.current
     val colors = Guga.colors
     val groups = remember { TvGroups() }
@@ -115,11 +146,11 @@ fun TvCollection(set: Title, today: Today) {
                 BasicText(set.overview, Modifier.height(132.dp), style = Guga.song(28.sp, FontWeight.SemiBold, lineHeight = 43.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
             } else Spacer(Modifier.height(20.dp))
             TvGroup("cta", listOf("cta-play", "cta-fav", "cta-played"), default = "cta-play")
-            Row(Modifier.padding(top = 28.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Row(Modifier.padding(top = 28.dp), horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
                 val start = data.startWith
                 TvActionButton(
-                    "cta-play", if (start != null && start.id != members.firstOrNull()?.id) "接着看《${start.name.take(8)}》" else "从第一部看起",
-                    { start?.let { if (it.kind == Kind.Movie) graph.play(it.id, it.positionSec?.times(1000)) else graph.open(it.id) } },
+                    "cta-play", if (start != null && start.id != members.firstOrNull()?.id) "续看《${start.name.take(8)}》" else "从第一部播放",
+                    { start?.let { if (it.kind == Kind.Movie) tv.playCard(graph, it) else graph.open(it.id) } },
                     icon = GuguIcon.Play, primary = true, default = true,
                 )
                 TvActionButton("cta-fav", "收藏", { graph.toggleFavorite(chrome, set.id, fav) }, icon = GuguIcon.Heart) { TvSealSlot(fav, it) }
@@ -180,6 +211,8 @@ fun TvPerson(data: PersonData, today: Today) {
         val photo = rememberImage(p.art.poster, keepPrevious = true)
         val cf = rememberCrossfade(photo, clearOnNull = true)
         Canvas(Modifier.align(Alignment.TopEnd).width(740.dp).fillMaxHeight().testTag("tv-person-photo")) {
+
+            cf.previous?.let { drawCover(it, Framing(0.5f, 0.12f), 1f) }
             cf.current?.let { drawCover(it, Framing(0.5f, 0.12f), cf.alpha) }
             val pc = colors.paper
             drawRect(Brush.horizontalGradient(0f to pc, 0.16f to pc.copy(alpha = 0.5f), 0.40f to Color.Transparent, 1f to Color.Transparent))
@@ -199,7 +232,7 @@ fun TvPerson(data: PersonData, today: Today) {
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BasicText(works.size.toString(), style = Guga.numeral(TvDetailSpec.RATING), maxLines = 1)
-                BasicText("部\n在库", Modifier.padding(start = 14.dp), style = Guga.song(18.sp, color = colors.dim, lineHeight = 24.sp), maxLines = 2)
+                BasicText("部\n作品", Modifier.padding(start = 14.dp), style = Guga.song(18.sp, color = colors.dim, lineHeight = 24.sp), maxLines = 2)
                 val span = data.years?.let { (a, b) -> if (a == b) "$a" else "$a — $b" }
                 val best = works.mapNotNull { w -> w.title.rating?.toDoubleOrNull()?.let { r -> r to w.title } }.maxByOrNull { it.first }?.second
                 BasicText(
@@ -211,17 +244,19 @@ fun TvPerson(data: PersonData, today: Today) {
                 )
             }
 
-            Box(
-                Modifier.padding(top = 24.dp).width(860.dp).height(92.dp).drawBehind {
+
+            if (!few || p.overview.isNotEmpty()) Box(
+                if (few) Modifier.padding(top = 14.dp).width(860.dp).height(52.dp)
+                else Modifier.padding(top = 24.dp).width(860.dp).height(92.dp).drawBehind {
                     drawLine(colors.line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
                     drawLine(colors.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
                 },
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (p.overview.isEmpty()) {
-                    EditorNote(if (few) "资料卡是空的，片库里也只有${if (works.size == 1) "这一部" else "这几部"}。" else "服务器上没有${p.name}的生平，下面只列你片库里有的作品。", label = "放映手记", english = "SCREENING NOTES", photo = 56.dp)
+                    EditorNote("暂无${p.name}的简介，以下为媒体库中的作品", label = "说明", english = "NOTES", photo = 56.dp)
                 } else {
-                    BasicText(tvFirstSentence(p.overview, 60), style = Guga.song(26.sp, color = colors.dim), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    BasicText(tvFirstSentence(p.overview, 60), style = Guga.song(26.sp, color = colors.dim), maxLines = if (few) 1 else 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -247,8 +282,8 @@ fun TvPerson(data: PersonData, today: Today) {
 
             val full = rememberLoad("tv-person-work", w.title.id) { c -> c.titleOf(c.getItem(w.title.id)) }
             val d = full.value ?: w.title
-            Column(Modifier.padding(start = TvSpec.LEFT, top = 520.dp).width(1000.dp)) {
-                TvSecHead("作品", trailing = if (works.size == 1) "只有 1 部" else "${works.size} 部")
+            Column(Modifier.padding(start = TvSpec.LEFT, top = 520.dp).width(TvDetailSpec.PERSON_W)) {
+                TvSecHead("作品", trailing = if (works.size == 1) "仅 1 部" else "${works.size} 部")
                 Row(Modifier.padding(top = 22.dp, bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
                     Box(Modifier.width(160.dp).height(240.dp).border(1.dp, colors.line)) { CoverImage(d.art.poster, Modifier.fillMaxSize(), Framing(0.5f, 0.5f)) }
                     Column(Modifier.weight(1f)) {
@@ -257,9 +292,9 @@ fun TvPerson(data: PersonData, today: Today) {
                         val lead = tvFirstSentence(d.overview, 60)
                         if (lead.isNotEmpty()) BasicText(lead, Modifier.padding(bottom = 16.dp), style = Guga.song(25.sp, FontWeight.SemiBold, colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         TvGroup("cta", listOf("cta-play", "cta-info"), default = "cta-play")
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
                             TvActionButton(
-                                "cta-play", if (d.kind == Kind.Movie) (if (d.progress > 0f) "续看" else "播放") else "去看",
+                                "cta-play", if (d.kind == Kind.Movie) (if (d.progress > 0f) "续看" else "播放") else "查看剧集",
                                 { if (d.kind == Kind.Movie) graph.play(d.id, d.positionSec?.times(1000)) else graph.open(d.id) },
                                 icon = GuguIcon.Play, primary = true, default = true,
                                 sub = if (d.kind == Kind.Movie && d.progress > 0f) Rules.remaining(d.progress, d.runtimeSec) else null, progress = if (d.kind == Kind.Movie) d.progress else 0f,
@@ -269,14 +304,14 @@ fun TvPerson(data: PersonData, today: Today) {
                     }
                 }
 
-                val others = d.people.filter { it.id != p.id }.distinctBy { it.id }.take(5)
+                val others = rememberWholeCostars(d.people.filter { it.id != p.id }.distinctBy { it.id }.take(5))
                 if (others.isNotEmpty()) {
-                    TvSecHead("同剧的人", small = true)
+                    TvSecHead("同剧演员", small = true)
                     TvGroup("costars", others.map { "costar-${it.id}" })
-                    Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(Modifier.padding(top = 16.dp).testTag("tv-costars"), horizontalArrangement = Arrangement.spacedBy(TvDetailSpec.CHIP_GAP)) {
                         for (o in others) {
                             TvChip("costar-${o.id}", o.name, false, { graph.open(o.id) }, height = 76.dp, leading = {
-                                Box(Modifier.size(60.dp).clip(CircleShape).background(Color(0xFF2A251C))) { CoverImage(o.photo, Modifier.fillMaxSize(), Framing(0.5f, 0.2f)) }
+                                Box(Modifier.size(TvDetailSpec.COSTAR_FACE).clip(CircleShape).background(Color(0xFF2A251C))) { CoverImage(o.photo, Modifier.fillMaxSize(), Framing(0.5f, 0.2f)) }
                             })
                         }
                     }

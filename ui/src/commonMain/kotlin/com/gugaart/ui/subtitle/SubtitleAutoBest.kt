@@ -225,8 +225,8 @@ object SubtitleAutoBest {
         itemId = target.itemId
         session = null
         cues = emptyList()
-        if (downloadMissing && !online) return publish(AutoBestState.Skipped("在线字幕已关"), mine)
-        if (!enabled && !offerWhenOff && !downloadMissing) return publish(AutoBestState.Skipped("自动加载已关"), mine)
+        if (downloadMissing && !online) return publish(AutoBestState.Skipped("在线字幕已关闭"), mine)
+        if (!enabled && !offerWhenOff && !downloadMissing) return publish(AutoBestState.Skipped("自动加载已关闭"), mine)
         if (hasChinese) return publish(AutoBestState.Skipped("已有中文字幕"), mine)
         publish(AutoBestState.Searching, mine)
         if (downloadMissing) return missing(target, net, langs, aliases, select, mine, stillWanted, durationMs, skip)
@@ -241,7 +241,7 @@ object SubtitleAutoBest {
         }
 
         repeat(DANMAKU_RETRIES + 1) {
-            if (mine != round || !stillWanted()) return publish(AutoBestState.Skipped("已换片源或手动选择字幕"), mine)
+            if (mine != round || !stillWanted()) return publish(AutoBestState.Skipped("已切换片源或手动选择字幕"), mine)
             val best = s.best
                 ?: return publish(AutoBestState.Skipped("没有匹配的字幕"), mine)
             when (autoBestAction(enabled, hasChinese, best, offerWhenOff)) {
@@ -273,7 +273,7 @@ object SubtitleAutoBest {
         } catch (e: Exception) {
             return publish(AutoBestState.Failed(null, "搜索失败：" + (e.message ?: e::class.simpleName.orEmpty())), mine)
         }
-        if (!wanted()) return publish(AutoBestState.Skipped("已换片源或手动选择字幕"), mine)
+        if (!wanted()) return publish(AutoBestState.Skipped("已切换片源或手动选择字幕"), mine)
         if (found == null) return publish(AutoBestState.Skipped("没有匹配的字幕"), mine)
         val sub = LocalSubtitles.add(target.itemId, found.text, found.format, autoLocalLabel(found.hit), localLang(found.hit))
         if (LocalSubtitles.urlOf(sub) == null) return publish(AutoBestState.Failed(found.hit, "加载失败"), mine)
@@ -291,7 +291,7 @@ object SubtitleAutoBest {
         if (hit.toEmby) return publish(AutoBestState.Found(hit, best.score, foundNote(best)), mine)
         return try {
             val (text, format) = s.fetchText(hit)
-            if (mine != round || !stillWanted()) return publish(AutoBestState.Skipped("已换片源或手动选择字幕"), mine)
+            if (mine != round || !stillWanted()) return publish(AutoBestState.Skipped("已切换片源或手动选择字幕"), mine)
             val sub = LocalSubtitles.add(s.target.itemId, text, format, autoLocalLabel(hit), localLang(hit))
             if (LocalSubtitles.urlOf(sub) == null) {
                 return publish(AutoBestState.Failed(hit, "加载失败"), mine)
@@ -305,7 +305,7 @@ object SubtitleAutoBest {
         } catch (e: SubtitleFetchException) {
             publish(AutoBestState.Failed(hit, e.message ?: "下载失败"), mine)
         } catch (e: Exception) {
-            publish(AutoBestState.Failed(hit, "出错了：" + (e.message ?: e::class.simpleName.orEmpty())), mine)
+            publish(AutoBestState.Failed(hit, "加载失败：" + (e.message ?: e::class.simpleName.orEmpty())), mine)
         }
     }
 
@@ -320,5 +320,5 @@ object SubtitleAutoBest {
         (if (best.score.isExactHash) "找到精确匹配的字幕" else "找到匹配的字幕") + "：" + best.hit.name
 
 
-    fun autoLocalLabel(hit: SubtitleHit): String = "搜到的字幕 · ${hit.lang.short} · ${hit.source.label} · 仅本次"
+    fun autoLocalLabel(hit: SubtitleHit): String = "在线字幕 · ${hit.lang.short} · ${hit.source.label} · 仅本次"
 }

@@ -56,7 +56,7 @@ fun TvExtrasScreen(title: Title, extras: List<Extra>, today: Today) {
                     }
                 }
                 BasicText(e.name, Modifier.padding(top = 16.dp), style = Guga.song(25.sp, FontWeight.SemiBold, if (focused) colors.ink else colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                BasicText(extraNote(e), Modifier.padding(top = 4.dp), style = Guga.numeral(21.sp, if (focused) colors.spot else colors.dim), maxLines = 1)
+                BasicText(extraNote(e), Modifier.padding(top = 4.dp), style = Guga.note(21.sp, if (focused) colors.spot else colors.dim), maxLines = 1)
             }
         }
     }

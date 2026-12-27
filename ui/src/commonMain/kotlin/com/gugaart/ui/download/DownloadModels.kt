@@ -177,11 +177,11 @@ fun downloadLabel(row: DownloadRow?): String = when {
     row == null -> "下载"
     row.entry.status == DlStatus.Done -> "已下载"
     row.entry.status == DlStatus.Failed -> "重试"
-    row.waiting == Waiting.Wifi -> "等 Wi-Fi"
-    row.waiting == Waiting.Network -> "等网络"
+    row.waiting == Waiting.Wifi -> "等待 Wi-Fi"
+    row.waiting == Waiting.Network -> "等待网络"
     row.running && row.entry.total > 0 -> "${percentOf(row.entry)}%"
     row.running -> sizeLabel(row.entry.done) ?: "0%"
-    else -> "排队"
+    else -> "排队中"
 }
 
 
@@ -206,7 +206,7 @@ fun sizeLabel(bytes: Long): String? {
 
 fun seasonDownloadTitle(seasonNo: Int?, count: Int): String {
     val season = when (seasonNo) {
-        null -> "这一季"
+        null -> "本季"
         0 -> "特别篇"
         else -> "第 $seasonNo 季"
     }
@@ -214,11 +214,11 @@ fun seasonDownloadTitle(seasonNo: Int?, count: Int): String {
 }
 
 
-fun seasonDownloadLink(missing: Int, total: Int): String = if (total > 0 && missing == 0) "这一季已下载" else "下载这一季"
+fun seasonDownloadLink(missing: Int, total: Int): String = if (total > 0 && missing == 0) "本季已下载" else "下载本季"
 
 
 fun downloadsHint(entries: List<DownloadEntry>): String {
-    if (entries.isEmpty()) return "还没有"
+    if (entries.isEmpty()) return "暂无"
     val size = sizeLabel(entries.sumOf { if (it.status == DlStatus.Done) maxOf(it.total, it.done) else it.done })
     return listOfNotNull("${entries.size} 项", size).joinToString(" · ")
 }

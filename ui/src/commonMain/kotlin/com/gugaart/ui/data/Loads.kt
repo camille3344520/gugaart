@@ -135,18 +135,18 @@ fun friendlyError(e: Throwable): String {
 
     if (e is EmbyException) {
         when (e.kind) {
-            EmbyException.Kind.Unauthorized -> return "登录失效"
-            EmbyException.Kind.Timeout -> return "服务器没有应答"
+            EmbyException.Kind.Unauthorized -> return "登录已失效"
+            EmbyException.Kind.Timeout -> return "服务器无响应"
             else -> Unit
         }
     }
     val name = e::class.simpleName.orEmpty()
     val msg = e.message.orEmpty()
     return when {
-        msg.contains("401") || msg.contains("Unauthorized", ignoreCase = true) -> "登录失效"
-        name.contains("Timeout", ignoreCase = true) || msg.contains("timeout", ignoreCase = true) -> "服务器没有应答"
+        msg.contains("401") || msg.contains("Unauthorized", ignoreCase = true) -> "登录已失效"
+        name.contains("Timeout", ignoreCase = true) || msg.contains("timeout", ignoreCase = true) -> "服务器无响应"
         msg.contains("Network", ignoreCase = true) -> "网络断开"
-        else -> "片库没连上"
+        else -> "无法连接服务器"
     }
 }
 
@@ -157,11 +157,11 @@ enum class ErrorKind { Offline, Server, Auth }
 
 
 
-fun unreachableTitle(server: String?): String = "连不上" + (server?.trim()?.takeIf { it.isNotEmpty() }?.let { "「$it」" } ?: "服务器")
+fun unreachableTitle(server: String?): String = "无法连接" + (server?.trim()?.takeIf { it.isNotEmpty() }?.let { "「$it」" } ?: "服务器")
 
 
 fun errorKindOf(message: String): ErrorKind = when {
-    message.contains("登录失效") -> ErrorKind.Auth
+    message.contains("登录已失效") -> ErrorKind.Auth
     message.contains("网络") -> ErrorKind.Offline
     else -> ErrorKind.Server
 }

@@ -41,7 +41,7 @@ fun rememberImportedFonts(): ImportedFontStore {
 }
 
 
-const val FONT_IMPORT_UNAVAILABLE = "这台设备不能导入字体"
+const val FONT_IMPORT_UNAVAILABLE = "本设备不支持导入字体"
 
 
 
@@ -93,7 +93,7 @@ fun DanmakuFontImportGroup() {
         }
 
         BasicText(
-            "弹幕预览 · 前方高能 233 awsl",
+            "示例弹幕 Sample 123",
             Modifier.fillMaxWidth().padding(start = 20.dp, bottom = 10.dp).testTag("set-dm-font-sample"),
             style = Guga.song(Guga.type.row, color = if (on) colors.ink else colors.dim).let { if (family != null) it.copy(fontFamily = family) else it },
             maxLines = 1,
@@ -101,7 +101,7 @@ fun DanmakuFontImportGroup() {
         )
     }
     if (state.fonts.isNotEmpty()) {
-        SettingRow("用内置字体", tag = "set-dm-font-builtin", onClick = { store.select(null) }) { RadioMark(state.selected == null) }
+        SettingRow("使用内置字体", tag = "set-dm-font-builtin", onClick = { store.select(null) }) { RadioMark(state.selected == null) }
 
     }
 }

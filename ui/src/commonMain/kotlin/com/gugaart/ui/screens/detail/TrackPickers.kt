@@ -45,7 +45,7 @@ class TrackPicks(source: MediaSourceInfo?) {
     val audios: List<PickOption> = audioStreams.map(::audioOption)
 
 
-    val subs: List<PickOption> = listOf(PickOption("关闭", "")) + chineseSubtitlesFirst(source?.mediaStreams.orEmpty().filter { it.type == "Subtitle" }).map(::subtitleOption)
+    val subs: List<PickOption> = listOf(PickOption("关", "")) + chineseSubtitlesFirst(source?.mediaStreams.orEmpty().filter { it.type == "Subtitle" }).map(::subtitleOption)
 
 
     val hasSubtitles: Boolean get() = subs.size > 1

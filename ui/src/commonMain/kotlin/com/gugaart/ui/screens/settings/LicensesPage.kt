@@ -36,7 +36,7 @@ internal fun rememberLicenses(): Pair<LicensePlatform, List<LicenseGroup>> {
     val mac = com.gugaart.ui.desktop.LocalDesktopHost.current.platformName == "macOS"
     return remember(g, mac) {
         val p = OpenSourceLicenses.platformOf(g.deps.platformLabel, g.deps.uiMode, mac)
-        p to OpenSourceLicenses.groups(p, iosPlayer = g.deps.player != null)
+        p to OpenSourceLicenses.groups(p, iosPlayer = g.deps.player != null, tvbox = com.gugaart.tvbox.TvBoxFeature.enabled)
     }
 }
 
@@ -45,10 +45,10 @@ internal fun rememberLicenses(): Pair<LicensePlatform, List<LicenseGroup>> {
 internal fun LicensesPage() {
     val g = LocalGraph.current
     TitlePage(
-        "设置 · 关于 · LICENSES",
+        "设置 · 系统 · LICENSES",
         "开源许可",
         onBack = { g.nav.backOrHome() },
-        barTitle = "关于",
+        barTitle = "系统",
         tag = "settings-licenses",
     ) {
         Column(Modifier.padding(horizontal = Guga.dimens.margin)) {

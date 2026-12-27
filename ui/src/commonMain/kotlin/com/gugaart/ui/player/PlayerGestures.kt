@@ -25,9 +25,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -133,6 +135,8 @@ class GugaGestures(
     private val stepMs: () -> Double = { STEP_MS },
 
     private val onLockedTouch: () -> Unit = {},
+
+    private val edges: () -> SystemEdges = { SystemEdges.None },
 ) : SurfaceGestures {
     var hint: EdgeHint? by mutableStateOf(null)
         private set
@@ -200,6 +204,12 @@ class GugaGestures(
     private var still = false
 
 
+    internal val place = TouchPlace()
+
+
+    private var fromEdge = false
+
+
     private var lastTap: TouchTap? = null
     private var tapJob: Job? = null
 
@@ -215,11 +225,12 @@ class GugaGestures(
 
 
 
-    internal fun fingerDown(zone: TapZone) {
+    internal fun fingerDown(zone: TapZone, at: Offset) {
         finger = true
         held = false
         liftLost = false
         still = true
+        fromEdge = place.edge(at, edges()) != null
         if (locked()) {
             onLockedTouch()
             return
@@ -375,7 +386,7 @@ class GugaGestures(
 
 
     override fun onSeekPreview(target: Double) {
-        if (still || locked() || seekFrom == null && !canSeek()) return
+        if (still || fromEdge || locked() || seekFrom == null && !canSeek()) return
         begin()
 
         val from = seekFrom ?: controller.positionMs().also {
@@ -410,7 +421,7 @@ class GugaGestures(
 
 
     override fun onAdjust(brightness: Boolean, value01: Double) {
-        if (still || locked()) return
+        if (still || fromEdge || locked()) return
         begin()
         val hold = if (finger) 0 else HOLD_MS
         if (brightness) {
@@ -518,13 +529,13 @@ internal fun PlayController.stillOn(item: String): Boolean = value.itemId == ite
 
 
 
-internal fun Modifier.watchTouches(g: GugaGestures): Modifier = pointerInput(g) {
+internal fun Modifier.watchTouches(g: GugaGestures): Modifier = onPlaced { g.place.at = it }.pointerInput(g) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         val w = size.width.toDouble()
         val touch = down.type == PointerType.Touch || down.type == PointerType.Stylus
         val slop = viewConfiguration.touchSlop
-        g.fingerDown(GestureMath.tapZone(down.position.x.toDouble(), w))
+        g.fingerDown(GestureMath.tapZone(down.position.x.toDouble(), w), down.position)
         var at = down.position
         var tapped = true
         var drifted = false
@@ -583,26 +594,36 @@ fun BoxScope.EdgeHints(gestures: GugaGestures, top: Dp = 0.dp) {
             gestures.clear()
         }
     }
-    val corner = Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 12.dp + top)
-    when (hint) {
-        is EdgeHint.Brightness -> LevelBar(GuguIcon.Sun, "亮度", hint.value01, Modifier.align(Alignment.CenterStart).padding(start = 12.dp).testTag("hint-bright"))
-        is EdgeHint.Volume -> LevelBar(GuguIcon.Volume2, "音量", hint.value01, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).testTag("hint-vol"))
-        is EdgeHint.Seek -> SeekHint(hint, corner.testTag("hint-seek"))
-        is EdgeHint.Rate -> RateHint(hint.rate, hint.kept, corner.testTag("hint-long"))
-        is EdgeHint.Note -> BasicText(
-            hint.text,
-            corner.background(hintPlate()).padding(horizontal = 14.dp, vertical = 8.dp).testTag("hint-note"),
-            style = Guga.song(13.sp, FontWeight.Medium, Guga.colors.ink),
-            maxLines = 1,
-        )
-        null -> {}
+
+    Fading(hint is EdgeHint.Brightness, Modifier.align(Alignment.CenterStart).padding(start = 12.dp)) {
+        (hint as? EdgeHint.Brightness)?.let { LevelBar(GuguIcon.Sun, "亮度", it.value01, Modifier.testTag("hint-bright")) }
     }
-    gestures.step?.let { aim ->
-        Box(Modifier.align(if (aim.forward) Alignment.CenterEnd else Alignment.CenterStart).fillMaxWidth(1f / 3), contentAlignment = Alignment.Center) { StepHint(aim) }
+    Fading(hint is EdgeHint.Volume, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)) {
+        (hint as? EdgeHint.Volume)?.let { LevelBar(GuguIcon.Volume2, "音量", it.value01, Modifier.testTag("hint-vol")) }
     }
-    gestures.mark?.let { plays ->
-        Box(Modifier.align(Alignment.Center).size(PlayerSpec.KEY).background(hintPlate()).testTag("hint-mark"), contentAlignment = Alignment.Center) {
-            Icon(if (plays) GuguIcon.Play else GuguIcon.Pause, Guga.colors.ink, 34.dp, filled = true, contentDescription = if (plays) "继续播放" else "已暂停")
+    Fading(hint is EdgeHint.Seek || hint is EdgeHint.Rate || hint is EdgeHint.Note, Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 12.dp + top)) {
+        when (hint) {
+            is EdgeHint.Seek -> SeekHint(hint, Modifier.testTag("hint-seek"))
+            is EdgeHint.Rate -> RateHint(hint.rate, hint.kept, Modifier.testTag("hint-long"))
+            is EdgeHint.Note -> BasicText(
+                hint.text,
+                Modifier.background(hintPlate()).padding(horizontal = 14.dp, vertical = 8.dp).testTag("hint-note"),
+                style = Guga.song(13.sp, FontWeight.Medium, Guga.colors.ink),
+                maxLines = 1,
+            )
+            else -> {}
+        }
+    }
+    for (forward in listOf(false, true)) {
+        val aim = gestures.step?.takeIf { it.forward == forward }
+        Fading(aim != null, Modifier.align(if (forward) Alignment.CenterEnd else Alignment.CenterStart).fillMaxWidth(1f / 3)) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { aim?.let { StepHint(it) } }
+        }
+    }
+    val mark = gestures.mark
+    Fading(mark != null, Modifier.align(Alignment.Center)) {
+        Box(Modifier.size(PlayerSpec.KEY).background(hintPlate()).testTag("hint-mark"), contentAlignment = Alignment.Center) {
+            Icon(if (mark == true) GuguIcon.Play else GuguIcon.Pause, Guga.colors.ink, 34.dp, filled = true, contentDescription = if (mark == true) "继续播放" else "已暂停")
         }
     }
 }

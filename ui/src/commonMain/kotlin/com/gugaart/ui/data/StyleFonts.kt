@@ -123,7 +123,7 @@ fun fontNote(font: StyleFont, state: FontFileState?): String? = when {
     state is FontFileState.Ready -> "已下载"
     state is FontFileState.Busy -> "下载中…"
     state is FontFileState.Failed -> "下载失败，点击重试"
-    else -> "用到时下载 ${megabytes(font.downloadBytes)}"
+    else -> "使用时下载 ${megabytes(font.downloadBytes)}"
 }
 
 

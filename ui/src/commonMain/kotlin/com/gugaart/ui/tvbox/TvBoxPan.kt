@@ -259,8 +259,8 @@ object PanFolders {
 
 
     suspend fun streams(ref: TvBoxRef, episode: Int): List<PanStream> {
-        val place = PanPlace.parse(ref.site) ?: throw fail("不是网盘里的文件")
-        val file = videos(ref.site, ref.vod).getOrNull(episode) ?: throw fail("目录还没打开，回网盘页再点一次")
+        val place = PanPlace.parse(ref.site) ?: throw fail("不是网盘文件")
+        val file = videos(ref.site, ref.vod).getOrNull(episode) ?: throw fail("目录未加载，请返回网盘页重试")
         val drive = PanAccounts.drive(place.kind)
         val cred = PanAccounts.credentials(place.kind)
         return try {
@@ -268,7 +268,7 @@ object PanFolders {
                 place.share == null -> drive.streams(cred, file)
                 drive.shareStreamsWithoutSave -> drive.shareStreams(cred, place.share, file)
                 PanAccounts.saveOk(place.kind) -> drive.saveAndPlay(cred, place.share, file)
-                else -> throw fail("夸克 / UC 的分享要先转存")
+                else -> throw fail("夸克 / UC 的分享需先转存")
             }
         } catch (e: PanException) {
 
@@ -279,13 +279,13 @@ object PanFolders {
 }
 
 internal fun panProblem(e: PanException): String = when (e.reason) {
-    PanException.Reason.Auth -> "网盘登录已失效，重新扫码"
-    PanException.Reason.Passcode -> "提取码不对"
-    PanException.Reason.ShareGone -> "这个分享已经失效了"
-    PanException.Reason.NeedsSave -> "要先转存到网盘"
-    PanException.Reason.RateLimited -> "网盘说太频繁了，过一会儿再试"
-    PanException.Reason.Network -> "连不上网盘"
-    PanException.Reason.Api -> "网盘出错了：" + (e.message ?: "").take(40)
+    PanException.Reason.Auth -> "网盘登录已失效，请重新扫码"
+    PanException.Reason.Passcode -> "提取码错误"
+    PanException.Reason.ShareGone -> "分享已失效"
+    PanException.Reason.NeedsSave -> "需先转存到网盘"
+    PanException.Reason.RateLimited -> "网盘请求过于频繁，请稍后重试"
+    PanException.Reason.Network -> "无法连接网盘"
+    PanException.Reason.Api -> "网盘错误：" + (e.message ?: "").take(40)
 }
 
 
@@ -349,7 +349,7 @@ fun PanLoginHost() {
                 .padding(Guga.rem(3.2f)),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BasicText("登录${panName(k)}再放", style = Guga.song(rsp(2.4f), FontWeight.Black, letterSpacing = 0.06.em), maxLines = 1)
+                BasicText("登录${panName(k)}后播放", style = Guga.song(rsp(2.4f), FontWeight.Black, letterSpacing = 0.06.em), maxLines = 1)
                 Spacer(Modifier.width(Guga.rem(4f)))
                 DeskChip("取消", { PanLoginPrompt.cancel() }, tag = "tvbox-pan-login-cancel")
             }
@@ -396,7 +396,7 @@ fun TvBoxPanSection() {
                 BasicText(Rules.episodeNo(i + 1), Modifier.width(Guga.rem(6f)), style = Guga.numeral(rsp(2f), colors.faint), maxLines = 1)
                 Column(Modifier.weight(1f)) {
                     BasicText(panName(k), style = Guga.song(rsp(2f), FontWeight.Black, letterSpacing = 0.06.em), maxLines = 1)
-                    BasicText(if (signed) "已登录 · ${PanAccounts.names[k]}" else "没登录", Modifier.padding(top = Guga.rem(0.3f)), style = Guga.note(rsp(1.2f), if (signed) colors.spot else colors.faint), maxLines = 1)
+                    BasicText(if (signed) "已登录 · ${PanAccounts.names[k]}" else "未登录", Modifier.padding(top = Guga.rem(0.3f)), style = Guga.note(rsp(1.2f), if (signed) colors.spot else colors.faint), maxLines = 1)
                 }
                 if (signed) {
                     DeskChip("打开", { g.nav.navigate(Route.Item(TvBoxRef(PAN_SUB, PanPlace(k, null).site, "").routeId)) }, solid = true, tag = "tvbox-pan-open")
@@ -430,14 +430,14 @@ private fun QrLogin(k: PanKind, onSignedIn: () -> Unit) {
         Box(Modifier.size(Guga.rem(27f)).background(Color.White).border(1.dp, colors.ink.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
             val q = st.qr
             if (q != null && st.problem == null) QrImage(q.content, Modifier.size(Guga.rem(26f)))
-            else if (st.problem == null) BasicText("正在取二维码", style = Guga.note(rsp(1.2f), Color(0xFF555555)))
+            else if (st.problem == null) BasicText("正在加载二维码", style = Guga.note(rsp(1.2f), Color(0xFF555555)))
         }
         Column(Modifier.padding(start = Guga.rem(3f)).weight(1f)) {
             BasicText(st.line(k), style = Guga.song(rsp(1.8f), FontWeight.Black), maxLines = 2)
-            BasicText("登录信息只存在这台电脑上。", Modifier.padding(top = Guga.rem(1f)), style = Guga.note(rsp(1.2f), colors.faint), maxLines = 1)
+            BasicText("登录信息仅保存在本设备", Modifier.padding(top = Guga.rem(1f)), style = Guga.note(rsp(1.2f), colors.faint), maxLines = 1)
             if (st.canRetry) {
                 Spacer(Modifier.height(Guga.rem(1.4f)))
-                DeskChip("换一张", { st.retry() }, tag = "tvbox-pan-qr-retry")
+                DeskChip("刷新二维码", { st.retry() }, tag = "tvbox-pan-qr-retry")
             }
         }
     }
@@ -452,11 +452,11 @@ internal class QrLoginState {
     val canRetry: Boolean get() = problem != null || state is PanQrState.Failed
     fun retry() { round++ }
     fun line(k: PanKind): String = problem ?: when (val s = state) {
-        PanQrState.Waiting -> "用「${panApp(k)}」扫一扫"
-        PanQrState.Scanned -> "扫到了，在手机上点确认"
-        PanQrState.Expired -> "二维码过期了，正在换一张"
+        PanQrState.Waiting -> "使用「${panApp(k)}」扫码"
+        PanQrState.Scanned -> "已扫码，请在手机上确认"
+        PanQrState.Expired -> "二维码已过期，正在刷新"
         is PanQrState.Failed -> s.message
-        is PanQrState.Confirmed -> "登录好了"
+        is PanQrState.Confirmed -> "登录成功"
     }
 }
 
@@ -476,7 +476,7 @@ internal fun rememberQrLogin(k: PanKind, onSignedIn: () -> Unit): QrLoginState {
             st.problem = panProblem(e)
             return@LaunchedEffect
         } catch (_: Exception) {
-            st.problem = "二维码没取到"
+            st.problem = "二维码加载失败"
             return@LaunchedEffect
         }
         st.qr = q
@@ -494,7 +494,7 @@ internal fun rememberQrLogin(k: PanKind, onSignedIn: () -> Unit): QrLoginState {
                 is PanQrState.Confirmed -> {
                     PanAccounts.signIn(s.account)
 
-                    TvBoxActionState.showToast("${panName(k)}登好了")
+                    TvBoxActionState.showToast("${panName(k)}登录成功")
                     done.value()
                     return@LaunchedEffect
                 }
@@ -520,7 +520,7 @@ private fun ShareLinkRow() {
     fun open() {
         val ref = PanLinks.parse(text)
         if (ref == null) {
-            problem = "不是夸克 / UC / 阿里云盘的分享链接"
+            problem = "仅支持夸克、UC 和阿里云盘的分享链接"
             return
         }
         problem = null
@@ -530,7 +530,7 @@ private fun ShareLinkRow() {
     Column(Modifier.padding(top = Guga.rem(2.4f))) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(1f))) {
             Box(Modifier.weight(1f).border(1.dp, colors.ink.copy(alpha = 0.5f)).padding(horizontal = Guga.rem(1.2f), vertical = Guga.rem(1f)), contentAlignment = Alignment.CenterStart) {
-                if (text.isEmpty()) BasicText("贴分享链接（带提取码也行）", style = Guga.song(rsp(1.4f), color = colors.faint), maxLines = 1)
+                if (text.isEmpty()) BasicText("粘贴分享链接（可含提取码）", style = Guga.song(rsp(1.4f), color = colors.faint), maxLines = 1)
                 BasicTextField(
                     text,
                     { text = it; problem = null },
@@ -566,7 +566,7 @@ fun TvBoxPanFolder(ref: TvBoxRef, today: Today) {
     remember(g) { PanAccounts.bind(g) }
     val place = PanPlace.parse(ref.site)
     if (place == null) {
-        DesktopPage { StateView("tvbox-pan-bad", "摊手", "这个网盘地址认不出来", null) }
+        DesktopPage { StateView("tvbox-pan-bad", "摊手", "无法识别此网盘地址", null) }
         return
     }
     var files by remember(ref.site, ref.vod) { mutableStateOf(PanFolders.cached(ref.site, ref.vod)) }
@@ -584,7 +584,7 @@ fun TvBoxPanFolder(ref: TvBoxRef, today: Today) {
             error = panProblem(e)
             null
         } catch (e: Exception) {
-            error = "目录没打开"
+            error = "目录加载失败"
             null
         }
     }
@@ -596,9 +596,9 @@ fun TvBoxPanFolder(ref: TvBoxRef, today: Today) {
         val list = files
         DeskPageHead(title, if (place.share != null) "SHARE · ${panName(place.kind)}" else "CLOUD · ${panName(place.kind)}", count = list?.size?.toString(), unit = if (list != null) "项" else null)
         when {
-            list == null && error != null -> StateView("tvbox-pan-error", "摊手", "目录没打开", error, action = "再试一次", onAction = { attempt++ })
+            list == null && error != null -> StateView("tvbox-pan-error", "摊手", "目录加载失败", error, action = "重试", onAction = { attempt++ })
             list == null -> LoadingView(seed = today.day)
-            list.isEmpty() -> StateView("tvbox-pan-empty", "摊手", "这个目录是空的", null)
+            list.isEmpty() -> StateView("tvbox-pan-empty", "摊手", "目录为空", null)
             else -> Column(Modifier.padding(horizontal = dimens.margin)) {
                 val vids = list.filter { it.isVideo }
                 for ((i, f) in list.withIndex()) {
@@ -644,8 +644,8 @@ private fun SaveConfirm(signedIn: Boolean, onYes: () -> Unit, onNo: () -> Unit) 
     val colors = Guga.colors
     Column(Modifier.fillMaxWidth().padding(start = Guga.rem(6f), top = Guga.rem(0.6f), bottom = Guga.rem(1.6f)).testTag("tvbox-pan-save-confirm")) {
         BasicText(
-            if (signedIn) "要先转存到网盘根目录的「gugaart-temp」，放下一部时清掉上一部。"
-            else "要先扫码登录这个网盘",
+            if (signedIn) "需先转存到网盘根目录的「gugaart-temp」，播放下一部影片时自动删除"
+            else "需先扫码登录此网盘",
             style = Guga.song(rsp(1.35f), color = colors.ink, lineHeight = rsp(2.1f)),
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,

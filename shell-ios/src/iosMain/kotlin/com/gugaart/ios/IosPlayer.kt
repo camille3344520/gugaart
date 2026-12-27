@@ -50,7 +50,11 @@ object IosChrome {
         if (player == on) return
         player = on
         if (!on) portrait = false
-        dispatch_async(dispatch_get_main_queue()) { apply() }
+        dispatch_async(dispatch_get_main_queue()) {
+
+            videoHost?.hidden = !player
+            apply()
+        }
     }
 
     fun setPortrait(on: Boolean) {

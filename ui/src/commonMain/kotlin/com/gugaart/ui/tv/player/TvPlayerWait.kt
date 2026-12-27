@@ -45,6 +45,7 @@ import com.gugaart.ui.player.PlayWait
 import com.gugaart.ui.player.WaitSpec
 import com.gugaart.ui.player.rememberWaitSpeed
 import com.gugaart.ui.theme.Guga
+import com.gugaart.ui.tv.TvFocusSpec
 import com.gugaart.ui.tv.detail.TvActionButton
 import com.gugaart.ui.tv.detail.TvGroup
 import com.gugaart.ui.tv.detail.TvGroups
@@ -132,7 +133,7 @@ internal fun TvWaitLine(width: Dp, segment: Dp, modifier: Modifier = Modifier) {
 @Composable
 internal fun TvWaitSkip(onSkip: () -> Unit, modifier: Modifier = Modifier) {
     TvGroup("wait", listOf("wait-skip"), default = "wait-skip")
-    TvActionButton("wait-skip", "换下一条", onSkip, modifier, icon = GuguIcon.SkipForward, primary = true)
+    TvActionButton("wait-skip", "下一条线路", onSkip, modifier, icon = GuguIcon.SkipForward, primary = true)
 }
 
 @Composable
@@ -181,16 +182,16 @@ internal fun TvPlayerPanLogin(play: PlaySession, ask: com.gugaart.ui.tvbox.Spide
             Box(Modifier.size(420.dp).background(Color.White), contentAlignment = Alignment.Center) {
                 val q = st.qr
                 if (q != null) com.gugaart.ui.tvbox.SpiderPanQr(q, Modifier.size(396.dp))
-                else BasicText("正在取二维码", style = Guga.song(24.sp, color = Color(0xFF555555)))
+                else BasicText("正在加载二维码", style = Guga.song(24.sp, color = Color(0xFF555555)))
             }
             Column(Modifier.padding(start = 64.dp).width(1000.dp)) {
-                BasicText("这条线路要${ask.pan.label}登录", style = Guga.song(56.sp, FontWeight.Black), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText("此线路需登录${ask.pan.label}", style = Guga.song(56.sp, FontWeight.Black), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicText(st.line, Modifier.padding(top = 26.dp, bottom = 40.dp), style = Guga.song(30.sp, FontWeight.SemiBold, colors.dim, lineHeight = 48.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
                 TvGroup("pan-login", keys, default = keys.first())
-                Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    if (st.viaPage) TvActionButton("pan-done", "好了", { h.recheck() }, primary = true, default = keys.first() == "pan-done")
-                    if (st.canRetry) TvActionButton("pan-retry", "换一张", { st.retry() }, icon = GuguIcon.RotateCcw, primary = !st.viaPage, default = keys.first() == "pan-retry")
-                    if (ask.canSwitch) TvActionButton("pan-switch", "换一条线路", {
+                Row(horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
+                    if (st.viaPage) TvActionButton("pan-done", "完成", { h.recheck() }, primary = true, default = keys.first() == "pan-done")
+                    if (st.canRetry) TvActionButton("pan-retry", "刷新二维码", { st.retry() }, icon = GuguIcon.RotateCcw, primary = !st.viaPage, default = keys.first() == "pan-retry")
+                    if (ask.canSwitch) TvActionButton("pan-switch", "切换线路", {
                         com.gugaart.ui.tvbox.SpiderPanPrompt.skipLogin(ask.itemId)
                         play.retry()
                     }, primary = keys.first() == "pan-switch", default = keys.first() == "pan-switch")
@@ -208,6 +209,6 @@ internal fun TvPlayerPanLogin(play: PlaySession, ask: com.gugaart.ui.tvbox.Spide
 @Composable
 internal fun TvPlayerSwitching(play: PlaySession, snap: PlayerSnapshot, art: Art) {
     Box(Modifier.fillMaxSize().testTag("tv-player-switching-page")) {
-        TvOpeningPage(snap, art, resumeMs = openingResumeMs(play, snap, openingItem(snap)), fact = "这条放不了，正在换一条线路", count = null, speed = null, onSkip = null)
+        TvOpeningPage(snap, art, resumeMs = openingResumeMs(play, snap, openingItem(snap)), fact = "当前线路无法播放，正在切换", count = null, speed = null, onSkip = null)
     }
 }

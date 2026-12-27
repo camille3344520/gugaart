@@ -55,12 +55,12 @@ import kotlinx.coroutines.withContext
 
 fun lockPrompt(task: LockTask, step: Int): String = when (task) {
     LockTask.Unlock -> "输入密码"
-    LockTask.Set -> if (step == 0) "设一个 4 位密码" else "再输一遍"
-    LockTask.Disable -> "输入密码，关掉应用锁"
+    LockTask.Set -> if (step == 0) "设置 4 位密码" else "再次输入密码"
+    LockTask.Disable -> "输入密码以关闭应用锁"
     LockTask.Change -> when (step) {
-        0 -> "输入现在的密码"
-        1 -> "新密码"
-        else -> "再输一遍"
+        0 -> "输入当前密码"
+        1 -> "输入新密码"
+        else -> "再次输入密码"
     }
 }
 
@@ -96,7 +96,7 @@ fun AppLockHost(tv: Boolean) {
         }
         if (!saved) {
             AppLock.dropLostPin()
-            AppTip.show("应用锁的密码读不到，这次没上锁；到设置里重设")
+            AppTip.show("无法读取应用锁密码，本次未锁定，请在设置中重设")
         }
     }
 
@@ -156,11 +156,11 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
 
     LaunchedEffect(cooling > 0) {
         while (cooling > 0) {
-            msg = "错太多次 · $cooling 秒后再试"
+            msg = "错误次数过多 · $cooling 秒后可重试"
             delay(1_000)
             cooling = AppLock.coolingSeconds()
         }
-        if (msg?.startsWith("错太多次") == true) msg = null
+        if (msg?.startsWith("错误次数过多") == true) msg = null
     }
     fun runBio() {
         val b = bio ?: return
@@ -182,7 +182,7 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
                 when (task) {
                     LockTask.Unlock -> when (val r = withContext(Dispatchers.Default) { AppLock.check(secure, pin) }) {
                         PinResult.Ok -> AppLock.done()
-                        is PinResult.Wrong -> msg = "密码不对 · 还能试 ${r.left} 次"
+                        is PinResult.Wrong -> msg = "密码错误 · 还可尝试 ${r.left} 次"
                         is PinResult.Cooling -> cooling = r.seconds
                     }
                     LockTask.Disable -> when (val r = withContext(Dispatchers.Default) { AppLock.check(secure, pin) }) {
@@ -193,7 +193,7 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
                             AppLock.done()
                             AppTip.show("应用锁已关闭")
                         }
-                        is PinResult.Wrong -> msg = "密码不对 · 还能试 ${r.left} 次"
+                        is PinResult.Wrong -> msg = "密码错误 · 还可尝试 ${r.left} 次"
                         is PinResult.Cooling -> cooling = r.seconds
                     }
                     LockTask.Set, LockTask.Change -> {
@@ -201,17 +201,17 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
                         when {
                             task == LockTask.Change && step == 0 -> when (val r = withContext(Dispatchers.Default) { AppLock.check(secure, pin) }) {
                                 PinResult.Ok -> { step = 1; msg = null }
-                                is PinResult.Wrong -> msg = "密码不对 · 还能试 ${r.left} 次"
+                                is PinResult.Wrong -> msg = "密码错误 · 还可尝试 ${r.left} 次"
                                 is PinResult.Cooling -> cooling = r.seconds
                             }
                             step == firstStep -> { first = pin; step = firstStep + 1; msg = null }
-                            pin != first -> { step = firstStep; first = ""; msg = "两次不一样，重新输" }
+                            pin != first -> { step = firstStep; first = ""; msg = "两次输入不一致，请重新输入" }
                             else -> {
                                 withContext(Dispatchers.Default) { AppLock.save(secure, pin) }
                                 store.update { it.copy(appLock = true) }
                                 AppLock.enabled = true
                                 AppLock.done()
-                                AppTip.show(if (task == LockTask.Set) "应用锁已打开" else "密码已改")
+                                AppTip.show(if (task == LockTask.Set) "应用锁已开启" else "密码已修改")
                             }
                         }
                     }
@@ -323,7 +323,7 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
                 }
             }
             if (task == LockTask.Unlock) {
-                BasicText("忘了密码：只能清除应用数据后重新登录", Modifier.padding(top = if (tv) 36.dp else 22.dp), style = Guga.note(if (tv) 20.sp else 11.sp, colors.faint), maxLines = 1)
+                BasicText("忘记密码时，需清除应用数据并重新登录", Modifier.padding(top = if (tv) 36.dp else 22.dp), style = Guga.note(if (tv) 20.sp else 11.sp, colors.faint), maxLines = 1)
             }
         }
     }

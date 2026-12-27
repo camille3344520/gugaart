@@ -317,9 +317,11 @@ fun WidePages(stage: IssueStage, pages: List<IssuePage>, modifier: Modifier = Mo
                 }
             }
 
+
+
             val back = remember { BackDispatcher() }
-            DisposableEffect(root, onTop) {
-                val off = if (onTop) root.push { back.dispatch() } else null
+            DisposableEffect(root, onTop, shown) {
+                val off = if (onTop && shown) root.push { back.dispatch() } else null
                 onDispose { off?.invoke() }
             }
             var settled by remember { mutableStateOf(false) }

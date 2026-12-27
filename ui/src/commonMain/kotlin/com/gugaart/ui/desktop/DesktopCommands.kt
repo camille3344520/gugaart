@@ -20,9 +20,9 @@ import kotlin.time.TimeSource
 
 
 enum class DesktopCommand(val label: String, val ctrlHint: String?, val cmdHint: String?) {
-    Search("搜索片库…", "Ctrl K", "⌘K"),
+    Search("搜索媒体库…", "Ctrl K", "⌘K"),
     Settings("设置…", "Ctrl ,", "⌘,"),
-    Reprint("付印新刊", "F5", "⌘R"),
+    Reprint("刷新首页", "F5", "⌘R"),
     Back("返回", null, "⌘["),
     Forward("前进", null, "⌘]"),
     GoHome("首页", null, "⌘1"),
@@ -30,11 +30,11 @@ enum class DesktopCommand(val label: String, val ctrlHint: String?, val cmdHint:
     GoLibs("片库", null, "⌘3"),
     GoMe("我的", null, "⌘4"),
     Filter("筛选", "Ctrl F", "⌘F"),
-    Favorite("收藏 · 盖章", "V", "V"),
+    Favorite("收藏", "V", "V"),
     Played("标记已看", "W", "W"),
 
 
-    Servers("换服务器…", "Ctrl Shift S", "⌘⇧S"),
+    Servers("切换服务器…", "Ctrl Shift S", "⌘⇧S"),
 }
 
 

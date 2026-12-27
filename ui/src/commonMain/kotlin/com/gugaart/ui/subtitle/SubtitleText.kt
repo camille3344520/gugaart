@@ -46,12 +46,12 @@ object SubtitleText {
 
 
     fun decode(data: ByteArray, format: SubFormat, contentType: String? = null): DecodedSubtitle {
-        if (data.size < 8) return DecodedSubtitle.Bad("下载到的字幕是空的")
+        if (data.size < 8) return DecodedSubtitle.Bad("下载的字幕为空")
         if ((data[0] == 'P'.code.toByte() && data[1] == 'K'.code.toByte()) || data.startsWith("Rar!\u001a\u0007")) {
-            return DecodedSubtitle.Bad("下载到的是压缩包，不是字幕")
+            return DecodedSubtitle.Bad("下载的文件是压缩包，不是字幕")
         }
         val ct = contentType?.lowercase().orEmpty()
-        if ("html" in ct || "json" in ct) return DecodedSubtitle.Bad("字幕站回的是一张错误页")
+        if ("html" in ct || "json" in ct) return DecodedSubtitle.Bad("字幕站返回了错误页面")
         var errorDoc = false
         for ((name, text) in candidates(data)) {
             val t = text.trimStart(BOM, ' ', '\r', '\n', '\t')
@@ -62,7 +62,7 @@ object SubtitleText {
             if (looksLike(t, format)) return DecodedSubtitle.Ok(t, name)
             if (t.startsWith("[")) errorDoc = true
         }
-        return if (errorDoc) DecodedSubtitle.Bad("字幕站回的是一张错误页") else DecodedSubtitle.Bad("下载到的不是 ${format.ext.uppercase()} 字幕")
+        return if (errorDoc) DecodedSubtitle.Bad("字幕站返回了错误页面") else DecodedSubtitle.Bad("下载的文件不是 ${format.ext.uppercase()} 字幕")
     }
 
 

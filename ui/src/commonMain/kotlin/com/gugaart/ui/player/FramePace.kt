@@ -65,4 +65,4 @@ fun forgetPlaybackLimits() {
 }
 
 
-internal const val PEOPLE_TOO_SLOW_LINE = "画面太大，这台带不动「避开人物」，先停了"
+internal const val PEOPLE_TOO_SLOW_LINE = "设备性能不足，已暂停「避开人物」"

@@ -366,7 +366,7 @@ object DesktopContextMenu {
                     g.toggleFavorite(chrome, favId, fav)
                     close()
                 }
-                CtxRow(GuguIcon.Check, if (seen) "标成没看" else "标记已看", "W") {
+                CtxRow(GuguIcon.Check, if (seen) "标记未看" else "标记已看", "W") {
                     g.togglePlayed(chrome, t.id, seen)
                     close()
                 }
@@ -406,14 +406,14 @@ object DesktopContextMenu {
                                 .testTag("ctx-delete-confirm"),
                         ) {
                             BasicText("确定删除「${t.displayName}」？", style = Guga.song(rsp(1.5f), FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            BasicText("会从服务器删除媒体文件，无法撤销。", Modifier.padding(top = Guga.rem(0.6f)), style = Guga.song(rsp(1.25f), color = colors.dim), maxLines = 2)
+                            BasicText("将从服务器删除媒体文件，且无法恢复", Modifier.padding(top = Guga.rem(0.6f)), style = Guga.song(rsp(1.25f), color = colors.dim), maxLines = 2)
                             Row(Modifier.fillMaxWidth().padding(top = Guga.rem(1.4f)), horizontalArrangement = Arrangement.spacedBy(Guga.rem(1f), Alignment.End)) {
                                 DeskButton("取消", { stage = "ctx" }, icon = null, small = true, outline = true)
                                 DeskButton(if (busy) "正在删除…" else "删除文件", { confirmDelete(g, t) }, icon = null, small = true, danger = true)
                             }
                         }
                     } else {
-                        CtxRow(GuguIcon.Trash, "删除媒体…", danger = true, tag = "ctx-delete", height = 4.6f) { stage = "del" }
+                        CtxRow(GuguIcon.Trash, "删除…", danger = true, tag = "ctx-delete", height = 4.6f) { stage = "del" }
                     }
                 }
                 notice?.let {

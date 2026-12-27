@@ -44,6 +44,35 @@ data class PublicUser(
 const val PROBE_PAUSE_MS = 600L
 
 
+const val SAVED_WAIT_MS = 1_000L
+
+
+
+
+enum class SavedList {
+
+    Waiting,
+
+    Reading,
+
+    Failed,
+
+    None,
+    Some,
+    ;
+
+
+    val unknown: Boolean get() = this == Waiting || this == Reading || this == Failed
+}
+
+fun savedListOf(servers: List<StoredServer>?, failed: Boolean, late: Boolean): SavedList = when {
+    servers != null -> if (servers.isEmpty()) SavedList.None else SavedList.Some
+    failed -> SavedList.Failed
+    late -> SavedList.Reading
+    else -> SavedList.Waiting
+}
+
+
 enum class LoginStep { List, Add, Login }
 
 
@@ -100,6 +129,10 @@ class LoginModel(
         private set
 
 
+    var loadFailed: Boolean by mutableStateOf(false)
+        private set
+
+
     val latency = mutableStateMapOf<String, Long>()
 
 
@@ -150,7 +183,15 @@ class LoginModel(
 
     fun load() {
         scope.launch {
-            val list = session.saved().servers
+            val list = try {
+                session.saved().servers
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                loadFailed = servers == null
+                return@launch
+            }
+            loadFailed = false
             servers = list
             for (s in list) {
                 if (latency.containsKey(s.id)) continue

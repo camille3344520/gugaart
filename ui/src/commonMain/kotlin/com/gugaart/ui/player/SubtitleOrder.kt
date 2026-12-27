@@ -39,7 +39,7 @@ fun chineseSubtitlesFirst(streams: List<MediaStream>): List<MediaStream> =
 
 
 fun quietOptions(snap: PlayerSnapshot): List<TrackOption> =
-    quietSubtitles(snap.resolved).map { TrackOption(it.index, it.label ?: "搜到的字幕", it.index == snap.subtitleIndex) }
+    quietSubtitles(snap.resolved).map { TrackOption(it.index, it.label ?: "在线字幕", it.index == snap.subtitleIndex) }
 
 
 fun orderedSubtitles(snap: PlayerSnapshot): List<TrackOption> {

@@ -39,7 +39,7 @@ class SpiderProxyServer(private val handler: (Map<String, String>) -> Array<Any?
         repeat(60) {
             if (ss == null) ss = runCatching { ServerSocket(Random.nextInt(PORT_MIN, PORT_MAX + 1), 50, anyAddress) }.getOrNull()
         }
-        val s = ss ?: throw IllegalStateException("本地代理在 $PORT_MIN–$PORT_MAX 里找不到空端口")
+        val s = ss ?: throw IllegalStateException("本地代理在 $PORT_MIN–$PORT_MAX 内没有可用端口")
         server = s
         Thread({
             while (!s.isClosed) {

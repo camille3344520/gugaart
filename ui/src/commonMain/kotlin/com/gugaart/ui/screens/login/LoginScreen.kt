@@ -99,6 +99,8 @@ fun LoginScreen(today: Today) {
     var forgetting by remember { mutableStateOf<StoredServer?>(null) }
     val back = flow.back
 
+    val saved = rememberSavedList(model)
+
     Box(Modifier.fillMaxSize().background(Guga.colors.paper).testTag("login-screen")) {
         Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Guga.dimens.margin)) {
             Spacer(Modifier.height(Guga.dimens.statusBar + 8.dp))
@@ -107,7 +109,7 @@ fun LoginScreen(today: Today) {
             if (back != null) BoxButton(GuguIcon.ChevronLeft, "返回", back, Modifier.padding(top = 4.dp).offset(x = (-4).dp).testTag("login-back"))
             else Spacer(Modifier.height(30.dp))
             when (model.step) {
-                LoginStep.List -> ServerList(model, first = !signedIn, onForget = { forgetting = it })
+                LoginStep.List -> ServerList(model, saved, first = !signedIn, onForget = { forgetting = it })
                 LoginStep.Add -> AddServer(model)
                 LoginStep.Login -> SignIn(model)
             }
@@ -115,7 +117,7 @@ fun LoginScreen(today: Today) {
         }
         forgetting?.let { s ->
             ConfirmSheet(
-                title = "移除这台服务器？",
+                title = "移除此服务器？",
                 confirm = "移除",
                 onConfirm = {
                     model.forget(s)
@@ -180,6 +182,17 @@ fun rememberLoginFlow(): LoginFlow {
     return LoginFlow(model, signedIn, back)
 }
 
+
+@Composable
+fun rememberSavedList(model: LoginModel): SavedList {
+    var late by remember(model) { mutableStateOf(false) }
+    LaunchedEffect(model) {
+        kotlinx.coroutines.delay(SAVED_WAIT_MS)
+        late = true
+    }
+    return savedListOf(model.servers, model.loadFailed, late)
+}
+
 @Composable
 private fun Headline(kicker: String?, line1: String, line2: String, lead: String? = null) {
     val colors = Guga.colors
@@ -192,17 +205,27 @@ private fun Headline(kicker: String?, line1: String, line2: String, lead: String
 
 
 @Composable
-private fun ServerList(model: LoginModel, first: Boolean, onForget: (StoredServer) -> Unit) {
+private fun ServerList(model: LoginModel, saved: SavedList, first: Boolean, onForget: (StoredServer) -> Unit) {
     val colors = Guga.colors
     val servers = model.servers
     Column(Modifier.testTag("login-list")) {
         Headline(
 
-            if (first && servers.isNullOrEmpty()) "第一次见面 · WELCOME" else null,
-            "选一台",
+            if (first && saved == SavedList.None) "登录 · SIGN IN" else null,
+            "选择",
             "服务器",
-            "咕咕嘎嘎把你的片库排成一本电影画报。先告诉放映员，片子放在哪儿。",
+            "连接 Emby 服务器，浏览和播放媒体库内容",
         )
+
+        if (saved == SavedList.Waiting) return@Column
+        if (saved.unknown) {
+            SectionHeader("已保存", "SAVED", Modifier.padding(top = 30.dp))
+            BasicText(
+                if (saved == SavedList.Failed) "加载失败" else "正在加载…",
+                Modifier.padding(top = 14.dp).testTag("login-saved-state"),
+                style = Guga.song(Guga.type.row, color = if (saved == SavedList.Failed) colors.seal else colors.dim), maxLines = 1,
+            )
+        }
         if (!servers.isNullOrEmpty()) {
             SectionHeader("已保存", "SAVED", Modifier.padding(top = 30.dp), trailing = "${servers.size} 台")
             for ((i, s) in servers.withIndex()) {
@@ -213,9 +236,9 @@ private fun ServerList(model: LoginModel, first: Boolean, onForget: (StoredServe
                     number = i + 1,
                     name = s.remark?.takeIf { it.isNotBlank() } ?: s.name,
                     right = when {
-                        model.entering == s.id -> "进入中…"
+                        model.entering == s.id -> "连接中…"
                         ms == null -> "…"
-                        bad -> "连不上"
+                        bad -> "无法连接"
                         else -> "$ms ms"
                     },
                     sub = when {
@@ -229,12 +252,12 @@ private fun ServerList(model: LoginModel, first: Boolean, onForget: (StoredServe
                 Rule()
             }
         }
-        WideButton(if (servers.isNullOrEmpty()) "Emby 服务器" else "添加服务器", model::openAdd, Modifier.padding(top = 26.dp).testTag("login-add"), leading = GuguIcon.Plus)
+        WideButton(if (saved == SavedList.None) "Emby 服务器" else "添加服务器", model::openAdd, Modifier.padding(top = 26.dp).testTag("login-add"), leading = GuguIcon.Plus)
 
         if (com.gugaart.tvbox.TvBoxFeature.enabled) com.gugaart.ui.tvbox.TvBoxPhoneSubs(onEnter = {})
         Rule(Modifier.padding(top = 30.dp))
         EditorNote(
-            if (servers.isNullOrEmpty()) "还没有服务器。添一台，我就开工。" else "点一台就能进；失效的要重输密码。",
+            if (saved == SavedList.None) "尚未添加服务器" else "登录失效的服务器需重新输入密码",
             Modifier.padding(vertical = 14.dp),
             live = false,
         )
@@ -275,9 +298,9 @@ private fun AddServer(model: LoginModel) {
 
     androidx.compose.runtime.LaunchedEffect(model.address, model.scheme) { model.probeWhenIdle() }
     Column(Modifier.testTag(if (found != null) "login-found" else "login-add-step")) {
-        Headline("添加服务器 · STEP 1 / 2", "片子", "放在哪儿", "填 Emby 服务器的地址")
+        Headline("添加服务器 · STEP 1 / 2", "添加", "服务器", "请输入 Emby 服务器地址")
         if (model.discovered.isNotEmpty()) {
-            SectionHeader("这个网络里的服务器", "ON THIS NETWORK", Modifier.padding(top = 24.dp))
+            SectionHeader("局域网中的服务器", "ON THIS NETWORK", Modifier.padding(top = 24.dp))
             for (s in model.discovered) {
                 val press = rememberPressState()
                 Row(
@@ -325,9 +348,9 @@ private fun AddServer(model: LoginModel) {
             found != null -> Column(Modifier.fillMaxWidth().padding(top = 20.dp).border(1.dp, colors.ink).padding(horizontal = 18.dp, vertical = 20.dp)) {
                 BasicText("已找到", style = Guga.song(Guga.type.kicker, color = colors.spot, letterSpacing = 0.3.em), maxLines = 1)
                 BasicText(found.name, Modifier.padding(top = 10.dp), style = Guga.song(22.sp, FontWeight.Black, letterSpacing = 0.08.em), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                BasicText(listOfNotNull(model.foundInfo, if (found.accounts.isEmpty()) "需要登录" else "保存过 ${found.accounts.size} 个账号").joinToString(" · "), Modifier.padding(top = 10.dp), style = Guga.song(Guga.type.caption, color = colors.dim), maxLines = 2)
+                BasicText(listOfNotNull(model.foundInfo, if (found.accounts.isEmpty()) "需要登录" else "已保存 ${found.accounts.size} 个账号").joinToString(" · "), Modifier.padding(top = 10.dp), style = Guga.song(Guga.type.caption, color = colors.dim), maxLines = 2)
             }
-            model.probing -> BasicText("正在找…", Modifier.padding(top = 16.dp).testTag("login-probing"), style = Guga.note(Guga.type.caption, colors.dim), maxLines = 1)
+            model.probing -> BasicText("正在查找…", Modifier.padding(top = 16.dp).testTag("login-probing"), style = Guga.note(Guga.type.caption, colors.dim), maxLines = 1)
             model.addError != null -> Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(GuguIcon.TriangleAlert, colors.seal, 14.dp, Modifier.padding(top = 3.dp))
                 BasicText("连接失败：${model.addError}", style = Guga.note(Guga.type.caption * 1.06f, colors.seal), maxLines = 3)
@@ -354,7 +377,7 @@ private fun SignIn(model: LoginModel) {
     val secretFocus = remember { FocusRequester() }
     val pub = model.publicUsers.filter { u -> target.accounts.none { it.userId == u.id || it.userName == u.name } }
     Column(Modifier.testTag(if (model.busy) "login-busy" else if (fail) "login-fail" else "login-form")) {
-        Headline("登录 · STEP 2 / 2 · ${target.name}", "你是", "哪一位")
+        Headline("登录 · STEP 2 / 2 · ${target.name}", "登录", "账号")
         if (target.accounts.isNotEmpty()) {
             Row(Modifier.padding(top = 18.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 for (a in target.accounts) {
@@ -362,7 +385,7 @@ private fun SignIn(model: LoginModel) {
                         target.stored?.let { model.switchTo(it, a) }
                     }
                 }
-                UserTile("+", "别的账号", selected = false, dashed = true) {
+                UserTile("+", "其他账号", selected = false, dashed = true) {
                     model.username = ""
                     model.password = ""
                 }
@@ -385,7 +408,7 @@ private fun SignIn(model: LoginModel) {
             model.password,
             { model.password = it },
             Modifier.padding(top = 22.dp),
-            placeholder = "没有密码就留空",
+            placeholder = "无密码可留空",
             password = true,
             error = model.badPassword,
             enabled = !model.busy,
@@ -400,7 +423,7 @@ private fun SignIn(model: LoginModel) {
                 BasicText(model.error.orEmpty(), style = Guga.note(Guga.type.caption * 1.06f, colors.seal), maxLines = 3)
             }
         } else {
-            BasicText("密码只发给你的服务器，本机只保存令牌", Modifier.padding(top = 14.dp), style = Guga.note(Guga.type.caption * 1.04f, colors.faint), maxLines = 3)
+            BasicText("密码仅发送至服务器，本设备只保存令牌", Modifier.padding(top = 14.dp), style = Guga.note(Guga.type.caption * 1.04f, colors.faint), maxLines = 3)
         }
         WideButton(
             if (model.busy) "登录中…" else "登录",
@@ -417,7 +440,7 @@ private fun SignIn(model: LoginModel) {
                 MascotPoseNamed(if (model.badPassword) "拿钥匙歪头" else "递钥匙", 72.dp)
                 if (LocalGugaPrefs.current.mascotSpeaks) {
                     BasicText(
-                        if (model.badPassword) "再试一次。大小写也算数。" else "密码我不看，也不记。",
+                        if (model.badPassword) "密码错误，请注意区分大小写" else "密码不会保存",
                         Modifier.padding(start = 16.dp).widthIn(max = 220.dp),
                         style = Guga.song(Guga.type.caption * 1.05f, color = colors.dim).copy(fontStyle = FontStyle.Italic),
                         maxLines = 2,

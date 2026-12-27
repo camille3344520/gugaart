@@ -20,7 +20,23 @@ object UpdateStall {
 
     const val GRACE_MS = 1_500L
 
-    const val MESSAGE = "安装没有完成；重试不用重新下载"
+    const val MESSAGE = "安装未完成，重试时无需重新下载"
+
+
+    private const val OLD_MESSAGE = "安装没有完成；重试不用重新下载"
+
+
+    private var reported = false
+
+
+
+
+
+    fun current(lastResult: String, version: String, now: Boolean = reported): String = when (lastResult) {
+        MESSAGE, OLD_MESSAGE -> if (now) lastResult else ""
+        "开始安装 $version" -> ""
+        else -> lastResult
+    }
 
 
     private var listener: ((InstallOutcome) -> Unit)? = null
@@ -58,6 +74,7 @@ object UpdateStall {
         if (!stalled(st, handedOverAt, now)) return false
         val report = listener ?: return false
         handedOverAt = 0L
+        reported = true
         UpdateConsent.reshow(st.release.versionCode)
         report(InstallOutcome.Failed(MESSAGE))
         return true

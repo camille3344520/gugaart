@@ -2,16 +2,21 @@ package com.gugaart.ui.tv
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -23,10 +28,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -36,6 +47,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -43,13 +55,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.gugaart.ui.components.progressLine
 import com.gugaart.ui.theme.Guga
+import com.gugaart.ui.wide.LocalOnTop
+import com.gugaart.ui.wide.LocalUnderPlayer
 import com.gugaart.ui.wide.LocalWideNav
 import com.gugugaga.ds.focus.LocalBackDispatcher
+import com.gugugaga.ds.focus.LocalFocusRegistry
+import com.gugugaga.ds.focus.LocalFocusZone
 import com.gugugaga.ds.focus.focusKey
+import com.gugugaga.ds.focus.fullFocusKey
 import com.gugugaga.ds.focus.routeDefault
 import com.gugugaga.ds.icons.GuguIcon
 import com.gugugaga.ds.icons.Icon
@@ -79,6 +97,12 @@ object TvFocusSpec {
     val CORNER_GAP = 15.dp
 
 
+    val CORNER_ROOM = 20.dp
+
+
+    val EDGE_FADE = 22.dp
+
+
     val CORNER_OPEN = 14.dp
 
 
@@ -90,6 +114,12 @@ object TvFocusSpec {
 
     val BUTTON_HEIGHT = 76.dp
     val BUTTON_PAD = 32.dp
+
+
+
+
+
+    val BUTTON_GAP = 32.dp
     const val BUTTON_BORDER_ALPHA = 0.5f
     const val BUTTON_FILL_ALPHA = 0.5f
 }
@@ -132,6 +162,45 @@ fun Modifier.proofCorners(on: Boolean, color: Color, arm: Dp = TvFocusSpec.CORNE
         drawLine(color, Offset(l - w / 2, b), Offset(l - w / 2 + a, b), w); drawLine(color, Offset(l, b + w / 2), Offset(l, b + w / 2 - a), w)
         drawLine(color, Offset(r + w / 2, b), Offset(r + w / 2 - a, b), w); drawLine(color, Offset(r, b + w / 2), Offset(r, b + w / 2 - a), w)
     }
+
+
+
+
+@Composable
+fun TvScrollColumn(modifier: Modifier = Modifier, state: ScrollState = rememberScrollState(), content: @Composable ColumnScope.() -> Unit) =
+    TvKeepInView(TvFocusSpec.CORNER_ROOM * 3) { Column(modifier.tvScroll(state), content = content) }
+
+
+
+
+
+
+private fun Modifier.tvScroll(state: ScrollState): Modifier = this
+    .layout { measurable, c ->
+        val room = TvFocusSpec.CORNER_ROOM.roundToPx()
+        val p = measurable.measure(c.offset(vertical = room * 2))
+        layout(p.width, (p.height - room * 2).coerceAtLeast(0)) { p.place(0, -room) }
+    }
+    .drawWithContent {
+        val room = TvFocusSpec.CORNER_ROOM.toPx()
+        val fade = TvFocusSpec.EDGE_FADE.toPx()
+        val top = if (state.value > 0) room else null
+        val bottom = if (state.value < state.maxValue) size.height - room else null
+        clipRect(-size.width, top?.plus(fade) ?: 0f, size.width * 2, bottom?.minus(fade) ?: size.height) { this@drawWithContent.drawContent() }
+        top?.let { fadedStrip(gone = it, whole = it + fade) }
+        bottom?.let { fadedStrip(gone = it, whole = it - fade) }
+    }
+    .verticalScroll(state)
+    .padding(vertical = TvFocusSpec.CORNER_ROOM)
+
+
+private fun ContentDrawScope.fadedStrip(gone: Float, whole: Float) {
+    val strip = Rect(-size.width, minOf(gone, whole), size.width * 2, maxOf(gone, whole))
+    drawContext.canvas.saveLayer(strip, Paint())
+    clipRect(strip.left, strip.top, strip.right, strip.bottom) { this@fadedStrip.drawContent() }
+    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), gone, whole), strip.topLeft, strip.size, blendMode = BlendMode.DstIn)
+    drawContext.canvas.restore()
+}
 
 
 fun Modifier.focusFrame(on: Boolean, color: Color, width: Dp = TvFocusSpec.FRAME): Modifier =
@@ -227,11 +296,21 @@ fun TvFocusable(
     val scope = rememberCoroutineScope()
     val holdMs = LocalViewConfiguration.current.longPressTimeoutMillis
     val okState = remember { TvOkKeyState() }
-    DisposableEffect(focused, hasMenu) {
+    val registry = LocalFocusRegistry.current
+    val zone = LocalFocusZone.current
+    val noted = remember { arrayOfNulls<String>(1) }
+    val lane = LocalTvLane.current
+
+
+    DisposableEffect(focused, hasMenu, key) {
         val mine: (() -> Unit)? = if (hasMenu) ({ longClick?.invoke() }) else null
+        val swapped = focused && key != null && noted[0].let { it != null && it != key }
+        val handing = swapped && lane?.handing == true
+        if (swapped && !handing) registry.onKeyFocused?.invoke(fullFocusKey(zone, key))
+        noted[0] = key.takeIf { focused }
         if (focused) {
             tv.focusedPicture = null
-            focusCb?.invoke()
+            if (!handing) focusCb?.invoke()
             tv.focusedLongClick = mine
             TvPerfTiming.onFocusGained(key ?: label ?: "item")
         } else {
@@ -388,15 +467,22 @@ fun TvButton(
 
 
 
+
+
+
 @Composable
 fun TvBack(enabled: Boolean = true, onBack: () -> Unit) {
     val back = LocalBackDispatcher.current
     val cb by rememberUpdatedState(onBack)
-    DisposableEffect(back, enabled) {
-        val off = if (enabled) back.push { cb(); true } else null
+    val on = enabled && com.gugaart.ui.idle.LocalPageShown.current
+    DisposableEffect(back, on) {
+        val off = if (on) back.push { cb(); true } else null
         onDispose { off?.invoke() }
     }
 }
+
+
+
 
 
 
@@ -406,9 +492,10 @@ fun TvBack(enabled: Boolean = true, onBack: () -> Unit) {
 fun TvMenuKey(enabled: Boolean = true, onMenu: () -> Boolean) {
     val tv = LocalWideNav.current.tv
     val cb by rememberUpdatedState(onMenu)
-    DisposableEffect(tv, enabled) {
+    val on = enabled && LocalOnTop.current && !LocalUnderPlayer.current
+    DisposableEffect(tv, on) {
         val h: () -> Boolean = { cb() }
-        if (enabled) tv.onMenu = h
+        if (on) tv.onMenu = h
         onDispose { if (tv.onMenu === h) tv.onMenu = null }
     }
 }

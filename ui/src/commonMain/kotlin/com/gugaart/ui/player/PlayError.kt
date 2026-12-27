@@ -1,6 +1,7 @@
 package com.gugaart.ui.player
 
 import com.gugaart.tvbox.SpiderPan
+import com.gugaart.ui.data.upstreamText
 import com.gugaart.ui.tvbox.TvBoxRef
 import com.gugaart.ui.tvbox.TvBoxTries
 import com.gugaart.ui.tvbox.tvboxTriesReason
@@ -24,24 +25,24 @@ const val PLAY_ERROR_TITLE = "播放失败"
 
 
 fun playErrorReason(snap: PlayerSnapshot): String = when {
-    snap.error == PlayController.NO_ENGINE_MESSAGE -> PlayController.NO_ENGINE_MESSAGE
+    snap.error == PlayController.NO_ENGINE_MESSAGE -> upstreamText(PlayController.NO_ENGINE_MESSAGE)
     TvBoxRef.isTvBox(snap.itemId) -> tvboxErrorReason(TvBoxTries.reasonOf(snap.itemId), TvBoxTries.lines.size)
     snap.failure?.stage == FailureStage.Prepare -> "无法获取播放信息"
-    snap.failure?.code != null -> ErrorState.describeCode(snap.failure?.code).title
-    else -> snap.errorView?.title ?: "无法播放此视频"
+    snap.failure?.code != null -> upstreamText(ErrorState.describeCode(snap.failure?.code).title)
+    else -> snap.errorView?.title?.let(::upstreamText) ?: "无法播放此视频"
 }
 
-private const val NOTHING_HERE = "这一集没有资源"
-private const val JUST_NO = "放不了"
-private const val NO_ANSWER = "没有回应"
-private const val NOT_SIGNED_IN = "还没登录"
-private val ALL_TRIED = Regex("""^试了 \d+ 条线路，都?放不了$""")
+private const val NOTHING_HERE = "暂无可播放资源"
+private const val JUST_NO = "无法播放"
+private const val NO_ANSWER = "无响应"
+private const val NOT_SIGNED_IN = "未登录"
+private val ALL_TRIED = Regex("""^已尝试 \d+ 条线路，均?无法播放$""")
 
 
 private const val SITE_NAME_MAX = 16
 
 
-private val NOTHING = setOf(NOTHING_HERE, "站点上找不到这部片", "站点没给能放的线路")
+private val NOTHING = setOf(NOTHING_HERE, "站点未收录此影片", "站点未提供可播放线路")
 
 
 

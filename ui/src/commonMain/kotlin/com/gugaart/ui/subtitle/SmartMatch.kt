@@ -187,7 +187,7 @@ object SmartMatch {
 
 
         val exact = hit.match == SubMatch.Fingerprint && !(hit.source == SubSource.Server && file.isStrm)
-        if (hit.match == SubMatch.Fingerprint && !exact) reasons += "服务器标指纹一致，strm 不算"
+        if (hit.match == SubMatch.Fingerprint && !exact) reasons += "服务器标记指纹一致，strm 不计入"
 
 
         val isEpisode = file.episode != null
@@ -200,22 +200,22 @@ object SmartMatch {
         if (seasonOff || episodeOff) {
             val want = epLabel(file.effSeason, file.effEpisode)
             val got = if (subSeason == FINAL_UNKNOWN) "Final" else epLabel(subSeason, subEpisode)
-            return SmartScore(0, listOf("季集对不上（$want ≠ $got）"), exact, pinned = false)
+            return SmartScore(0, listOf("季集不符（$want ≠ $got）"), exact, pinned = false)
         }
 
         if (isEpisode && (file.effSeason ?: 1) >= 1 && SIDE_STORY.containsMatchIn(foldName(hit.name)) && !SIDE_STORY.containsMatchIn(foldName(file.fileName))) {
-            return SmartScore(0, listOf("不是正片"), exact, pinned = false)
+            return SmartScore(0, listOf("非正片"), exact, pinned = false)
         }
 
         val fileCode = file.effCode
         if (fileCode != null && sub.code != null && fileCode != sub.code) {
-            return SmartScore(0, listOf("编号对不上（$fileCode ≠ ${sub.code}）"), exact, pinned = false)
+            return SmartScore(0, listOf("编号不符（$fileCode ≠ ${sub.code}）"), exact, pinned = false)
         }
 
 
         val short = hit.durationMs
         if (!exact && short != null && short > 0 && file.runtimeMs != null && short < file.runtimeMs / 3) {
-            return SmartScore(0, listOf("时长差得远"), exact, pinned = false)
+            return SmartScore(0, listOf("时长相差较大"), exact, pinned = false)
         }
 
         var pts = 0
@@ -242,7 +242,7 @@ object SmartMatch {
 
         val fy = file.effYear
         if (fy != null && sub.year != null) {
-            if (fy == sub.year) { pts += W_YEAR; matched += "年份" } else { pts += W_YEAR_OFF; reasons += "年份对不上（$fy ≠ ${sub.year}）" }
+            if (fy == sub.year) { pts += W_YEAR; matched += "年份" } else { pts += W_YEAR_OFF; reasons += "年份不符（$fy ≠ ${sub.year}）" }
         }
 
         if (file.effEpisode != null && subEpisode != null && file.effEpisode == subEpisode &&
@@ -265,7 +265,7 @@ object SmartMatch {
         }
 
         if (file.parts.group != null && sub.group != null && file.parts.group == sub.group) { pts += W_GROUP; matched += "发布组" }
-        if (matched.isNotEmpty()) reasons += if (matched.size >= 2) matched.joinToString("、") + "都对上" else matched.single() + "对上"
+        if (matched.isNotEmpty()) reasons += if (matched.size >= 2) matched.joinToString("、") + "均一致" else matched.single() + "一致"
 
 
         val lang = langPoints(hit.lang, file.subtitleLangs)
@@ -279,8 +279,8 @@ object SmartMatch {
             val diff = abs(rt - d).toDouble() / rt
             when {
                 diff <= 0.03 -> { pts += W_DURATION_CLOSE; reasons += "时长接近" }
-                diff <= 0.15 -> { pts += W_DURATION_NEAR; reasons += "时长略差" }
-                else -> { pts += W_DURATION_FAR; reasons += "时长差得远" }
+                diff <= 0.15 -> { pts += W_DURATION_NEAR; reasons += "时长略有差异" }
+                else -> { pts += W_DURATION_FAR; reasons += "时长相差较大" }
             }
         }
 
@@ -307,7 +307,7 @@ object SmartMatch {
             subSeason != null -> true
             else -> (file.effSeason ?: 1) <= 1
         }
-        if (!pinned) reasons += if (subEpisode == null) "没写第几集" else "没写第几季"
+        if (!pinned) reasons += if (subEpisode == null) "未标注集数" else "未标注季数"
         return SmartScore(pts, reasons, exact, pinned)
     }
 

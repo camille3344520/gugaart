@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -58,10 +59,12 @@ import com.gugaart.ui.screens.login.LoginFlow
 import com.gugaart.ui.screens.login.LoginModel
 import com.gugaart.ui.screens.login.LoginStep
 import com.gugaart.ui.screens.login.SCHEMES
+import com.gugaart.ui.screens.login.SavedList
 import com.gugaart.ui.screens.login.discoverySubtitle
 import com.gugaart.ui.screens.login.PublicUser
 import com.gugaart.ui.screens.login.userGlyph
 import com.gugaart.ui.screens.login.rememberLoginFlow
+import com.gugaart.ui.screens.login.rememberSavedList
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.wide.LocalWideNav
 import com.gugugaga.app.ui.LocalGraph
@@ -109,6 +112,7 @@ fun DesktopLogin(today: Today, chrome: Boolean = false) {
     val top = Guga.rem(if (chrome) DesktopSpec.CONTENT_TOP else DeskLoginSpec.TOP)
     val flow = rememberLoginFlow()
     val model = flow.model
+    val saved = rememberSavedList(model)
     var forgetting by remember { mutableStateOf<StoredServer?>(null) }
 
 
@@ -141,7 +145,7 @@ fun DesktopLogin(today: Today, chrome: Boolean = false) {
                             nav.sessionExpired = false
                             if (last != null) model.openLogin(model.targetOf(last.first), last.second.userName)
                         },
-                        DeskNoticeAction("换一个账号") { nav.sessionExpired = false },
+                        DeskNoticeAction("切换账号") { nav.sessionExpired = false },
                     ),
                 )
             }
@@ -157,7 +161,7 @@ fun DesktopLogin(today: Today, chrome: Boolean = false) {
                         .padding(start = Guga.dimens.margin, end = Guga.dimens.margin, top = top, bottom = Guga.rem(DeskLoginSpec.BOTTOM))
                         .testTag("desktop-login-left"),
                     verticalArrangement = Arrangement.Center,
-                ) { LoginWelcome(model, flow.signedIn) }
+                ) { LoginWelcome(model, saved, flow.signedIn) }
 
                 Column(
                     Modifier
@@ -169,7 +173,7 @@ fun DesktopLogin(today: Today, chrome: Boolean = false) {
                     verticalArrangement = Arrangement.Center,
                 ) {
                     when (model.step) {
-                        LoginStep.List -> DeskServerList(model, flow) { forgetting = it }
+                        LoginStep.List -> DeskServerList(model, saved, flow) { forgetting = it }
                         LoginStep.Add -> DeskAddServer(model, flow)
                         LoginStep.Login -> DeskSignIn(model)
                     }
@@ -180,7 +184,7 @@ fun DesktopLogin(today: Today, chrome: Boolean = false) {
         if (!chrome) DesktopMasthead(today)
         forgetting?.let { s ->
             PaperDialog("desktop-forget", { forgetting = null }, width = 52f) {
-                BasicText("移除这台服务器？", style = Guga.song(rsp(2.2f), FontWeight.Black, letterSpacing = 0.06.em), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                BasicText("移除此服务器？", style = Guga.song(rsp(2.2f), FontWeight.Black, letterSpacing = 0.06.em), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.padding(top = Guga.rem(2.8f)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.8f))) {
                     DeskButton(
                         "移除",
@@ -193,7 +197,7 @@ fun DesktopLogin(today: Today, chrome: Boolean = false) {
                         small = true,
                         danger = true,
                     )
-                    DeskLink("留着", { forgetting = null })
+                    DeskLink("取消", { forgetting = null })
                 }
             }
         }
@@ -202,24 +206,26 @@ fun DesktopLogin(today: Today, chrome: Boolean = false) {
 
 
 @Composable
-private fun LoginWelcome(model: LoginModel, signedIn: Boolean) {
+private fun LoginWelcome(model: LoginModel, saved: SavedList, signedIn: Boolean) {
     val colors = Guga.colors
     val prefs = LocalGugaPrefs.current
-    val first = !signedIn && model.servers.isNullOrEmpty()
+    val first = !signedIn && saved == SavedList.None
+
+    val settling = if (model.step == LoginStep.List && saved == SavedList.Waiting) Modifier.alpha(0f) else Modifier
     val (line1, line2) = when (model.step) {
-        LoginStep.List -> if (signedIn) "换一家" to "片库" else "入场" to "哪一家片库？"
-        LoginStep.Add -> "告诉我" to "片库在哪儿"
-        LoginStep.Login -> "办一张" to "观影卡"
+        LoginStep.List -> (if (signedIn) "切换" else if (first) "添加" else "选择") to "服务器"
+        LoginStep.Add -> "添加" to "服务器"
+        LoginStep.Login -> "登录" to "账号"
     }
-    DeskKick(if (signedIn) "SERVERS · 服务器与账号" else if (first) "WELCOME · 首映" else "WELCOME · 欢迎回来")
+    DeskKick(if (signedIn) "SERVERS · 服务器与账号" else "SIGN IN · 登录")
     BasicText(
         "$line1\n$line2",
-        Modifier.padding(top = Guga.rem(1.6f)).testTag("desktop-login-h1"),
+        Modifier.padding(top = Guga.rem(1.6f)).then(if (signedIn) Modifier else settling).testTag("desktop-login-h1"),
         style = Guga.song(rsp(DeskLoginSpec.H1), FontWeight.Black, letterSpacing = 0.1.em, lineHeight = rsp(DeskLoginSpec.H1_LINE)),
         maxLines = 2,
     )
     BasicText(
-        "咕咕嘎嘎把你的 Emby 片库排成一本每天换片的电影画报。连上之后，封面、片单、主题色都是你自己的片子。",
+        "连接 Emby 服务器，浏览和播放媒体库内容。\n封面、片单和主题色自动生成。",
         Modifier.padding(top = Guga.rem(2.4f)).widthIn(max = Guga.rem(DeskLoginSpec.LEAD_MAX)),
         style = Guga.song(rsp(DeskLoginSpec.LEAD), color = colors.dim, lineHeight = rsp(DeskLoginSpec.LEAD_LINE)),
     )
@@ -227,17 +233,17 @@ private fun LoginWelcome(model: LoginModel, signedIn: Boolean) {
         Row(Modifier.padding(top = Guga.rem(2.8f)).testTag("desktop-login-mascot"), verticalAlignment = Alignment.Bottom) {
             MascotPoseNamed(if (model.badPassword) "拿钥匙歪头" else "递钥匙", Guga.rem(DeskLoginSpec.POSE))
             if (prefs.mascotSpeaks) {
-                Column(Modifier.padding(start = Guga.rem(2f), bottom = Guga.rem(2.4f)).widthIn(max = Guga.rem(26f))) {
-                    BasicText("放映员 · 咕咕", style = Guga.note(rsp(1.05f), colors.spot, letterSpacing = 0.24.em), maxLines = 1)
+                Column(Modifier.padding(start = Guga.rem(2f), bottom = Guga.rem(2.4f)).widthIn(max = Guga.rem(34f))) {
+                    BasicText("提示", style = Guga.note(rsp(1.05f), colors.spot, letterSpacing = 0.24.em), maxLines = 1)
                     BasicText(
                         when {
-                            model.badPassword -> "再试一次。大小写也算数。"
-                            model.step == LoginStep.Login -> "办一张观影卡，我好帮你记着看到哪。密码我不看，也不记。"
-                            model.step == LoginStep.Add -> "不知道地址？装着 Emby 的那台电脑上，管理页面地址栏里的就是。"
-                            first -> "还没有片库。添一台，我就开工。"
-                            else -> "点一台就能进；观影卡过期的，要重输一次密码。"
+                            model.badPassword -> "密码错误，请注意区分大小写"
+                            model.step == LoginStep.Login -> "登录后同步观看进度，密码不会保存"
+
+                            model.step == LoginStep.Add || first || saved.unknown -> "服务器地址可在 Emby 管理页面的地址栏中查看"
+                            else -> "选择服务器即可登录，\n登录失效时需重新输入密码"
                         },
-                        Modifier.padding(top = Guga.rem(0.6f)),
+                        Modifier.padding(top = Guga.rem(0.6f)).then(settling),
                         style = Guga.song(rsp(1.45f), color = colors.dim, lineHeight = rsp(2.3f)).copy(fontStyle = FontStyle.Italic),
                         maxLines = 3,
                     )
@@ -256,17 +262,23 @@ internal fun DeskKick(text: String, modifier: Modifier = Modifier) {
 
 
 @Composable
-private fun DeskServerList(model: LoginModel, flow: LoginFlow, onForget: (StoredServer) -> Unit) {
+private fun DeskServerList(model: LoginModel, saved: SavedList, flow: LoginFlow, onForget: (StoredServer) -> Unit) {
     val colors = Guga.colors
     val graph = LocalGraph.current
     val session by graph.session.session.collectAsState()
     val servers = model.servers
-    DeskKick(if (servers.isNullOrEmpty()) "SERVERS · 还没有片库" else "SERVERS · 已保存的片库")
+
+    if (saved == SavedList.Waiting) return
+    DeskKick(if (saved == SavedList.None) "SERVERS · 暂无服务器" else "SERVERS · 已保存的服务器")
     if (servers.isNullOrEmpty()) {
         BasicText(
-            "没有保存的服务器",
-            Modifier.padding(top = Guga.rem(1.6f)).widthIn(max = Guga.rem(48f)),
-            style = Guga.song(rsp(1.5f), color = colors.dim, lineHeight = rsp(2.8f)),
+            when (saved) {
+                SavedList.None -> "请先添加 Emby 服务器"
+                SavedList.Failed -> "加载失败"
+                else -> "正在加载…"
+            },
+            Modifier.padding(top = Guga.rem(1.6f)).widthIn(max = Guga.rem(48f)).testTag("login-saved-state"),
+            style = Guga.song(rsp(1.5f), color = if (saved == SavedList.Failed) colors.seal else colors.dim, lineHeight = rsp(2.8f)),
         )
     } else {
         Spacer(Modifier.height(Guga.rem(0.6f)))
@@ -282,10 +294,10 @@ private fun DeskServerList(model: LoginModel, flow: LoginFlow, onForget: (Stored
                     else -> names
                 },
                 status = when {
-                    model.entering == s.id -> "进入中…"
+                    model.entering == s.id -> "连接中…"
                     current -> if (ms != null && ms >= 0) "已连接 · $ms ms" else "已连接"
                     ms == null -> "…"
-                    bad -> "连不上"
+                    bad -> "无法连接"
                     else -> "可连接 · $ms ms"
                 },
                 current = current,
@@ -299,7 +311,7 @@ private fun DeskServerList(model: LoginModel, flow: LoginFlow, onForget: (Stored
     Row(Modifier.padding(top = Guga.rem(3.2f)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.6f))) {
         DeskButton("添加服务器", model::openAdd, Modifier.testTag("desktop-login-add"), icon = GuguIcon.Plus)
         if (flow.signedIn) flow.back?.let { DeskLink("返回", it) }
-        if (!servers.isNullOrEmpty()) BasicText("右键一行：从这台电脑上移除", style = Guga.note(rsp(1.2f), colors.faint), maxLines = 1)
+        if (!servers.isNullOrEmpty()) BasicText("右键点击服务器可从本设备移除", style = Guga.note(rsp(1.2f), colors.faint), maxLines = 1)
     }
 
     if (com.gugaart.tvbox.TvBoxFeature.enabled) com.gugaart.ui.tvbox.TvBoxLoginEntry()
@@ -356,7 +368,7 @@ private fun DeskAddServer(model: LoginModel, flow: LoginFlow) {
     LaunchedEffect(model.address, model.scheme) { model.probeWhenIdle() }
     DeskKick("STEP 1 / 2 · 添加服务器")
     if (model.discovered.isNotEmpty()) {
-        DeskKick("ON THIS NETWORK · 这个网络里的服务器", Modifier.padding(top = Guga.rem(1.8f)))
+        DeskKick("ON THIS NETWORK · 局域网中的服务器", Modifier.padding(top = Guga.rem(1.8f)))
         Spacer(Modifier.height(Guga.rem(0.4f)))
         for (s in model.discovered) {
             val press = rememberPressState()
@@ -399,14 +411,14 @@ private fun DeskAddServer(model: LoginModel, flow: LoginFlow) {
         when {
             model.probing -> "连接中…"
             model.addError != null -> "连接失败：${model.addError}"
-            found != null -> listOfNotNull("已找到：${found.name}", model.foundInfo, if (found.accounts.isEmpty()) "需要登录" else "保存过 ${found.accounts.size} 个账号").joinToString(" · ")
+            found != null -> listOfNotNull("已找到：${found.name}", model.foundInfo, if (found.accounts.isEmpty()) "需要登录" else "已保存 ${found.accounts.size} 个账号").joinToString(" · ")
             else -> ""
         },
         Modifier.padding(top = Guga.rem(0.9f)).testTag(if (found != null) "desktop-login-found" else "desktop-login-add-note"),
         style = Guga.song(rsp(1.25f), color = if (model.addError != null) colors.seal else if (found != null) colors.ink else colors.dim, lineHeight = rsp(2.1f)),
         maxLines = 3,
     )
-    DeskOption("协议", "自动 = 先试 https，再试 http") {
+    DeskOption("协议", "自动：根据地址选择，失败时尝试另一种") {
         Segments(SCHEMES, model.scheme, {
             model.scheme = it
             model.editAddress(model.address)
@@ -416,7 +428,7 @@ private fun DeskAddServer(model: LoginModel, flow: LoginFlow) {
         DeskButton(
             when {
                 found != null -> "下一步 · 登录"
-                model.probing -> "正在找……"
+                model.probing -> "正在查找…"
                 else -> "连接"
             },
             go,
@@ -472,7 +484,7 @@ private fun DeskSignIn(model: LoginModel) {
                 DeskChip(a.userName, { target.stored?.let { model.switchTo(it, a) } }, solid = a.userName == model.username, tag = "desktop-login-account")
             }
             DeskChip(
-                "+ 别的账号",
+                "+ 其他账号",
                 {
                     model.username = ""
                     model.password = ""
@@ -502,7 +514,7 @@ private fun DeskSignIn(model: LoginModel) {
         model.password,
         { model.password = it },
         Modifier.padding(top = Guga.rem(2f)),
-        placeholder = "没有密码就留空",
+        placeholder = "无密码可留空",
         password = true,
         error = model.badPassword,
         enabled = !model.busy,
@@ -516,15 +528,15 @@ private fun DeskSignIn(model: LoginModel) {
         when {
             model.busy -> "登录中…"
             fail -> model.error.orEmpty()
-            else -> "密码只发给你的服务器，本机只保存令牌"
+            else -> "密码仅发送至服务器，本设备只保存令牌"
         },
         Modifier.padding(top = Guga.rem(1.2f)).testTag(if (model.busy) "desktop-login-busy" else if (fail) "desktop-login-fail" else "desktop-login-note"),
         style = Guga.song(rsp(1.25f), color = if (fail) colors.seal else colors.dim, lineHeight = rsp(2.1f)),
         maxLines = 3,
     )
     Row(Modifier.padding(top = Guga.rem(3.2f)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.6f))) {
-        DeskButton(if (model.busy) "正在登录……" else "登录", model::signIn, Modifier.testTag("desktop-login-submit"), icon = null, note = "Enter")
-        DeskLink("换一个服务器", model::openList)
+        DeskButton(if (model.busy) "登录中…" else "登录", model::signIn, Modifier.testTag("desktop-login-submit"), icon = null, note = "Enter")
+        DeskLink("切换服务器", model::openList)
     }
 }
 

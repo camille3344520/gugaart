@@ -21,6 +21,9 @@ import com.gugaart.ui.components.BRIGHT_IMAGE_LUMA
 import com.gugaart.ui.components.meanLuma
 import com.gugaart.ui.data.Art
 import com.gugaart.ui.data.Framing
+import com.gugaart.ui.data.Kind
+import com.gugaart.ui.data.RemoteRef
+import com.gugaart.ui.data.Title
 import com.gugaart.ui.idle.LocalIdleClock
 import com.gugaart.ui.tv.TvSideSpec
 import com.gugaart.ui.tv.tvBleedUrl
@@ -252,10 +255,15 @@ internal class TvPageArt(val work: String, val art: Art, val heavy: Boolean, val
 
 
 
-internal fun tvSameWork(work: String, playing: String, under: String? = null, seriesOf: (String) -> String?): Boolean {
+
+internal fun tvSameWork(work: String, playing: String, under: String? = null, card: Title? = null, seriesOf: (String) -> String?): Boolean {
     if (work == playing) return true
     val a = TvBoxRef.parse(work)
     val b = TvBoxRef.parse(playing)
     if (a != null || b != null) return a != null && b != null && a.item.routeId == b.item.routeId
+    if (card != null && RemoteRef.plain(card.id) == playing) {
+        if (card.kind != Kind.Episode) return false
+        card.seriesId?.let { return RemoteRef.plain(it) == work }
+    }
     return (seriesOf(playing) ?: under) == work
 }

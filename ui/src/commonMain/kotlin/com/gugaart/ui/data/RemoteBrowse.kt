@@ -77,7 +77,7 @@ object RemoteBrowse {
         if (name.isNotBlank()) names[serverId] = name
     }
 
-    fun nameOf(serverId: String): String = names[serverId] ?: "别的服务器"
+    fun nameOf(serverId: String): String = names[serverId] ?: "其他服务器"
 
 
     fun activeOf(nav: NavController): RemoteRef? = when (val r = nav.routes().lastOrNull()) {

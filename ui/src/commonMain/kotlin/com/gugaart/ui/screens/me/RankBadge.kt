@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import com.gugaart.ui.mascot.smallPicture
 import com.gugaart.ui.res.Res
 import com.gugaart.ui.res.rank_01
 import com.gugaart.ui.res.rank_02
@@ -72,7 +73,6 @@ import com.gugaart.ui.res.special_obscure
 import com.gugaart.ui.res.special_rewatch5
 import com.gugaart.ui.res.special_dusty
 import org.jetbrains.compose.resources.DrawableResource
-import org.jetbrains.compose.resources.painterResource
 
 
 
@@ -100,11 +100,11 @@ fun RankBadge(level: Int, size: Dp, modifier: Modifier = Modifier, locked: Boole
     val shown = level.coerceIn(1, Ranks.MAX)
     val grey = locked || level <= 0
     Image(
-        painterResource(BADGES[shown - 1]),
+        smallPicture(BADGES[shown - 1], size),
         contentDescription = null,
         modifier = modifier.size(size).then(if (grey) Modifier.alpha(RANK_LOCKED_ALPHA) else Modifier)
             .testTag("rank-badge-$shown")
-            .semantics { contentDescription = Ranks.of(shown)?.let { "第 ${it.level} 级徽章 · ${it.title}" + if (grey) "（还没拿到）" else "" }.orEmpty() },
+            .semantics { contentDescription = Ranks.of(shown)?.let { "第 ${it.level} 级徽章 · ${it.title}" + if (grey) "（未获得）" else "" }.orEmpty() },
         contentScale = ContentScale.Fit,
         colorFilter = if (grey) GREY else null,
     )
@@ -143,11 +143,11 @@ private val SPECIAL_BADGES: Map<String, DrawableResource> = mapOf(
 fun SpecialBadge(id: String, size: Dp, modifier: Modifier = Modifier, locked: Boolean = false) {
     val res = SPECIAL_BADGES[id] ?: return
     Image(
-        painterResource(res),
+        smallPicture(res, size),
         contentDescription = null,
         modifier = modifier.size(size).then(if (locked) Modifier.alpha(RANK_LOCKED_ALPHA) else Modifier)
             .testTag("special-badge-$id")
-            .semantics { contentDescription = Specials.of(id)?.let { "特别称号 · ${it.title}" + if (locked) "（还没拿到）" else "" }.orEmpty() },
+            .semantics { contentDescription = Specials.of(id)?.let { "特别称号 · ${it.title}" + if (locked) "（未获得）" else "" }.orEmpty() },
         contentScale = ContentScale.Fit,
         colorFilter = if (locked) GREY else null,
     )

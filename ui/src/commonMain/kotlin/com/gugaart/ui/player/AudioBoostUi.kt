@@ -51,7 +51,7 @@ fun rememberAudioBoostRows(play: PlaySession): AudioBoostRows? {
         dialogue = prefs.dialogueBoost,
         gainAt = AUDIO_GAIN_STEPS.indexOf(prefs.audioGainDb).coerceAtLeast(0),
         gainLabels = AUDIO_GAIN_STEPS.map(::audioGainLabel),
-        note = "音频直通时不起作用".takeIf { passthrough && ((control.dialogue && prefs.dialogueBoost) || prefs.audioGainDb > 0) },
+        note = "音频直通时不生效".takeIf { passthrough && ((control.dialogue && prefs.dialogueBoost) || prefs.audioGainDb > 0) },
         setDialogue = { on -> store.update { it.copy(dialogueBoost = on) } },
         setGain = { i -> store.update { it.copy(audioGainDb = AUDIO_GAIN_STEPS[i.coerceIn(0, AUDIO_GAIN_STEPS.size - 1)]) } },
     )

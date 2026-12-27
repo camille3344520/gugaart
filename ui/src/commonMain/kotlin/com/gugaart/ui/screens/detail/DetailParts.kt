@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,6 +51,9 @@ const val PHONE_FOLD_LINES = 6
 private const val DROP_LINES = 2
 
 
+private val RATING_NOTE_MAX = 136.dp
+
+
 
 
 
@@ -62,17 +66,22 @@ fun TitleBlock(title: Title, kicker: List<String>, ratingNote: String?, modifier
         SealSlot(sealed, Modifier.align(Alignment.End).padding(bottom = 6.dp), size = 44.dp)
         Kicker(kicker, Modifier.typeset(0, onArt = true))
         Row(Modifier.padding(top = 8.dp).fillMaxWidth().typeset(1, onArt = true), verticalAlignment = Alignment.Bottom) {
-            TitleLogo(title.name, title.art.logo, width = if (title.rating != null) 230.dp else 364.dp, height = 84.dp, alignX = 0f, textOnly = textOnly)
             if (title.rating != null) {
-                Spacer(Modifier.weight(1f))
-                Column(horizontalAlignment = Alignment.End) {
+
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    TitleLogo(title.name, title.art.logo, width = minOf(230.dp, maxWidth), height = 84.dp, alignX = 0f, textOnly = textOnly)
+                }
+                Column(Modifier.widthIn(max = RATING_NOTE_MAX), horizontalAlignment = Alignment.End) {
 
                     BasicText(title.rating, style = Guga.numeral(type.issue * 0.9f), maxLines = 1, modifier = Modifier.testTag("rating"))
-                    if (ratingNote != null) BasicText(ratingNote, style = Guga.song(type.fine * 1.15f, color = colors.dim), maxLines = 1)
+                    if (ratingNote != null) BasicText(ratingNote, Modifier.testTag("rating-note"), style = Guga.song(type.fine * 1.15f, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-            } else if (ratingNote != null) {
-                Spacer(Modifier.weight(1f))
-                BasicText(ratingNote, style = Guga.song(type.fine * 1.15f, color = colors.dim), maxLines = 1)
+            } else {
+                TitleLogo(title.name, title.art.logo, width = 364.dp, height = 84.dp, alignX = 0f, textOnly = textOnly)
+                if (ratingNote != null) {
+                    Spacer(Modifier.weight(1f))
+                    BasicText(ratingNote, style = Guga.song(type.fine * 1.15f, color = colors.dim), maxLines = 1)
+                }
             }
         }
     }
@@ -110,8 +119,8 @@ fun FactsRow(leftLabel: String?, left: String?, rightLabel: String?, right: Stri
 @Composable
 fun ActionsRow(playedLabel: String, played: Boolean, onPlayed: () -> Unit, modifier: Modifier = Modifier, restart: (() -> Unit)? = null, onMore: (() -> Unit)? = null, extra: (@Composable () -> Unit)? = null) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        if (restart != null) TextLink("从头", restart, Modifier.testTag("play-restart"), icon = GuguIcon.RotateCcw)
-        TextLink(if (played) "改成未看" else playedLabel, onPlayed, icon = GuguIcon.Check)
+        if (restart != null) TextLink("从头播放", restart, Modifier.testTag("play-restart"), icon = GuguIcon.RotateCcw)
+        TextLink(if (played) "标记未看" else playedLabel, onPlayed, icon = GuguIcon.Check)
         extra?.invoke()
         Spacer(Modifier.weight(1f))
         if (onMore != null) TextLink("更多", onMore, Modifier.testTag("detail-more"), icon = GuguIcon.Ellipsis)
@@ -119,11 +128,21 @@ fun ActionsRow(playedLabel: String, played: Boolean, onPlayed: () -> Unit, modif
 }
 
 
+
+
+
 fun dropCapLength(text: String): Int {
     if (text.isEmpty()) return 0
+    val marks = dropCapMarks(text)
+    val digits = text.drop(marks).takeWhile { it in '0'..'9' }.length
+    return marks + if (digits in 2..4) digits else 1
+}
+
+
+fun dropCapMarks(text: String): Int {
     var i = 0
     while (i < 2 && i < text.length - 1 && text[i] in "《「『“‘（〈【(\"'") i++
-    return i + 1
+    return i
 }
 
 
@@ -141,18 +160,19 @@ fun Overview(fold: Fold, modifier: Modifier = Modifier, foldLines: Int = PHONE_F
     val measurer = rememberTextMeasurer()
 
     val capLen = dropCapLength(fold.text)
+    val marks = dropCapMarks(fold.text)
     val body = fold.text.substring(capLen)
     val style = Guga.song(type.lead, lineHeight = type.leadLine)
 
     val capSize = type.leadLine * (DROP_LINES * 0.86f)
     val capStyle = Guga.song(capSize, FontWeight.Black, colors.spot)
     val cap = androidx.compose.ui.text.buildAnnotatedString {
-        if (capLen > 1) {
+        if (marks > 0) {
             pushStyle(androidx.compose.ui.text.SpanStyle(fontSize = capSize * 0.5f))
-            append(fold.text.substring(0, capLen - 1))
+            append(fold.text.substring(0, marks))
             pop()
         }
-        append(fold.text.substring(capLen - 1, capLen))
+        append(fold.text.substring(marks, capLen))
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val width = constraints.maxWidth
@@ -193,7 +213,7 @@ fun CastBand(people: List<Person>, onOpen: (Person) -> Unit, modifier: Modifier 
     if (people.isEmpty()) return
     val dimens = Guga.dimens
     Column(modifier) {
-        SectionHeader("演职员", "CAST", Modifier.padding(horizontal = dimens.margin), trailing = "${people.size} 人")
+        SectionHeader("演职人员", "CAST", Modifier.padding(horizontal = dimens.margin), trailing = "${people.size} 位")
         Row(Modifier.padding(top = 16.dp).meltingRail().padding(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             for (p in people) PersonChip(p, 92.dp, { onOpen(p) })
         }

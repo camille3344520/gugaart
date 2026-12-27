@@ -78,7 +78,7 @@ fun TvRankSlip(news: RankNews) {
                 BasicText(badge, Modifier.background(colors.seal).padding(start = 24.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), style = Guga.song(36.sp, FontWeight.Black, Color.White, letterSpacing = 0.3.em), maxLines = 1)
                 BasicText("RANK · 观影称号", style = Guga.note(22.sp, red, letterSpacing = 0.18.em), maxLines = 1)
                 Spacer(Modifier.weight(1f))
-                BasicText("看过 ${news.count} 部", style = Guga.song(24.sp, FontWeight.Bold, ink.copy(alpha = 0.7f)), maxLines = 1)
+                BasicText("已看 ${news.count} 部", style = Guga.song(24.sp, FontWeight.Bold, ink.copy(alpha = 0.7f)), maxLines = 1)
             }
             Row(Modifier.padding(start = 48.dp, end = 48.dp, top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
 
@@ -88,8 +88,8 @@ fun TvRankSlip(news: RankNews) {
                 }
                 Column(Modifier.weight(1f).drawBehind { drawLine(ink.copy(alpha = 0.25f), Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx()) }.padding(start = 40.dp, top = 4.dp, bottom = 4.dp)) {
                     BasicText(head, style = Guga.song(24.sp, FontWeight.Bold, red), maxLines = 1)
-                    BasicText(rank?.title ?: "还没有称号", Modifier.padding(top = 6.dp).testTag("tv-rank-title"), style = Guga.song(64.sp, FontWeight.Black, ink, letterSpacing = 0.06.em), maxLines = 1)
-                    BasicText(rank?.line ?: "看完第一部，就是「${Ranks.ALL.first().title}」。", Modifier.padding(top = 8.dp), style = Guga.song(28.sp, FontWeight.SemiBold, ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicText(rank?.title ?: "暂无称号", Modifier.padding(top = 6.dp).testTag("tv-rank-title"), style = Guga.song(64.sp, FontWeight.Black, ink, letterSpacing = 0.06.em), maxLines = 1)
+                    BasicText(rank?.line ?: "看完 1 部影片后获得「${Ranks.ALL.first().title}」", Modifier.padding(top = 8.dp), style = Guga.song(28.sp, FontWeight.SemiBold, ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
 
                         Box(Modifier.weight(1f).height(8.dp).background(ink.copy(alpha = 0.15f))) { Box(Modifier.fillMaxWidth(Ranks.progress(news.count)).height(8.dp).background(colors.seal)) }
@@ -127,9 +127,9 @@ fun TvRankSlip(news: RankNews) {
             ) {
                 BasicText(Ranks.RULE, Modifier.weight(1f), style = Guga.song(21.sp, color = ink.copy(alpha = 0.6f)), maxLines = 2)
                 TvGroup("rank", listOf("rank-ok"), default = "rank-ok")
-                TvBlockFocus("rank-ok", { close() }, Modifier.padding(start = 30.dp), label = "收下", kind = TvFocusKind.OnPaper) { focused ->
+                TvBlockFocus("rank-ok", { close() }, Modifier.padding(start = 30.dp), label = "确定", kind = TvFocusKind.OnPaper) { focused ->
                     Box(Modifier.height(70.dp).then(if (focused) Modifier else Modifier.border(2.dp, ink.copy(alpha = 0.5f))).padding(horizontal = 34.dp), contentAlignment = Alignment.Center) {
-                        BasicText(if (news.browse) "好" else "收下", style = Guga.song(27.sp, FontWeight.Bold, if (focused) paper else ink, letterSpacing = 0.06.em), maxLines = 1)
+                        BasicText(if (news.browse) "关闭" else "确定", style = Guga.song(27.sp, FontWeight.Bold, if (focused) paper else ink, letterSpacing = 0.06.em), maxLines = 1)
                     }
                 }
             }

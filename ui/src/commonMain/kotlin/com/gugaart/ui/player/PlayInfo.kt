@@ -93,7 +93,7 @@ fun playInfoRows(snap: PlayerSnapshot, debug: PlayerDebug?, speed: String?): Lis
         ?: source?.mediaStreams?.firstOrNull { it.type == "Audio" }
     describeAudioStream(audio).takeIf { it.isNotEmpty() }?.let { rows += InfoRow("audio", "音频", it) }
     speed?.let { rows += InfoRow("speed", "网速", it.removePrefix("网速 ")) }
-    debug?.engine?.bufferedAheadMs?.let { rows += InfoRow("buffer", "缓冲", "前方 ${(it / 1000).roundToInt()} 秒") }
+    debug?.engine?.bufferedAheadMs?.let { rows += InfoRow("buffer", "缓冲", "${(it / 1000).roundToInt()} 秒") }
     stats?.droppedFrames?.let { rows += InfoRow("dropped", "丢帧", "$it") }
     stats?.displayHz?.let { rows += InfoRow("display", "屏幕", "${rateText(it)} Hz") }
     return rows

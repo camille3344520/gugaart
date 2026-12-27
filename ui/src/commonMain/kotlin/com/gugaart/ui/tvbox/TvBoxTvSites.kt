@@ -23,6 +23,7 @@ import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.tv.TvPageHeader
 import com.gugaart.ui.tv.TvSpec
 import com.gugaart.ui.tv.detail.TvSecHead
+import com.gugaart.ui.tv.detail.TvDetailSpec
 import com.gugaart.ui.tv.fadeEnds
 import com.gugaart.ui.wide.LocalWideNav
 import com.gugaart.ui.wide.WideTab
@@ -47,11 +48,11 @@ fun TvBoxTvSites(today: Today) {
     val sites = config?.sites.orEmpty()
     var qrFor by remember { mutableStateOf<PanKind?>(null) }
     Column(Modifier.fillMaxSize().testTag("tvbox-tv-sites")) {
-        TvPageHeader("站点", "SITES", today, trailing = if (config != null) "${sites.size} 个 · 这台能用 ${sites.count { it.usableHere() }} 个" + (if (TvBoxHub.stale(sub.id)) " · 订阅连不上，先用上次的" else "") else null)
+        TvPageHeader("站点", "SITES", today, trailing = if (config != null) "${sites.size} 个 · 可用 ${sites.count { it.usableHere() }} 个" + (if (TvBoxHub.stale(sub.id)) " · 订阅刷新失败，已使用缓存" else "") else null)
         val list = rememberScrollState()
         Column(Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 18.dp).fadeEnds(list, Guga.colors.paper).verticalScroll(list)) {
 
-            TvSecHead("网盘", "CLOUD")
+            TvSecHead("网盘", "CLOUD", Modifier.padding(bottom = TvDetailSpec.SIDE_HEAD_AIR))
             for ((i, k) in PanKind.entries.withIndex()) {
                 val signed = PanAccounts.signedIn(k)
                 TvLineRow("pan-$i", Rules.episodeNo(i + 1), panName(k), if (signed) "已登录 · ${PanAccounts.names[k]}" else if (qrFor == k) "扫码中" else "扫码登录", default = i == 0, spotNote = signed) {
@@ -61,29 +62,29 @@ fun TvBoxTvSites(today: Today) {
                 if (qrFor == k) Box(Modifier.padding(start = 106.dp, top = 18.dp, bottom = 24.dp)) { QrLoginBlock(k) { qrFor = null } }
             }
             Spacer(Modifier.height(36.dp))
-            TvSecHead("站点", "SITES", trailing = TvBoxSpiderSwitch.note(sites))
+            TvSecHead("站点", "SITES", Modifier.padding(bottom = TvDetailSpec.SIDE_HEAD_AIR), trailing = TvBoxSpiderSwitch.note(sites))
 
             if (TvBoxSpiderSwitch.show(sites)) {
                 val on = com.gugaart.tvbox.TvBoxSpiders.enabled
-                TvLineRow("spider-switch", "", "运行订阅里的爬虫", if (on) "开着" else "关着", spotNote = on) {
+                TvLineRow("spider-switch", "", "运行订阅中的爬虫", if (on) "已开启" else "已关闭", spotNote = on) {
                     com.gugaart.tvbox.TvBoxSpiders.setEnabled(!on)
                 }
             }
             when (val st = TvBoxHub.states[sub.id]) {
-                null, TvBoxState.Loading -> TvLineRow("sub-loading", "", "正在读订阅", "换订阅") { com.gugaart.ui.tv.TvServerPanel.show() }
-                is TvBoxState.Failed -> TvLineRow("reload", "", "订阅没读出来", st.reason) { TvBoxHub.load(sub.id, force = true) }
-                is TvBoxState.Depot -> TvLineRow("depot-go", "", "多仓订阅", "回首页") { toSiteHome(nav, g.nav) }
+                null, TvBoxState.Loading -> TvLineRow("sub-loading", "", "正在加载订阅", "切换订阅") { com.gugaart.ui.tv.TvServerPanel.show() }
+                is TvBoxState.Failed -> TvLineRow("reload", "", "订阅加载失败", st.reason) { TvBoxHub.load(sub.id, force = true) }
+                is TvBoxState.Depot -> TvLineRow("depot-go", "", "多仓订阅", "返回首页") { toSiteHome(nav, g.nav) }
                 is TvBoxState.Ready -> {
                     val ordered = sites.sortedBy { if (it.usableHere()) 0 else 1 }
-                    if (ordered.isEmpty()) TvLineRow("sites-empty", "", "这个订阅里没有站点", "确定换订阅") { com.gugaart.ui.tv.TvServerPanel.show() }
+                    if (ordered.isEmpty()) TvLineRow("sites-empty", "", "此订阅没有站点", "切换订阅") { com.gugaart.ui.tv.TvServerPanel.show() }
                     val current = TvBoxHub.site(sub.id, st.config)?.key
                     val names = TvBoxNames.of(st.config)
                     for ((i, s) in ordered.withIndex()) {
                         val why = unsupportedNote(s)
                         val note = listOfNotNull(names.group(s.name), kindLabel(s.kind), why ?: when {
-                            s.kind == com.gugaart.tvbox.TvBoxSiteKind.PanSearch -> "在搜索里用"
+                            s.kind == com.gugaart.tvbox.TvBoxSiteKind.PanSearch -> "用于搜索"
                             s.kind == com.gugaart.tvbox.TvBoxSiteKind.MyDrive -> if (TvBoxHub.driveAvailable(s, st.config)) "订阅网盘配置" else "使用上方网盘"
-                            s.key == current -> "正在用"
+                            s.key == current -> "使用中"
                             else -> null
                         }).joinToString(" · ")
                         TvLineRow("site-$i", Rules.episodeNo(i + 1), names.display(s.name), note, dim = why != null, spotNote = why == null) {

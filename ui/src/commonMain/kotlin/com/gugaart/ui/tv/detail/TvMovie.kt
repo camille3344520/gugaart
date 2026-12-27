@@ -1,5 +1,6 @@
 package com.gugaart.ui.tv.detail
 
+import com.gugaart.ui.wide.LocalUnderPlayer
 import com.gugaart.ui.wide.arrives
 import com.gugaart.ui.tv.TvSidePanel
 import com.gugaart.ui.tv.TvLongPressMenu
@@ -19,8 +20,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +63,8 @@ import com.gugaart.ui.screens.detail.streamRow
 import com.gugaart.ui.screens.toggleFavorite
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.tv.TvFocusKind
+import com.gugaart.ui.tv.TvFocusSpec
+import com.gugaart.ui.tv.TvScrollColumn
 import com.gugaart.ui.tv.TvSpec
 import com.gugugaga.app.data.rememberImage
 import com.gugugaga.app.ui.LocalGraph
@@ -73,7 +78,11 @@ fun tvGb(bytes: Long?): String? = bytes?.takeIf { it > 0 }?.let { "${kotlin.math
 fun tvMbps(bits: Long?): String? = bits?.takeIf { it > 0 }?.let { "${kotlin.math.round(it / 1_000_000.0 * 10) / 10} Mbps" }
 
 
-fun tvVersionSub(title: String): String = if (title.length > 12) title.take(11) + "…" else title
+fun tvVersionNotes(title: String, spec: String): List<String> =
+    listOf(title.trim(), spec.substringBefore(" · ").trim()).filter { it.isNotEmpty() }.distinct().sortedByDescending { it.length }
+
+
+fun tvTrackNotes(name: String): List<String> = listOf(name, name.substringBefore(" · ")).distinct()
 
 
 
@@ -84,8 +93,8 @@ fun tvPickedTracks(audioTouched: Boolean, audio: Int?, subTouched: Boolean, sub:
 
 fun tvSubtitleSummary(subs: List<MediaStream>, selected: Int?): String = when {
     subs.isEmpty() -> "无"
-    selected == null || selected < 0 -> "关 · 有 ${subs.size} 条"
-    else -> subs.firstOrNull { it.index == selected }?.let { streamRow(it).name } ?: "关 · 有 ${subs.size} 条"
+    selected == null || selected < 0 -> "关 · 共 ${subs.size} 条"
+    else -> subs.firstOrNull { it.index == selected }?.let { streamRow(it).name } ?: "关 · 共 ${subs.size} 条"
 }
 
 
@@ -186,7 +195,7 @@ fun movieDownHint(screens: List<String>, from: Int, specs: Boolean, people: Int,
     screens.drop(from + 1).flatMap { s ->
         when (s) {
             "cast" -> listOfNotNull(
-                "规格".takeIf { specs && (people > 0 || similar > 0) },
+                "媒体信息".takeIf { specs && (people > 0 || similar > 0) },
                 "演职人员 $people".takeIf { people > 0 },
                 "相似".takeIf { similar > 0 && "similar" !in screens },
             )
@@ -262,8 +271,11 @@ fun TvMovie(movie: Title, today: Today) {
             TvGroups.STAY
         } else to
     }
-    DisposableEffect(side, screen) {
+
+    val covered = LocalUnderPlayer.current
+    DisposableEffect(side, screen, covered) {
         val un = when {
+            covered -> null
             side != null -> back.push {
                 closeSide()
                 true
@@ -312,14 +324,27 @@ fun TvMovie(movie: Title, today: Today) {
                     val menu = { TvLongPressMenu.open(movie) }
                     TvGroup("cta", keys, default = "cta-play")
 
-                    Row(Modifier.padding(top = 26.dp).arrives(2), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val playText = if (movie.progress > 0f) "续看" else "播放"
+                    val (left, verNote, audioNote, subNote) = rememberCtaNotes(
+                        listOf(
+                            TvCta(playText, listOfNotNull(if (movie.progress > 0f) Rules.remaining(movie.progress, movie.runtimeSec) else null)),
+                            TvCta(sources.sectionTitle, picked?.let { sources.rowText(it) }?.let { tvVersionNotes(it.title, it.spec) }.orEmpty()).takeIf { "cta-ver" in keys },
+                            TvCta("音轨", audios.firstOrNull { it.index == audio }?.let { tvTrackNotes(streamRow(it).name) }.orEmpty()).takeIf { "cta-audio" in keys },
+                            TvCta("字幕", tvTrackNotes(tvSubtitleSummary(subs, sub))).takeIf { "cta-sub" in keys },
+                            TvCta("收藏", slot = true),
+                        ),
+                    )
+                    Row(
+                        Modifier.padding(top = 26.dp).arrives(2).wrapContentWidth(Alignment.Start, unbounded = true).widthIn(max = TvDetailSpec.CTA_WIDTH).testTag("tv-movie-cta"),
+                        horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP), verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         TvActionButton(
-                            "cta-play", if (movie.progress > 0f) "续看" else "播放", play, icon = GuguIcon.Play, primary = true,
-                            sub = if (movie.progress > 0f) Rules.remaining(movie.progress, movie.runtimeSec) else null, progress = movie.progress, default = true, onLongClick = menu,
+                            "cta-play", playText, play, icon = GuguIcon.Play, primary = true,
+                            sub = left, progress = movie.progress, default = true, onLongClick = menu,
                         )
-                        if (sources.sources.size > 1) TvActionButton("cta-ver", sources.sectionTitle, { sideFrom = "cta-ver"; side = "ver" }, Modifier.weight(1f, fill = false), icon = GuguIcon.Layers, sub = picked?.let { tvVersionSub(sources.rowText(it).title) }, onLongClick = menu)
-                        if (audios.isNotEmpty()) TvActionButton("cta-audio", "音轨", { sideFrom = "cta-audio"; side = "tracks" }, Modifier.weight(1f, fill = false), icon = GuguIcon.AudioLines, sub = audios.firstOrNull { it.index == audio }?.let { streamRow(it).name }, onLongClick = menu)
-                        if (source != null) TvActionButton("cta-sub", "字幕", { if (subs.isNotEmpty()) { sideFrom = "cta-sub"; side = "tracks" } }, Modifier.weight(1f, fill = false), icon = GuguIcon.Captions, sub = tvSubtitleSummary(subs, sub), onLongClick = menu)
+                        if (sources.sources.size > 1) TvActionButton("cta-ver", sources.sectionTitle, { sideFrom = "cta-ver"; side = "ver" }, icon = GuguIcon.Layers, sub = verNote, onLongClick = menu)
+                        if (audios.isNotEmpty()) TvActionButton("cta-audio", "音轨", { sideFrom = "cta-audio"; side = "tracks" }, icon = GuguIcon.AudioLines, sub = audioNote, onLongClick = menu)
+                        if (source != null) TvActionButton("cta-sub", "字幕", { if (subs.isNotEmpty()) { sideFrom = "cta-sub"; side = "tracks" } }, icon = GuguIcon.Captions, sub = subNote, onLongClick = menu)
                         TvActionButton("cta-fav", "收藏", {
                             graph.toggleFavorite(chrome, movie.id, fav)
                             MascotLines.pick(if (fav) "fav.off" else "fav.on", hour = hour, seed = movie.id.hashCode() + today.day)
@@ -330,7 +355,7 @@ fun TvMovie(movie: Title, today: Today) {
             } else when (screens.getOrNull(index)) {
                 "cast" -> TvHintedScreen(hintAt(index)) {
                     val specs: (@Composable () -> Unit)? = if (source != null) ({ TvSpecTable(source, audios, subs) }) else null
-                    val note = listOfNotNull("规格".takeIf { source != null }, "演职人员".takeIf { movie.people.isNotEmpty() }, "相似".takeIf { !ownSimilar && alike.isNotEmpty() })
+                    val note = listOfNotNull("媒体信息".takeIf { source != null }, "演职人员".takeIf { movie.people.isNotEmpty() }, "相似".takeIf { !ownSimilar && alike.isNotEmpty() })
                     TvCastScreen(movie, if (ownSimilar) null else alike, today, note.joinToString(" · "), specs)
                 }
                 "similar" -> TvHintedScreen(hintAt(index)) { TvSimilarScreen(movie, alike, today) }
@@ -348,10 +373,10 @@ fun TvMovie(movie: Title, today: Today) {
 
 
                     val rows = sources.sources
-                    TvSecHead(sources.sectionTitle, trailing = "${rows.size} 个")
+                    TvSecHead(sources.sectionTitle, modifier = Modifier.padding(bottom = TvDetailSpec.SIDE_HEAD_AIR), trailing = "${rows.size} 个")
                     val keys = rows.indices.map { "ver-$it" }
                     TvGroup("side-ver", keys, horizontal = false, default = "ver-${rows.indexOfFirst(sources::isSelected).coerceAtLeast(0)}")
-                    Column(Modifier.weight(1f, fill = false).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    TvScrollColumn(Modifier.weight(1f, fill = false)) {
                         rows.forEachIndexed { i, s ->
                             val r = sources.rowText(s)
                             TvOption(
@@ -364,26 +389,35 @@ fun TvMovie(movie: Title, today: Today) {
                             }
                         }
                         SourceProgress(sources, 21.sp, 10.dp, Modifier.padding(top = 18.dp, start = 20.dp), lineGap = 8.dp)
+
+                        Box(Modifier.height(TvSpec.BOTTOM))
                     }
                 } else {
-                    if (audios.isNotEmpty()) {
-                        TvSecHead("音轨", trailing = "${audios.size} 条")
-                        TvGroup("side-audio", audios.map { "audio-${it.index}" }, horizontal = false, default = "audio-$audio")
-                        for (s in audios) {
-                            val r = streamRow(s)
-                            TvOption("audio-${s.index}", r.name, r.note, s.index == audio) { audio = s.index; audioTouched = true }
-                        }
-                        Box(Modifier.height(34.dp))
-                    } else groups.remove("side-audio")
-                    if (subs.isNotEmpty()) {
-                        TvSecHead("字幕", trailing = "${subs.size} 条")
-                        TvGroup("side-sub", listOf("sub-off") + subs.map { "sub-${it.index}" }, horizontal = false, default = if (sub == null) "sub-off" else "sub-$sub")
-                        TvOption("sub-off", "关", "", sub == null) { sub = null; subTouched = true }
-                        for (s in subs) {
-                            val r = streamRow(s)
-                            TvOption("sub-${s.index}", r.name, r.note, s.index == sub) { sub = s.index; subTouched = true }
-                        }
-                    } else groups.remove("side-sub")
+
+                    val scroll = rememberScrollState()
+                    val top = if (audios.isNotEmpty()) "audio-${audios.first().index}" else "sub-off"
+                    LaunchedEffect(groups.current) { if (groups.current == top) scroll.animateScrollTo(0) }
+                    TvScrollColumn(Modifier.weight(1f, fill = false), scroll) {
+                        if (audios.isNotEmpty()) {
+                            TvSecHead("音轨", modifier = Modifier.padding(bottom = TvDetailSpec.SIDE_HEAD_AIR), trailing = "${audios.size} 条")
+                            TvGroup("side-audio", audios.map { "audio-${it.index}" }, horizontal = false, default = "audio-$audio")
+                            for (s in audios) {
+                                val r = streamRow(s)
+                                TvOption("audio-${s.index}", r.name, r.note, s.index == audio) { audio = s.index; audioTouched = true }
+                            }
+                            Box(Modifier.height(34.dp))
+                        } else groups.remove("side-audio")
+                        if (subs.isNotEmpty()) {
+                            TvSecHead("字幕", modifier = Modifier.padding(bottom = TvDetailSpec.SIDE_HEAD_AIR), trailing = "${subs.size} 条")
+                            TvGroup("side-sub", listOf("sub-off") + subs.map { "sub-${it.index}" }, horizontal = false, default = if (sub == null) "sub-off" else "sub-$sub")
+                            TvOption("sub-off", "关", "", sub == null) { sub = null; subTouched = true }
+                            for (s in subs) {
+                                val r = streamRow(s)
+                                TvOption("sub-${s.index}", r.name, r.note, s.index == sub) { sub = s.index; subTouched = true }
+                            }
+                        } else groups.remove("side-sub")
+                        Box(Modifier.height(TvSpec.BOTTOM))
+                    }
                 }
             }
         }
@@ -430,10 +464,10 @@ fun TvSpecTable(source: MediaSourceInfo, audios: List<MediaStream>, subs: List<M
         listOfNotNull(source.container?.uppercase(), tvGb(source.size), tvMbps(source.bitrateOrNull())).joinToString(" · ").takeIf { it.isNotEmpty() }?.let { "容器 · 大小" to it },
         v?.let { "视频" to listOfNotNull(if (it.width != null && it.height != null) "${it.width} × ${it.height}" else null, it.codec?.uppercase(), it.videoRange?.takeIf { r -> r.isNotBlank() }).joinToString(" · ") },
         audios.takeIf { it.isNotEmpty() }?.let { a -> "音轨" to a.joinToString("　/　") { s -> streamRow(s).let { r -> listOf(r.name, r.note).filter(String::isNotEmpty).joinToString(" · ") } } },
-        "字幕" to if (subs.isEmpty()) "没有字幕" else subs.joinToString("　/　") { s -> streamRow(s).name },
+        "字幕" to if (subs.isEmpty()) "无" else subs.joinToString("　/　") { s -> streamRow(s).name },
     )
     Column(Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 20.dp).testTag("tv-spec")) {
-        TvSecHead("放映规格")
+        TvSecHead("媒体信息")
         for ((k, value) in rows) {
             Row(Modifier.fillMaxWidth().height(52.dp).drawBehind { drawLine(colors.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }, verticalAlignment = Alignment.CenterVertically) {
                 BasicText(k, Modifier.width(220.dp), style = Guga.song(25.sp, color = colors.dim), maxLines = 1)

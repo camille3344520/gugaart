@@ -56,7 +56,7 @@ import kotlinx.coroutines.launch
 const val SUBTITLE_SAMPLE = "示例字幕 Sample"
 
 
-const val SUBTITLE_STYLE_NOTE = "只对文字字幕生效"
+const val SUBTITLE_STYLE_NOTE = "仅对文字字幕生效"
 
 
 
@@ -106,9 +106,9 @@ fun SubtitlePreview(
 
 fun subtitleFontStatus(font: StyleFont?, state: FontFileState?, canStore: Boolean): String? = when {
     font == null || font == StyleFont.System -> null
-    !canStore -> "这台设备只能用系统字体"
+    !canStore -> "本设备仅支持系统字体"
     state is FontFileState.Busy -> "正在${if (font.downloadBytes > 0) "下载" else "解包"}「${font.label}」…"
-    state is FontFileState.Failed -> "「${font.label}」${state.reason}，已用系统字体"
+    state is FontFileState.Failed -> "「${font.label}」${state.reason}，已改用系统字体"
     else -> null
 }
 
@@ -155,11 +155,11 @@ internal fun SubtitleStyleGroup(pick: String?) {
     SettingRow("描边", tag = "set-sub-outline") { Segmented(SubOutline.entries.map { it to it.label }, s.outline, { o -> set { it.copy(outline = o) } }) }
     SettingRow("阴影", tag = "set-sub-shadow") { OnOff(s.shadow, { on -> set { it.copy(shadow = on) } }) }
     SettingRow("位置", tag = "set-sub-position") { Segmented(SubPosition.entries.map { it to it.label }, s.position, { v -> set { it.copy(position = v) } }) }
-    SettingRow("也改 ASS 特效字幕", tag = "set-sub-overrideAss") {
+    SettingRow("应用于 ASS 特效字幕", tag = "set-sub-overrideAss") {
         OnOff(s.overrideAss, { on -> set { it.copy(overrideAss = on) } })
     }
-    SettingRow("HDR 片字幕亮度", note = "只对 HDR 片生效", tag = "set-sub-hdrDim") {
+    SettingRow("HDR 字幕亮度", note = "仅对 HDR 影片生效", tag = "set-sub-hdrDim") {
         Segmented(com.gugaart.ui.data.SUB_HDR_LEVELS.map { it to com.gugaart.ui.data.subHdrText(it) }, s.hdrDim, { v -> set { it.copy(hdrDim = v) } })
     }
-    SettingRow("恢复默认的字幕样式", tag = "set-sub-reset") { ActionWord("恢复默认", { set { SubStylePrefs() } }, enabled = !s.isDefault) }
+    SettingRow("恢复默认字幕样式", tag = "set-sub-reset") { ActionWord("恢复默认", { set { SubStylePrefs() } }, enabled = !s.isDefault) }
 }

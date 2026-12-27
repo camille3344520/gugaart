@@ -1,7 +1,6 @@
 package com.gugaart.ui.desktop
 
 import kotlin.math.roundToInt
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -48,7 +47,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -80,6 +81,7 @@ import com.gugaart.ui.mascot.MascotLines
 import com.gugaart.ui.mascot.MascotPoseNamed
 import com.gugaart.ui.mascot.NoteVoice
 import com.gugaart.ui.mascot.rememberNoteVoice
+import com.gugaart.ui.player.episodeLines
 import com.gugaart.ui.screens.LocalChrome
 import com.gugaart.ui.screens.LocalPreset
 import com.gugaart.ui.screens.home.HomeData
@@ -196,7 +198,7 @@ fun deskSpread(windowW: Float, windowH: Float, rem: Float, margin: Float, gutter
 
 fun deskTocSub(t: Title): String {
     val head = when {
-        t.kind == Kind.Episode && t.episodeNo != null -> listOfNotNull("第 ${t.episodeNo} 集", t.name.takeIf { it.isNotEmpty() && it != t.seriesName })
+        t.kind == Kind.Episode && t.episodeNo != null -> listOf(episodeLines(t.episodeNo, t.name.takeIf { it != t.seriesName }).line)
         t.kind == Kind.Movie -> listOfNotNull("电影", t.runtimeSec?.let { Rules.minutes(it) })
         else -> listOf("剧集")
     }
@@ -297,7 +299,7 @@ private fun DesktopHome(data: HomeData, today: Today, onRefresh: () -> Unit) {
             flow.animateTo(0)
             scope.launch { scroll.animateScrollTo(0) }
             onRefresh()
-            voice.say(MascotLines.pick("home.fresh", hour = hour, seed = today.day + shell.reprints))
+            voice.say("首页已刷新")
         }
         onDispose { nav.onReprint = null }
     }
@@ -398,7 +400,7 @@ private fun DesktopHome(data: HomeData, today: Today, onRefresh: () -> Unit) {
                 }
                 HomeStrip(
                     data, sections, resume = strip, card = spread.card.dp, first = tocHint.show,
-                    note = coverNote(issue, hour, today.day), voice = voice,
+                    note = coverNote(issue, data.arrivals, hour, today.day), voice = voice,
                     onJump = { key ->
                         tocHint.seen()
                         jump(key)
@@ -460,7 +462,7 @@ private fun DesktopHome(data: HomeData, today: Today, onRefresh: () -> Unit) {
                 Spacer(Modifier.width(Guga.rem(1.6f)))
                 Column(Modifier.weight(1f)) {
                     val total = data.libraries.sumOf { it.titles ?: 0 }
-                    BasicText("片单到此。" + (if (total > 0) "共 $total 部，" else "") + "用你的片库自动排片。", style = Guga.song(rsp(1.3f), color = colors.dim, lineHeight = rsp(2.2f)))
+                    BasicText("片单根据媒体库自动生成" + (if (total > 0) " · 共 $total 部" else ""), style = Guga.song(rsp(1.3f), color = colors.dim, lineHeight = rsp(2.2f)))
                     if (LocalGugaPrefs.current.mascotSpeaks) {
                         MascotLines.pick("home.end", hour = hour, seed = today.day)?.let { BasicText(it, style = Guga.note(rsp(1.3f), colors.dim)) }
                     }
@@ -567,7 +569,7 @@ private fun CoverStory(issue: Title, count: Int, flow: com.gugaart.ui.components
             }, active = fav)
             SealSlot(fav, size = Guga.rem(3.6f))
             Spacer(Modifier.weight(1f))
-            BasicText(Rules.progressLabel(issue.progress, issue.runtimeSec, phone = false), style = Guga.note(rsp(1.3f), colors.dim), maxLines = 1)
+            BasicText(Rules.progressLabel(issue.progress, issue.runtimeSec, phone = false, played = issue.played), style = Guga.note(rsp(1.3f), colors.dim), maxLines = 1)
         }
     }
 }
@@ -611,7 +613,7 @@ private fun HomeStrip(data: HomeData, sections: List<HomeSection>, resume: Boole
 @Composable
 private fun ResumeStrip(resume: List<Title>, card: Dp) {
     val dimens = Guga.dimens
-    val scroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
+    val scroll = rememberStripScroll(with(LocalDensity.current) { (card + dimens.gutter).toPx() }, front = remember(resume) { resume.map { it.id } })
     Box(Modifier.fillMaxWidth()) {
         KeepCardsInMargin(dimens.margin) {
             Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = dimens.margin).testTag("desktop-resume-row"), horizontalArrangement = Arrangement.spacedBy(dimens.gutter)) {
@@ -620,6 +622,13 @@ private fun ResumeStrip(resume: List<Title>, card: Dp) {
         }
         ScrollArrows(scroll, card, dimens.gutter, dimens.margin, top = card * 9f / 32f - Guga.rem(DeskSpec.ROW_ARROW) / 2, size = Guga.rem(DeskSpec.ROW_ARROW), tag = "desk-resume")
     }
+}
+
+
+internal fun resumeTail(t: Title, fits: (String) -> Boolean): String {
+    if (t.progress <= 0f) return "未看"
+    val left = Rules.remaining(t.progress, t.runtimeSec) ?: return "${t.pct}%"
+    return if (t.pct == null || fits(left)) left else "${t.pct}%"
 }
 
 
@@ -640,16 +649,27 @@ private fun ResumeStill(t: Title, width: Dp) {
         }
         val words = rememberPressState()
         val over = rememberHover()
+        val name = Guga.song(rsp(1.5f), FontWeight.Bold)
+        val note = Guga.note(rsp(1.25f), colors.dim)
+        val no = if (t.kind == Kind.Episode) t.episodeNo?.let { "第 $it 集" } else null
+        val gap = Guga.rem(0.8f)
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val tail = remember(t, width, name, note, density) {
+            fun w(text: String, style: TextStyle) = measurer.measure(text, style, softWrap = false, maxLines = 1).size.width
+            val room = with(density) { width.toPx() - gap.toPx() * if (no == null) 2 else 3 } - w(t.displayName, name) - (no?.let { w(it, name) } ?: 0)
+            resumeTail(t) { w(it, note) <= room }
+        }
         Row(
             Modifier.fillMaxWidth().height(Guga.rem(DeskHomeSpec.STRIP_CAPTION)).hover(over).pressable(words, label = t.displayName, focusable = false) { graph.open(t.seriesId ?: t.id) },
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(Guga.rem(0.8f)),
+            horizontalArrangement = Arrangement.spacedBy(gap),
         ) {
             val ink = if (over.over) colors.spot else colors.ink
-            BasicText(t.displayName, Modifier.weight(1f, fill = false).alignByBaseline(), style = Guga.song(rsp(1.5f), FontWeight.Bold, ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (t.kind == Kind.Episode) t.episodeNo?.let { BasicText("第 $it 集", Modifier.alignByBaseline(), style = Guga.song(rsp(1.5f), FontWeight.Bold, ink), maxLines = 1) }
+            BasicText(t.displayName, Modifier.weight(1f, fill = false).alignByBaseline(), style = name.copy(color = ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (no != null) BasicText(no, Modifier.alignByBaseline(), style = name.copy(color = ink), maxLines = 1)
             Spacer(Modifier.weight(0.001f))
-            BasicText(if (t.progress <= 0f) "未看" else Rules.remaining(t.progress, t.runtimeSec) ?: "${t.pct}%", Modifier.alignByBaseline(), style = Guga.note(rsp(1.25f), colors.dim), maxLines = 1)
+            BasicText(tail, Modifier.alignByBaseline(), style = note, maxLines = 1)
         }
     }
 }
@@ -798,7 +818,7 @@ internal fun PosterRow(titles: List<Title>, hoverIndex: Int = -1, focusIndex: In
     val win = LocalWindowDp.current
     val n = DeskSpec.rowCount(win.width.value)
     val cardW = (win.width - dimens.margin * 2 - dimens.gutter * (n - 1)) / n
-    val scroll = rememberSaveable(key, saver = ScrollState.Saver) { ScrollState(0) }
+    val scroll = rememberStripScroll(with(LocalDensity.current) { (cardW + dimens.gutter).toPx() }, key)
     val top = Guga.rem(0.4f)
     Box(Modifier.fillMaxWidth()) {
         KeepCardsInMargin(dimens.margin) {
@@ -849,7 +869,7 @@ private fun LibraryCells(data: HomeData, mini: Boolean) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     lib.titles?.let {
                         BasicText(it.toString(), style = Guga.numeral(rsp(4f)).copy(lineHeight = rsp(4f)), maxLines = 1)
-                        BasicText("部", Modifier.padding(start = Guga.rem(0.6f), bottom = Guga.rem(0.5f)), style = Guga.song(rsp(1.2f), color = colors.dim), maxLines = 1)
+                        BasicText(if (lib.kind == "boxsets") "套" else "部", Modifier.padding(start = Guga.rem(0.6f), bottom = Guga.rem(0.5f)), style = Guga.song(rsp(1.2f), color = colors.dim), maxLines = 1)
                     }
                 }
                 if (mini && posters.isNotEmpty()) {
@@ -886,7 +906,7 @@ private fun DesktopHomeLoading(quiet: Boolean) {
                     MascotPoseNamed("摆稿纸", Guga.rem(9f))
                     Spacer(Modifier.width(Guga.rem(1.6f)))
                     Column {
-                        BasicText("正在排片", style = Guga.song(rsp(2f), FontWeight.Black, letterSpacing = 0.08.em), maxLines = 1)
+                        BasicText("正在加载", style = Guga.song(rsp(2f), FontWeight.Black, letterSpacing = 0.08.em), maxLines = 1)
                         if (LocalGugaPrefs.current.mascotSpeaks) {
                             MascotLines.pick("wall.loading", hour = LocalHour.current, seed = 0)?.let {
                                 BasicText(it, Modifier.padding(top = Guga.rem(0.4f)), style = Guga.song(rsp(1.3f), color = colors.dim, lineHeight = rsp(2.2f)))

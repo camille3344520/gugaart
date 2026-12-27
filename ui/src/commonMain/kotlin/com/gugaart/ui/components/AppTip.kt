@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,20 @@ object AppTip {
     }
 }
 
+
+
+
+
+@Composable
+fun <T : Any> rememberLast(now: T?): T? {
+    val kept = remember { mutableListOf<T>() }
+    if (now != null) {
+        kept.clear()
+        kept += now
+    }
+    return kept.firstOrNull()
+}
+
 @Composable
 fun AppTipHost(modifier: Modifier = Modifier, tv: Boolean = false) {
     val colors = Guga.colors
@@ -56,8 +71,8 @@ fun AppTipHost(modifier: Modifier = Modifier, tv: Boolean = false) {
             AppTip.clear()
         }
     }
+    val shown = rememberLast(text).orEmpty()
     AnimatedVisibility(text != null, modifier, enter = fadeIn(), exit = fadeOut()) {
-        val shown = text.orEmpty()
         Row(
             Modifier
                 .background(colors.ink)

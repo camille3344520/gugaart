@@ -258,7 +258,7 @@ fun DesktopChrome(route: Route, today: Today, modifier: Modifier = Modifier) {
                 DesktopServerMenu.Pill()
                 Spacer(Modifier.width(Guga.rem(DeskNavSpec.GAP)))
 
-                GlassCircle("账号", "desktop-account", onClick = { DesktopAccountMenu.toggle() }, modifier = Modifier.sceneAnchor(DesktopAccountMenu.anchor).focusRequester(DesktopFocus.navEnd)) {
+                GlassCircle("账号", "desktop-account", material = MaterialName.Bar, onClick = { DesktopAccountMenu.toggle() }, modifier = Modifier.sceneAnchor(DesktopAccountMenu.anchor).focusRequester(DesktopFocus.navEnd)) {
                     BasicText(Rules.monogram(session?.userName ?: "客", person = true), style = Guga.song(rsp(1.7f), FontWeight.Black), maxLines = 1)
                 }
             }
@@ -273,10 +273,10 @@ private fun tabLabel(tab: WideTab): String = if (com.gugaart.ui.tvbox.TvBoxHub.a
 
 
 @Composable
-fun GlassCircle(label: String, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun GlassCircle(label: String, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier, material: MaterialName = MaterialName.Clear, content: @Composable () -> Unit) {
     val press = rememberPressState()
     Box(
-        modifier.size(Guga.rem(DesktopSpec.NAV)).deskFocusRing(press, inside = true).glass(MaterialName.Clear, Guga.rem(2.2f), press).pressable(press, label = label, onClick = onClick).testTag(tag),
+        modifier.size(Guga.rem(DesktopSpec.NAV)).deskFocusRing(press, inside = true).glass(material, Guga.rem(2.2f), press).pressable(press, label = label, onClick = onClick).testTag(tag),
         contentAlignment = Alignment.Center,
     ) { content() }
 }

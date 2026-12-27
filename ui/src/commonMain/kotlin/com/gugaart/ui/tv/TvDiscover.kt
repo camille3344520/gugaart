@@ -149,9 +149,9 @@ fun TvDiscoverScreen(today: Today) {
         Column(Modifier.fillMaxSize().testTag("tv-discover-state")) {
             TvPageHeader("发现", today = today)
             when {
-                data != null -> TvStateView("tv-discover-empty", "捧白纸", "这台服务器上还没有内容", null)
-                load.error != null -> TvStateView("tv-discover-error", if (load.error!!.contains("网络")) "拔掉的电源插头" else "摊手", load.error!!, null, action = "再试一次", onAction = load::retry)
-                load.showSkeleton -> TvStateView("tv-discover-loading", "摆稿纸", "正在排片", MascotLines.pick("wall.loading", hour = LocalHour.current, seed = today.day))
+                data != null -> TvStateView("tv-discover-empty", "捧白纸", "服务器暂无内容", null)
+                load.error != null -> TvStateView("tv-discover-error", if (load.error!!.contains("网络")) "拔掉的电源插头" else "摊手", load.error!!, null, action = "重试", onAction = load::retry)
+                load.showSkeleton -> TvStateView("tv-discover-loading", "摆稿纸", "正在加载", MascotLines.pick("wall.loading", hour = LocalHour.current, seed = today.day))
             }
         }
         return
@@ -178,7 +178,7 @@ fun TvDiscoverScreen(today: Today) {
             Box(Modifier.fillMaxWidth().height(TvDiscoverSpec.TOP_H - TvSpec.TOP - Guga.dimens.mastheadHeight)) {
 
                 Column(Modifier.padding(start = TvSpec.LEFT, top = 30.dp).width(1040.dp).testTag("tv-discover-pick")) {
-                    val head = if (preview == null && swapped != null) "随手挑一部" else data.ranks[shown.id]?.let { "高分第 $it" } ?: "高分"
+                    val head = if (preview == null && swapped != null) "随机推荐" else data.ranks[shown.id]?.let { "高分榜 · 第 $it 名" } ?: "高分榜"
                     BasicText(head, style = Guga.song(24.sp, FontWeight.Bold, letterSpacing = 0.16.em), maxLines = 1)
                     val still = LocalMotionPrefs.current.reducedMotion
 
@@ -207,11 +207,11 @@ fun TvDiscoverScreen(today: Today) {
                         }
                     }
                     TvGroup("disc-cta", listOf("disc-play", "disc-swap", "disc-info"), default = "disc-play")
-                    Row(Modifier.padding(top = 22.dp, bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Row(Modifier.padding(top = 22.dp, bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
 
                         TvActionButton(
                             "disc-play",
-                            if (shown.kind == Kind.Series) "去看这一部" else "播放",
+                            if (shown.kind == Kind.Series) "查看剧集" else "播放",
                             { if (shown.kind == Kind.Series) g.open(shown.id) else g.play(shown.id, shown.positionSec?.times(1000)) },
                             icon = GuguIcon.Play,
                             primary = true,
@@ -219,7 +219,7 @@ fun TvDiscoverScreen(today: Today) {
                         )
                         TvActionButton(
                             "disc-swap",
-                            if (swapping) "正在挑……" else "换一部",
+                            if (swapping) "正在加载…" else "换一部",
                             {
                                 val client = session?.client
                                 if (client != null && !swapping) {
@@ -248,7 +248,7 @@ fun TvDiscoverScreen(today: Today) {
             }
 
             if (data.top.isNotEmpty()) {
-                TvSectionHeader("高分", note = listOfNotNull("评分前 $TOP_POOL · 随机", tvDecadeRange(data.decades), data.total.takeIf { it > 0 }?.let { "片库共 $it 部" }).joinToString(" · "))
+                TvSectionHeader("高分榜", note = listOfNotNull("评分前 $TOP_POOL · 随机", tvDecadeRange(data.decades), data.total.takeIf { it > 0 }?.let { "媒体库共 $it 部" }).joinToString(" · "))
                 TvLeadRow("disc-top", row, { "top-${it.id}" }, TvDiscoverSpec.CARD_W, 250.dp, Modifier.padding(top = 14.dp), gap = 28.dp) { t, key, _ ->
                     TvLandscapeCard(
                         image = t.art.thumb ?: t.art.backdrop ?: t.art.poster,

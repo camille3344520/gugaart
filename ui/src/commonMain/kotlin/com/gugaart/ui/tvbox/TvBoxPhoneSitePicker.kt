@@ -54,10 +54,10 @@ internal fun PhoneSwitchBar(open: Boolean, onSwitch: () -> Unit, tabs: List<Phon
         Row(Modifier.fillMaxWidth().height(TvBoxPhoneSpec.BAR), verticalAlignment = Alignment.CenterVertically) {
             val press = rememberPressState()
             Row(
-                Modifier.fillMaxHeight().pressable(press, label = if (open) "收起站点" else "换站", onClick = onSwitch).testTag("tvbox-switch").padding(start = margin, end = 14.dp).pressGraphics(press),
+                Modifier.fillMaxHeight().pressable(press, label = if (open) "收起站点" else "切换站点", onClick = onSwitch).testTag("tvbox-switch").padding(start = margin, end = 14.dp).pressGraphics(press),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BasicText("换站", style = Guga.song(16.sp, FontWeight.Black, colors.spot), maxLines = 1)
+                BasicText("站点", style = Guga.song(16.sp, FontWeight.Black, colors.spot), maxLines = 1)
                 Icon(if (open) GuguIcon.ChevronUp else GuguIcon.ChevronDown, colors.spot, 11.dp, Modifier.padding(start = 5.dp))
             }
             Box(Modifier.width(1.dp).height(18.dp).background(colors.line))
@@ -65,7 +65,7 @@ internal fun PhoneSwitchBar(open: Boolean, onSwitch: () -> Unit, tabs: List<Phon
 
                 val flip = rememberPressState()
                 Row(
-                    Modifier.fillMaxHeight().pressable(flip, label = "现在看${region.label}，点一下看${region.other.label}", onClick = onRegion).testTag("tvbox-region").padding(horizontal = 12.dp).pressGraphics(flip),
+                    Modifier.fillMaxHeight().pressable(flip, label = "当前${region.label}，点击切换到${region.other.label}", onClick = onRegion).testTag("tvbox-region").padding(horizontal = 12.dp).pressGraphics(flip),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -157,12 +157,12 @@ internal fun PhoneSitePicker(sub: TvBoxSub, groups: List<PhoneSiteGroup>, curren
     Column(Modifier.fillMaxWidth().padding(horizontal = Guga.dimens.margin).testTag("tvbox-site-picker")) {
         val press = rememberPressState()
         Row(
-            Modifier.fillMaxWidth().height(TvBoxPhoneSpec.LINE).pressable(press, label = "换订阅" + (sub.phoneName?.let { "：现在是 $it" } ?: ""), onClick = onSubs).testTag("tvbox-subs").pressGraphics(press),
+            Modifier.fillMaxWidth().height(TvBoxPhoneSpec.LINE).pressable(press, label = "切换订阅" + (sub.phoneName?.let { "，当前 $it" } ?: ""), onClick = onSubs).testTag("tvbox-subs").pressGraphics(press),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BasicText("订阅", style = Guga.song(Guga.type.caption, color = colors.dim), maxLines = 1)
             BasicText(sub.phoneName.orEmpty(), Modifier.weight(1f).padding(horizontal = 12.dp), style = Guga.song(Guga.type.lead, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicText("换订阅", style = Guga.song(14.sp, FontWeight.Bold, colors.spot), maxLines = 1)
+            BasicText("切换订阅", style = Guga.song(14.sp, FontWeight.Bold, colors.spot), maxLines = 1)
             Icon(GuguIcon.ChevronRight, colors.spot, 11.dp, Modifier.padding(start = 4.dp))
         }
         Rule()

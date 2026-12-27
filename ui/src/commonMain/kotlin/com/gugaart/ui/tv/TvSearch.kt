@@ -194,7 +194,7 @@ fun TvSearchScreen(q: String?, today: Today) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BasicText(query, Modifier.weight(1f, fill = false), style = Guga.numeral(76.sp, colors.ink, letterSpacing = 0.08.em), maxLines = 1, overflow = TextOverflow.Clip)
                         Box(Modifier.size(5.dp, 70.dp).background(colors.seal))
-                        if (query.isEmpty()) BasicText("拼音首字母 · 片名里的字", Modifier.padding(start = 14.dp), style = Guga.song(25.sp, color = colors.dim), maxLines = 1)
+                        if (query.isEmpty()) BasicText("片名或拼音首字母", Modifier.padding(start = 14.dp), style = Guga.song(25.sp, color = colors.dim), maxLines = 1)
                     }
 
                     if (voice != null) {
@@ -208,7 +208,7 @@ fun TvSearchScreen(q: String?, today: Today) {
                         ) { focused ->
                             val ink = if (focused) colors.onInk else colors.ink
                             Box(Modifier.fillMaxSize().then(if (focused) Modifier else Modifier.border(1.5.dp, colors.line)), contentAlignment = Alignment.Center) {
-                                BasicText(if (listening) "在听" else "语音", style = Guga.song(23.sp, FontWeight.Bold, ink), maxLines = 1)
+                                BasicText(if (listening) "聆听中" else "语音", style = Guga.song(23.sp, FontWeight.Bold, ink), maxLines = 1)
                             }
                         }
                     }
@@ -254,11 +254,11 @@ fun TvSearchScreen(q: String?, today: Today) {
                         search.flush(next)
                     }
                     titles == null ->
-                        if (index.error != null && !index.refreshing) TvStateView("tv-search-failed", "摊手", "片单没取到", index.error, Modifier.padding(top = 60.dp).then(backToKeys), action = "重试", onAction = index::retry, inset = false)
-                        else if (index.showSkeleton || index.error != null) BasicText("正在取片单……", Modifier.padding(top = 30.dp).testTag("tv-search-loading"), style = Guga.note(27.sp, colors.dim), maxLines = 1)
+                        if (index.error != null && !index.refreshing) TvStateView("tv-search-failed", "摊手", "媒体库加载失败", index.error, Modifier.padding(top = 60.dp).then(backToKeys), action = "重试", onAction = index::retry, inset = false)
+                        else if (index.showSkeleton || index.error != null) BasicText("正在加载媒体库…", Modifier.padding(top = 30.dp).testTag("tv-search-loading"), style = Guga.note(27.sp, colors.dim), maxLines = 1)
                     hits.isEmpty() && people.isEmpty() && other.hits.isEmpty() ->
                         if (search.isSearching(query, index.value != null || peopleIndex.value != null) || other.searching) Unit
-                        else TvStateView("tv-search-none", "摊手", "片库里没有「${query.trim()}」", MascotLines.pick("search.none", hour = hour, seed = today.day), Modifier.padding(top = 60.dp), inset = false)
+                        else TvStateView("tv-search-none", "摊手", "未找到「${query.trim()}」", MascotLines.pick("search.none", hour = hour, seed = today.day), Modifier.padding(top = 60.dp), inset = false)
                     else -> {
                         val rest = if (best != null) hits.drop(1) else hits
 
@@ -285,7 +285,7 @@ fun TvSearchScreen(q: String?, today: Today) {
                                 }
                                 if (peopleTop) people()
                                 if (rest.isNotEmpty()) {
-                                    item("hits-head", "head") { TvSearchHeader(if (best != null) "也含「$shownQuery」" else "含「$shownQuery」", "${countOf(rest.size, TvSearchSpec.MAX_TITLES)} 条") }
+                                    item("hits-head", "head") { TvSearchHeader(if (best != null) "其他包含「$shownQuery」" else "包含「$shownQuery」", "${countOf(rest.size, TvSearchSpec.MAX_TITLES)} 条") }
 
                                     itemsIndexed(rest, { _, h -> "hit-${h.title.id}" }, { _, _ -> "hit" }) { i, h ->
                                         TvSearchRow(h, backToKeys, onFocus = { if (i == rest.lastIndex) reachedEnd = true }) { openHit(h.direct?.id ?: h.title.id) }
@@ -293,7 +293,7 @@ fun TvSearchScreen(q: String?, today: Today) {
                                 }
                                 if (!peopleTop) people()
                                 if (other.hits.isNotEmpty()) {
-                                    item("other-head", "head") { TvSearchHeader("其它服务器", "${other.hits.size} 部") }
+                                    item("other-head", "head") { TvSearchHeader("其他服务器", "${other.hits.size} 部") }
                                     items(other.hits, { "other-${it.routeId}" }, { "hit" }) { h ->
                                         TvSearchRow(TitleHit(h.title, h.range), backToKeys, trailing = h.label, key = "other-${h.routeId}") { openHit(h.routeId) }
                                     }
@@ -328,7 +328,7 @@ private fun TvSearchBest(best: TitleHit, backToKeys: Modifier, onPlay: () -> Uni
                 BasicText(it, Modifier.padding(bottom = 10.dp).testTag("search-original"), style = Guga.song(24.sp, FontWeight.SemiBold, colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             t.lead?.let { BasicText(it, Modifier.padding(bottom = 22.dp), style = Guga.song(25.sp, FontWeight.SemiBold, colors.dim, lineHeight = 38.sp), maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
                 if (t.kind == Kind.Movie) {
                     TvButton(if (t.progress > 0f) "续看" else "播放", onPlay, backToKeys, icon = GuguIcon.Play, key = "best-play", progress = t.progress)
                     TvButton("详情", { onOpen(t.id) }, icon = GuguIcon.Info, key = "best-detail")
@@ -340,6 +340,14 @@ private fun TvSearchBest(best: TitleHit, backToKeys: Modifier, onPlay: () -> Uni
             }
         }
     }
+}
+
+
+internal fun pinyinHint(name: String): String? = if (name.none { it in '\u4e00'..'\u9fa5' }) null else Pinyin.initials(name).uppercase().take(10)
+
+@Composable
+private fun PinyinHint(name: String, ink: Color) {
+    pinyinHint(name)?.let { BasicText(it, style = Guga.numeral(26.sp, ink.copy(alpha = 0.7f), letterSpacing = 0.14.em), maxLines = 1) }
 }
 
 
@@ -383,7 +391,7 @@ private fun TvSearchRow(hit: TitleHit, modifier: Modifier, trailing: String? = n
                 )
             }
             if (trailing != null) BasicText(trailing, Modifier.widthIn(max = 260.dp).testTag("search-other-server"), style = Guga.song(26.sp, FontWeight.Bold, ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            else BasicText(Pinyin.initials(t.name).uppercase().take(10), style = Guga.numeral(26.sp, ink.copy(alpha = 0.7f), letterSpacing = 0.14.em), maxLines = 1)
+            else PinyinHint(t.name, ink)
         }
     }
 }
@@ -402,7 +410,7 @@ private fun TvSearchIdle(index: SearchIndex?, recents: List<com.gugaart.ui.scree
     val tops = rememberRecentTops(index, shown.map { it.term })
     Column(Modifier.fillMaxWidth().testTag("tv-search-idle")) {
         if (recents.isNotEmpty()) {
-            TvSearchHeader("最近搜过", null)
+            TvSearchHeader("最近搜索", null)
             for ((i, r) in shown.withIndex()) {
                 val top = tops[r.term]
                 TvFocusable({ onPick(r.term) }, modifier.fillMaxWidth().height(TvSearchSpec.ROW_H * 0.62f), TvFocusKind.Row, key = "recent-$i", label = r.term) { focused ->
@@ -420,7 +428,7 @@ private fun TvSearchIdle(index: SearchIndex?, recents: List<com.gugaart.ui.scree
                 }
             }
         }
-        TvStateView("tv-search-ask", "举笔", "找哪一部", MascotLines.pick("search.idle", hour = hour, seed = seed), Modifier.padding(top = if (recents.isEmpty()) 40.dp else 26.dp), inset = false)
+        TvStateView("tv-search-ask", "举笔", "搜索影片", MascotLines.pick("search.idle", hour = hour, seed = seed), Modifier.padding(top = if (recents.isEmpty()) 40.dp else 26.dp), inset = false)
     }
 }
 
@@ -441,7 +449,7 @@ private fun TvPersonRow(hit: com.gugaart.ui.screens.search.PersonHit, modifier: 
                 BasicText(highlighted(p.name, hit.range, if (focused) com.gugaart.ui.theme.GugaColors.SEAL_ON_INK else colors.spot), style = Guga.song(34.sp, FontWeight.Black, ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicText("演员", Modifier.padding(top = 4.dp), style = Guga.song(22.sp, color = if (focused) ink.copy(alpha = 0.7f) else colors.dim), maxLines = 1)
             }
-            BasicText(Pinyin.initials(p.name).uppercase().take(10), style = Guga.numeral(26.sp, ink.copy(alpha = 0.7f), letterSpacing = 0.14.em), maxLines = 1)
+            PinyinHint(p.name, ink)
         }
     }
 }

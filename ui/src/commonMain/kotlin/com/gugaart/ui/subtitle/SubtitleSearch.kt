@@ -543,8 +543,8 @@ class SubtitleSearchSession(
             t.await()
             sh.await()
         } else {
-            thunder = SourceState.Off("在线字幕已关")
-            shooter = SourceState.Off("在线字幕已关")
+            thunder = SourceState.Off("在线字幕已关闭")
+            shooter = SourceState.Off("在线字幕已关闭")
         }
         s.await()
         up.await()
@@ -574,7 +574,7 @@ class SubtitleSearchSession(
 
 
     suspend fun uploadToServer(hit: SubtitleHit, pollMs: Long = 1_500, attempts: Int = 10): Int? {
-        val c = client ?: throw IllegalStateException("没有登录")
+        val c = client ?: throw IllegalStateException("未登录")
         val (text, format) = fetchText(hit)
         apply = ApplyState.Working(hit.key, "保存到服务器…")
         val answer = try {
@@ -593,14 +593,14 @@ class SubtitleSearchSession(
         } catch (e: CancellationException) {
             throw e
         } catch (e: EmbyException) {
-            throw if (e.status == 401 || e.status == 403) SubtitleUploadException(UploadFail.Denied, "没有权限") else SubtitleUploadException(UploadFail.Other, "保存失败")
+            throw if (e.status == 401 || e.status == 403) SubtitleUploadException(UploadFail.Denied, "权限不足") else SubtitleUploadException(UploadFail.Other, "保存失败")
         }
         when (answer) {
             UploadAnswer.Ok -> {}
-            UploadAnswer.Exists -> throw SubtitleUploadException(UploadFail.Exists, "服务器上已有这条字幕")
+            UploadAnswer.Exists -> throw SubtitleUploadException(UploadFail.Exists, "服务器已有此字幕")
             is UploadAnswer.Failed -> throw SubtitleUploadException(UploadFail.Other, "保存失败")
         }
-        apply = ApplyState.Working(hit.key, "等服务器刷新…")
+        apply = ApplyState.Working(hit.key, "等待服务器刷新…")
         return awaitNewExternal(c, pollMs, attempts)
     }
 
@@ -644,13 +644,13 @@ class SubtitleSearchSession(
     private suspend fun fingerprint(): FilePrints? {
         val plan = target.read
         if (plan == null) {
-            print = PrintState.Missing("没有文件指纹，只按文件名")
+            print = PrintState.Missing("无文件指纹，仅按文件名匹配")
             return null
         }
         print = PrintState.Busy
         val spans = SpanReader(net, plan)
         val got = withTimeoutOrNull(20_000) { Fingerprint.compute(target.size) { span -> spans.read(span) } }
-        print = if (got != null) PrintState.Got(got) else PrintState.Missing("没有文件指纹，只按文件名")
+        print = if (got != null) PrintState.Got(got) else PrintState.Missing("无文件指纹，仅按文件名匹配")
         return got
     }
 
@@ -658,7 +658,7 @@ class SubtitleSearchSession(
         val c = client
         val ms = target.mediaSourceId
         if (c == null || ms == null) {
-            server = SourceState.Off("没有登录")
+            server = SourceState.Off("未登录")
             return
         }
         server = SourceState.Busy
@@ -688,17 +688,17 @@ class SubtitleSearchSession(
         } catch (e: EmbyException) {
             when (e.status) {
                 401, 403 -> SourceState.Off("账号没有搜索字幕的权限")
-                404 -> SourceState.Off("这台服务器不支持字幕搜索")
-                else -> SourceState.Failed("服务器无应答（${e.status ?: "网络"}）")
+                404 -> SourceState.Off("不支持字幕搜索")
+                else -> SourceState.Failed("无响应（${e.status ?: "网络"}）")
             }
         } catch (_: Exception) {
-            SourceState.Failed("服务器无应答")
+            SourceState.Failed("无响应")
         }
     }
 
     private suspend fun searchThunder(cid: String?, previewResults: Boolean = true) {
         if (lang != SearchLang.Chinese) {
-            thunder = SourceState.Off("迅雷只有中文字幕")
+            thunder = SourceState.Off("迅雷仅提供中文字幕")
             thunderHits = emptyList()
             publish()
             return
@@ -720,7 +720,7 @@ class SubtitleSearchSession(
             }
         }
         if (!r.ok) {
-            thunder = SourceState.Failed(r.failed ?: "迅雷回了 ${r.status}")
+            thunder = SourceState.Failed(r.failed ?: "返回 ${r.status}")
             return
         }
         thunderHits = hits
@@ -814,23 +814,23 @@ class SubtitleSearchSession(
             shooterHits = SubtitleProviders.parseShooter(r.text, target.shooterName, lang, hashSent = !hash.isNullOrEmpty())
             publish()
             SourceState.Done(shooterHits.count { !isDanmaku(it) && !suspected(it) })
-        } else SourceState.Failed(r.failed ?: "射手回了 ${r.status}")
+        } else SourceState.Failed(r.failed ?: "返回 ${r.status}")
     }
 
 
 
 
     suspend fun downloadToEmby(hit: SubtitleHit, pollMs: Long = 1_500, attempts: Int = 10): Int? {
-        val c = client ?: throw IllegalStateException("没有登录")
-        val ms = target.mediaSourceId ?: throw IllegalStateException("没有片源")
-        val id = hit.serverId ?: throw IllegalStateException("不是服务器的结果")
-        apply = ApplyState.Working(hit.key, "存进 Emby…")
+        val c = client ?: throw IllegalStateException("未登录")
+        val ms = target.mediaSourceId ?: throw IllegalStateException("无片源信息")
+        val id = hit.serverId ?: throw IllegalStateException("非服务器字幕")
+        apply = ApplyState.Working(hit.key, "保存到服务器…")
         c.http.send(
             "POST",
             "/Items/${encodeURIComponent(target.itemId)}/RemoteSearch/Subtitles/${encodeURIComponent(id)}",
             RequestOptions(query = mapOf("MediaSourceId" to ms), timeoutMs = 60_000, retry = RetryMode.Never),
         )
-        apply = ApplyState.Working(hit.key, "等服务器刷新…")
+        apply = ApplyState.Working(hit.key, "等待服务器刷新…")
         repeat(attempts) { n ->
             if (n > 0) delay(pollMs)
             val after = try {
@@ -852,9 +852,9 @@ class SubtitleSearchSession(
 
 
     suspend fun fetchAll(hit: SubtitleHit): List<ArchiveSub> {
-        val url = hit.url ?: throw SubtitleFetchException("没有下载地址")
+        val url = hit.url ?: throw SubtitleFetchException("无下载地址")
         val format = hit.subFormat
-        if (format == null && hit.format != ARCHIVE_ZIP) throw SubtitleFetchException("不认识的字幕格式")
+        if (format == null && hit.format != ARCHIVE_ZIP) throw SubtitleFetchException("不支持的字幕格式")
         apply = ApplyState.Working(hit.key, "下载中…")
         val r = net.getBytes(url)
         if (!r.ok) throw SubtitleFetchException(r.failed?.let { "下载失败：$it" } ?: "下载失败（${r.status}）")
@@ -862,7 +862,7 @@ class SubtitleSearchSession(
             val subs = try {
                 SubtitleArchive.subtitles(r.bytes)
             } catch (e: ArchiveException) {
-                throw SubtitleFetchException(e.message ?: "压缩包解不开")
+                throw SubtitleFetchException(e.message ?: "无法解压压缩包")
             }
             return SubtitleArchive.rank(subs, target.season, target.episode)
         }

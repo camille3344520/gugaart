@@ -36,6 +36,8 @@ data class LineFacts(
     val n: Int? = null,
 
     val next: Int? = null,
+
+    val seen: Int? = null,
 ) {
     fun value(name: String): String? = when (name) {
         "title" -> title
@@ -45,6 +47,7 @@ data class LineFacts(
         "time" -> time
         "n" -> n?.toString()
         "next" -> next?.toString()
+        "seen" -> seen?.toString()
         else -> null
     }
 }

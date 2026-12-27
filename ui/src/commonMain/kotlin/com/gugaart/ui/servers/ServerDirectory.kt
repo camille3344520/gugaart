@@ -86,7 +86,7 @@ class ServerDirectory(
         pinging = true
         scope.launch {
             try {
-                val saved = session.saved()
+                val saved = readSaved() ?: return@launch
                 snapshot = saved
                 if (saved.servers.isEmpty()) return@launch
                 pings.update { m -> m + saved.servers.associate { it.id to PingState.Checking } }
@@ -145,8 +145,17 @@ class ServerDirectory(
     }
 
     private suspend fun reload() {
-        snapshot = session.saved()
+        snapshot = readSaved() ?: return
         publish()
+    }
+
+
+    private suspend fun readSaved(): SavedServers? = try {
+        session.saved()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
 

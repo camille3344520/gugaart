@@ -121,7 +121,7 @@ fun DiscoverScreen(today: Today) {
                 }
                 else -> {
 
-                    FullBleed(first?.art ?: com.gugaart.ui.data.Art(), DISCOVER_BLEED, framing = Framing.of(first?.id.orEmpty()), scrollPx = { scroll.value.toFloat() }, cover = remember(first) { first?.asCover() }) {
+                    FullBleed(first?.art ?: com.gugaart.ui.data.Art(), DISCOVER_BLEED, framing = Framing.of(first?.id.orEmpty()), scrollPx = { scroll.value.toFloat() }, masthead = true, cover = remember(first) { first?.asCover() }) {
                         Column(Modifier.padding(horizontal = dimens.margin)) {
                             Spacer(Modifier.height(dimens.statusBar + 8.dp))
                             Masthead(volume = "", date = "第 $week 周", title = "发现", leading = "DISCOVER")
@@ -158,7 +158,7 @@ fun DiscoverScreen(today: Today) {
                         }
 
 
-                        SectionHeader("随手挑", "LUCKY DIP", Modifier.padding(top = dimens.sectionGap))
+                        SectionHeader("随机推荐", "LUCKY DIP", Modifier.padding(top = dimens.sectionGap))
                         val pick = lucky.value
                         Row(Modifier.fillMaxWidth().padding(top = 18.dp).testTag("discover-lucky"), verticalAlignment = Alignment.Top) {
                             val press = rememberPressState()
@@ -167,9 +167,9 @@ fun DiscoverScreen(today: Today) {
                                 else CoverImage(pick.art.poster, Modifier.fillMaxSize(), Framing(0.5f, 0.5f)) { HatchPlate(Rules.monogram(pick.name, person = false), Modifier.fillMaxSize(), caption = pick.name) }
                             }
                             Column(Modifier.weight(1f).padding(start = 20.dp, top = 6.dp)) {
-                                BasicText("随机挑一部", style = Guga.kicker(), maxLines = 1)
+                                BasicText("本次推荐", style = Guga.kicker(), maxLines = 1)
 
-                                BasicText(pick?.name ?: "正在挑…", Modifier.padding(top = 8.dp), style = Guga.song(type.section, FontWeight.Black, lineHeight = type.section * 1.36f), maxLines = 4, overflow = TextOverflow.Ellipsis)
+                                BasicText(pick?.name ?: "正在加载…", Modifier.padding(top = 8.dp), style = Guga.song(type.section, FontWeight.Black, lineHeight = type.section * 1.36f), maxLines = 4, overflow = TextOverflow.Ellipsis)
                                 pick?.let { p -> chartLine(p).takeIf { it.isNotEmpty() }?.let { BasicText(it, Modifier.padding(top = 8.dp), style = Guga.song(type.caption, color = colors.dim), maxLines = 1) } }
                                 PrimaryButton("换一部", { dip++ }, Modifier.padding(top = 16.dp), icon = null)
                             }

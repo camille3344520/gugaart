@@ -69,7 +69,7 @@ fun PhoneSearchIdle(recents: List<RecentSearch>, cloud: List<CloudWord>, onPick:
     Column(Modifier.fillMaxWidth().testTag("search-idle")) {
         SearchIdleView(seed = 1)
         if (recents.isNotEmpty()) {
-            SectionHeader("找过", "RECENT", Modifier.padding(top = dimens.sectionGap), trailing = "清空", onTrailing = onClear)
+            SectionHeader("最近搜索", "RECENT", Modifier.padding(top = dimens.sectionGap), trailing = "清空", onTrailing = onClear)
             for ((i, r) in recents.take(6).withIndex()) {
                 val press = rememberPressState()
                 Row(
@@ -84,7 +84,7 @@ fun PhoneSearchIdle(recents: List<RecentSearch>, cloud: List<CloudWord>, onPick:
             }
         }
         if (cloud.isNotEmpty()) {
-            SectionHeader("随便搜搜", "TRY", Modifier.padding(top = dimens.sectionGap))
+            SectionHeader("搜索推荐", "TRY", Modifier.padding(top = dimens.sectionGap))
             SearchCloud(cloud, onPick, Triple(type.caption * 1.05f, type.row * 1.15f, type.section * 1.05f), Modifier.padding(top = 16.dp))
         }
     }

@@ -58,23 +58,23 @@ internal class DeskNoticeAction(val label: String, val icon: GuguIcon? = null, v
 
 
 internal fun deskErrorCopy(kind: ErrorKind, server: String?): DeskErrorCopy {
-    val name = server?.takeIf { it.isNotBlank() }?.let { "「$it」" } ?: "片库"
+    val name = server?.takeIf { it.isNotBlank() }?.let { "「$it」" } ?: "服务器"
     return when (kind) {
         ErrorKind.Offline -> DeskErrorCopy(
-            "OFFLINE · 暂停放映", "放映机", "连不上网",
+            "OFFLINE · 网络断开", "无法连接", "网络",
 
-            "连不上${name}：网络断开，或服务器关机、换了地址",
-            "拔掉的电源插头", "没有收到服务器的应答",
+            "无法连接${name}，请检查网络或服务器地址",
+            "拔掉的电源插头", "未收到服务器响应",
         )
 
         ErrorKind.Server -> DeskErrorCopy(
-            "SERVER · 片库没有应答", "连不上", server?.trim()?.takeIf { it.isNotEmpty() }?.let { "「$it」" } ?: "服务器",
-            "${name}没有应答：服务器休眠、繁忙，或网络太慢",
-            "摊手", "请求超时 / 服务器出错",
+            "SERVER · 服务器无响应", "无法连接", server?.trim()?.takeIf { it.isNotEmpty() }?.let { "「$it」" } ?: "服务器",
+            "服务器可能正在休眠、负载较高，或网络较慢",
+            "摊手", "请求超时 / 服务器错误",
         )
         ErrorKind.Auth -> DeskErrorCopy(
-            "SESSION · 观影卡过期", "观影卡", "过期了",
-            "这张观影卡已失效；收藏和进度都还在服务器上",
+            "SESSION · 登录已失效", "登录", "已失效",
+            "收藏和进度仍保存在服务器上",
             "捧白纸", "401 Unauthorized · 令牌已失效",
         )
     }
@@ -160,11 +160,11 @@ fun DesktopErrorPage(message: String, onRetry: () -> Unit) {
     val actions = if (kind == ErrorKind.Auth) {
         listOf(
             DeskNoticeAction("重新登录", GuguIcon.User) { g.nav.navigate(Route.Login(switch = true, server = session?.serverUrl, user = session?.userName)) },
-            DeskNoticeAction("换一个账号") { g.nav.navigate(Route.Servers) },
-            DeskNoticeAction("再试一次", onClick = onRetry),
+            DeskNoticeAction("切换账号") { g.nav.navigate(Route.Servers) },
+            DeskNoticeAction("重试", onClick = onRetry),
         )
     } else {
-        listOf(DeskNoticeAction("重试", GuguIcon.RotateCcw, onRetry), DeskNoticeAction("换一个服务器") { g.nav.navigate(Route.Servers) })
+        listOf(DeskNoticeAction("重试", GuguIcon.RotateCcw, onRetry), DeskNoticeAction("切换服务器") { g.nav.navigate(Route.Servers) })
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val body = (maxHeight - Guga.rem(DesktopSpec.CONTENT_TOP) - DeskErrorSpec.BOTTOM).coerceAtLeast(0.dp)

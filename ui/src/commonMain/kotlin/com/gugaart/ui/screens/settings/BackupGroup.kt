@@ -51,13 +51,13 @@ internal fun BackupGroup(startOpen: Boolean = false) {
     val c = remember(g, files, platformName) { BackupController(g, prefs, files, scope, platformName) }
     LaunchedEffect(c) { c.load() }
 
-    SettingGroup("备份与还原", "BACKUP")
+    SettingGroup("备份与恢复", "BACKUP")
     val pending = c.pending
     if (pending != null) {
-        SettingRow("用这份备份覆盖这台设备的设置？", note = pendingText(pending), tag = "backup-confirm") {
+        SettingRow("使用此备份覆盖本设备的设置？", note = pendingText(pending), tag = "backup-confirm") {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ActionWord("取消", { c.cancel() }, enabled = c.busy == null)
-                ActionWord("还原", { c.apply() }, enabled = c.busy == null, danger = true, modifier = Modifier.testTag("backup-apply"))
+                ActionWord("恢复", { c.apply() }, enabled = c.busy == null, danger = true, modifier = Modifier.testTag("backup-apply"))
             }
         }
     }
@@ -65,7 +65,7 @@ internal fun BackupGroup(startOpen: Boolean = false) {
 
     val saved = c.webdav
     var open by remember { mutableStateOf(startOpen) }
-    SettingRow("WebDAV", note = "设置、弹幕服务器、Emby 地址", tag = "backup-dav", onClick = { open = !open }) { ValueChevron(if (saved.complete) "已设置" else "未设置", open) }
+    SettingRow("WebDAV", note = "设置、弹幕服务器、Emby 地址", tag = "backup-dav", onClick = { open = !open }) { ValueChevron(if (saved.complete) "已配置" else "未配置", open) }
     AnimatedVisibility(open, enter = unfoldIn(), exit = unfoldOut()) {
         Column(
             Modifier.fillMaxWidth()
@@ -75,11 +75,11 @@ internal fun BackupGroup(startOpen: Boolean = false) {
     }
 
     if (files != null) {
-        SettingRow("导出到文件", note = "存一份 gugaart-backup.json", tag = "backup-export") {
+        SettingRow("导出到文件", note = "保存为 gugaart-backup.json", tag = "backup-export") {
             ActionWord(if (c.busy == "file-out") "导出中…" else "导出", { c.exportFile() }, enabled = c.busy == null)
         }
-        SettingRow("从文件还原", tag = "backup-import") {
-            ActionWord(if (c.busy == "file-in") "读取中…" else "选文件", { c.importFile() }, enabled = c.busy == null)
+        SettingRow("从文件恢复", tag = "backup-import") {
+            ActionWord(if (c.busy == "file-in") "读取中…" else "选择文件", { c.importFile() }, enabled = c.busy == null)
         }
     }
 
@@ -93,7 +93,7 @@ private fun WebDavRows(c: BackupController) {
     val colors = Guga.colors
     val saved = c.webdav
     BasicText(
-        "存为文件夹里的 gugaart-backup.json，含设置、弹幕服务器地址和令牌、TMDB 令牌、Emby 地址和用户名",
+        "备份文件为所填目录下的 gugaart-backup.json，包含设置、弹幕服务器地址和令牌、TMDB 令牌、Emby 地址和用户名",
         Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp),
         style = Guga.note(Guga.type.caption, colors.dim),
         maxLines = 4,
@@ -113,6 +113,6 @@ private fun WebDavRows(c: BackupController) {
     val ready = !dirty && saved.complete && c.busy == null
     Row(Modifier.fillMaxWidth().padding(start = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         ActionWord(if (c.busy == "dav-up") "备份中…" else "备份到 WebDAV", { c.upload() }, enabled = ready, modifier = Modifier.testTag("backup-dav-up"))
-        ActionWord(if (c.busy == "dav-down") "读取中…" else "从 WebDAV 还原", { c.download() }, enabled = ready, modifier = Modifier.testTag("backup-dav-down"))
+        ActionWord(if (c.busy == "dav-down") "读取中…" else "从 WebDAV 恢复", { c.download() }, enabled = ready, modifier = Modifier.testTag("backup-dav-down"))
     }
 }

@@ -57,9 +57,9 @@ val LocalFontImport = staticCompositionLocalOf<FontImportHost?> { null }
 
 
 enum class FontImportError(val text: String) {
-    NotAFont("不是 ttf / otf 字体"),
+    NotAFont("仅支持 ttf / otf 字体"),
     TooLarge("字体超过 40 MB"),
-    Duplicate("已导入过"),
+    Duplicate("字体已导入"),
     WriteFailed("保存失败"),
 }
 

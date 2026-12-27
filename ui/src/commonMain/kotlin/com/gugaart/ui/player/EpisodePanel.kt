@@ -88,9 +88,9 @@ fun EpisodePanel(snap: PlayerSnapshot) {
         when {
             list.isEmpty() -> BasicText(
                 when {
-                    eps.loading -> "加载中…"
+                    eps.loading -> "正在加载…"
                     eps.failed -> "加载失败"
-                    else -> "没有分集"
+                    else -> "暂无分集"
                 },
                 Modifier.padding(top = 12.dp * t.k),
                 style = Guga.song(t.body, color = colors.dim),
@@ -164,7 +164,7 @@ private fun EpisodeRow(e: Title, current: Boolean, narrow: Boolean, onClick: () 
                 val sub = listOfNotNull(
                     "播放中".takeIf { current },
                     e.runtimeSec?.let { Rules.minutesOnly(it) },
-                    e.pct?.takeIf { !current }?.let { "看到 $it%" } ?: "已看".takeIf { played && !current },
+                    e.pct?.takeIf { !current }?.let { "已看 $it%" } ?: "已看".takeIf { played && !current },
                 ).joinToString(" · ")
                 if (e.unaired) com.gugaart.ui.components.OutlineTag("未播出", t.note, 1.dp, colors.dim, Modifier.padding(top = 4.dp))
                 else if (sub.isNotEmpty()) BasicText(sub, Modifier.padding(top = 2.dp), style = Guga.note(t.note, if (current) colors.spot else colors.faint), maxLines = 1)

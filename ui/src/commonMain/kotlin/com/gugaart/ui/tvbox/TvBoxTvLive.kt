@@ -80,7 +80,7 @@ private fun TvChannelCell(no: Int, ch: TvLiveChannel, key: String, default: Bool
         ) {
             BasicText(no.toString().padStart(3, '0'), style = Guga.numeral(23.sp, sub), maxLines = 1)
             BasicText(ch.name, Modifier.weight(1f), style = Guga.song(28.sp, FontWeight.Bold, ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (ch.urls.size > 1) BasicText("${ch.urls.size} 线", style = Guga.note(21.sp, sub), maxLines = 1)
+            if (ch.urls.size > 1) BasicText("${ch.urls.size} 条线路", style = Guga.note(21.sp, sub), maxLines = 1)
         }
     }
 }
@@ -101,23 +101,26 @@ fun TvBoxTvLive(today: Today) {
         if (config == null || groups != null || config.lives.isEmpty()) return@LaunchedEffect
         error = null
         groups = try {
-            withTimeoutOrNull(20_000) { TvBoxLives.load(sub.id, index) } ?: run { error = "直播源没有回应"; null }
+            withTimeoutOrNull(20_000) { TvBoxLives.load(sub.id, index) } ?: run { error = "直播源无响应"; null }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = tvboxPlainError(e.message, "直播源打不开")
+            error = tvboxPlainError(e.message, "无法访问直播源")
             null
         }
     }
     Column(Modifier.fillMaxSize().testTag("tvbox-tv-live")) {
         TvPageHeader("直播", "LIVE", today, trailing = groups?.sumOf { it.channels.size }?.let { "$it 个频道" })
         when {
-            subState is TvBoxState.Failed -> TvStateView("tvbox-tv-live-sub-failed", "摊手", "订阅没读出来", subState.reason, action = "再试一次", onAction = { TvBoxHub.load(sub.id, force = true) })
-            subState is TvBoxState.Depot -> TvStateView("tvbox-tv-live-depot", "摊手", "多仓订阅", null, action = "回首页", onAction = { nav.tab = WideTab.Home })
-            config == null -> TvStateView("tvbox-tv-live-loading", "摆稿纸", "正在读订阅", null, action = "换订阅", onAction = { com.gugaart.ui.tv.TvServerPanel.show() })
-            config.lives.isEmpty() -> TvStateView("tvbox-tv-live-none", "摊手", "这个订阅没有直播源", null, action = "回首页", onAction = { nav.tab = WideTab.Home })
+            subState is TvBoxState.Failed -> TvStateView("tvbox-tv-live-sub-failed", "摊手", "订阅加载失败", subState.reason, action = "重试", onAction = { TvBoxHub.load(sub.id, force = true) })
+            subState is TvBoxState.Depot -> TvStateView("tvbox-tv-live-depot", "摊手", "多仓订阅", null, action = "返回首页", onAction = { nav.tab = WideTab.Home })
+            config == null -> TvStateView("tvbox-tv-live-loading", "摆稿纸", "正在加载订阅", null, action = "切换订阅", onAction = { com.gugaart.ui.tv.TvServerPanel.show() })
+            config.lives.isEmpty() -> TvStateView("tvbox-tv-live-none", "摊手", "此订阅没有直播源", null, action = "返回首页", onAction = { nav.tab = WideTab.Home })
             else -> {
                 val gs = groups
+                val next = nextLiveSource(index, config.lives.size)
+                fun toNext() { next?.let { index = it } }
+                val nextWord = NEXT_LIVE_SOURCE.takeIf { next != null }
                 val cur = gs?.let { it.getOrNull(group) ?: it.firstOrNull() }
 
                 val sources = rememberTvLitChip(rememberLazyListState())
@@ -128,9 +131,14 @@ fun TvBoxTvLive(today: Today) {
                     itemsIndexed(config.lives) { i, l -> TvChip(l.name, i == index, { index = i }, key = "live-src-$i") }
                 }
                 when {
-                    gs == null && error != null -> TvStateView("tvbox-tv-live-error", "摊手", "直播源没打开", error, action = "再试一次", onAction = { attempt++ })
-                    gs == null -> TvStateView("tvbox-tv-live-loading", "摆稿纸", "正在取频道", null, action = "回首页", onAction = { nav.tab = WideTab.Home })
-                    gs.isEmpty() -> TvStateView("tvbox-tv-live-empty", "摊手", "这个直播源是空的", null, action = "再试一次", onAction = { attempt++ })
+
+                    gs == null && error != null -> TvStateView("tvbox-tv-live-error", "摊手", "直播源加载失败", error, action = "重试", onAction = { attempt++ }, second = nextWord, onSecond = ::toNext)
+                    gs == null -> TvStateView("tvbox-tv-live-loading", "摆稿纸", "正在加载频道", null, action = "返回首页", onAction = { nav.tab = WideTab.Home })
+                    gs.isEmpty() -> TvStateView("tvbox-tv-live-empty", "摊手", "直播源暂无频道", null, action = "重试", onAction = {
+
+                        groups = null
+                        attempt++
+                    }, second = nextWord, onSecond = ::toNext)
                     else -> {
                         LazyRow(Modifier.fillMaxWidth().padding(top = 14.dp).onArrow(Key.DirectionUp, ::toSource), shelf.row, contentPadding = PaddingValues(start = TvSpec.LEFT, end = TvSpec.RIGHT), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             itemsIndexed(gs) { i, x -> TvChip(x.name, x === cur, { group = i }, key = "grp-$i", trailing = x.channels.size.toString()) }

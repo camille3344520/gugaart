@@ -51,6 +51,9 @@ internal enum class PlateLook(
     Still(PlateFrame.Wide, PressSpec.WIDE_FROST_FROM, PressSpec.WIDE_FROST_TO, PressSpec.WIDE_MELT_FROM, PressSpec.WIDE_MELT_TO, PressSpec.TOP_NONE, PressSpec.TOP_EDGE, PressSpec.TOP_EDGE_PEAK),
 
 
+    Headed(PlateFrame.Wide, PressSpec.WIDE_FROST_FROM, PressSpec.WIDE_FROST_TO, PressSpec.WIDE_MELT_FROM, PressSpec.WIDE_MELT_TO, PressSpec.HEADED_TOP_SOLID, PressSpec.HEADED_TOP, 1f),
+
+
     Face(PlateFrame.Tall, PressSpec.FACE_FROST_FROM, PressSpec.FACE_FROST_TO, PressSpec.FACE_MELT_FROM, PressSpec.FACE_MELT_TO, PressSpec.TOP_NONE, PressSpec.TOP_EDGE, PressSpec.TOP_EDGE_PEAK),
 
 

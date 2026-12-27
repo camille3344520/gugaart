@@ -93,7 +93,7 @@ object SubtitleTranslate {
         scope.launch {
             val cfg = AiConfigState.ensure(secure)
             if (!cfg.complete) {
-                play.flash("先在 设置 › 字幕 填好 AI 翻译接口")
+                play.flash("请在「设置 › 字幕」中配置 AI 翻译接口")
                 return@launch
             }
             val cur = SubtitleSimplify.current(play, client)
@@ -104,7 +104,7 @@ object SubtitleTranslate {
             val (text, format, label) = cur as SubtitleSimplify.Current.Ok
             val cues = SubtitleCues.parse(text, format)
             if (cues.isEmpty()) {
-                play.flash("这条字幕没有文字")
+                play.flash("此字幕不含文本")
                 return@launch
             }
             val key = "${cfg.model}|${text.length}|${text.hashCode()}"
@@ -181,7 +181,7 @@ object SubtitleTranslate {
                             job.done = done.count { it != null }
                             if (r == first) {
                                 load(force = true)
-                                play.flash("AI 翻译已换上 · 后面的边放边翻")
+                                play.flash("AI 翻译已加载 · 其余字幕翻译中")
                             }
                         }
                     }
@@ -204,7 +204,7 @@ object SubtitleTranslate {
         } catch (e: AiTranslateException) {
             job.failed = e.message
             if (loaded != null) load(force = true)
-            if (stillHere()) play.flash("AI 翻译停了：${e.message}")
+            if (stillHere()) play.flash("AI 翻译已停止：${e.message}")
         }
     }
 }

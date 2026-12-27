@@ -454,7 +454,7 @@ fun DEnd(text: String, modifier: Modifier = Modifier) {
     Column(modifier.padding(top = Guga.rem(7f))) {
         Rule(strong = true)
         Row(Modifier.fillMaxWidth().padding(top = Guga.rem(2.4f)), verticalAlignment = Alignment.CenterVertically) {
-            BasicText("— 散场 —", style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
+            BasicText("— 完 —", style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
             Spacer(Modifier.weight(1f))
             BasicText(text, style = Guga.note(rsp(1.2f), colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -566,7 +566,11 @@ fun DHero(
                 return@Canvas
             }
             if (img == null) hatch(colors.line.copy(alpha = 0.08f), 9.dp.toPx(), 1.dp.toPx())
-            else inset(0f, sh, 0f, 0f) { drawCover(img, framing, cf.alpha, quality = FilterQuality.Medium) }
+            else inset(0f, sh, 0f, 0f) {
+
+                cf.previous?.let { drawCover(it, framing, 1f, quality = FilterQuality.Medium) }
+                drawCover(img, framing, cf.alpha, quality = FilterQuality.Medium)
+            }
             val p = colors.paper
             val h = size.height
             drawRect(

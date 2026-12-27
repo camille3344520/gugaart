@@ -319,7 +319,7 @@ internal class TvBoxAreaPager(private val key: String, values: List<String>, pri
             c.done = got.list.isEmpty() || c.next >= got.pageCount
             c.next++
         }
-        if (lists.isEmpty()) throw error ?: IllegalStateException("站点没有回应")
+        if (lists.isEmpty()) throw error ?: IllegalStateException("站点无响应")
         if (page == 1) {
             val heads = lists.filter { it.isNotEmpty() }.map { l -> l.take(6).map { it.id } }
             ignored = heads.isEmpty() || heads.size > 1 && heads.toSet().size == 1
@@ -481,7 +481,7 @@ internal class TvBoxRegionShelf(private val g: AppGraph, private val source: () 
         val h = home()
 
         if (region != null && tid.isEmpty()) return TvPage(h?.list.orEmpty(), 1, 1, h?.list?.size ?: 0)
-        val s = source() ?: throw IllegalStateException("这个站点在这台上用不了")
+        val s = source() ?: throw IllegalStateException("本设备不支持此站点")
         val areas = if (region == null || nameOf(tid)?.let(::tvboxRegionOfCategory) != null) null else tvboxAreas(h?.filters?.get(tid))
         if (areas != null && region != null) {
             if (page == 1) pagers[key] = TvBoxAreaPager(areas.key, areas.of(region)) { f, p -> s.category(tid, p, f) }

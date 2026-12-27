@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -29,6 +30,8 @@ import com.gugaart.ui.data.Title
 import com.gugaart.ui.screens.PageChrome
 import com.gugaart.ui.theme.PressSpec
 import com.gugugaga.app.nav.Route
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 
@@ -212,11 +215,14 @@ class IssueLayer internal constructor(page: IssuePage, shared: PageChrome) {
             else -> spring(PressSpec.QUIET_DAMPING, PressSpec.QUIET_STIFFNESS, PressSpec.TURN_DONE)
         }
         if (span > 0f) {
-            animate(from, target, speed, spec) { v, s ->
-                p = v
-                speed = s
-                if (way == Way.Open && v >= PressSpec.LAND_AT) landed = true
-                if (pulled != Offset.Zero) pull = pulled * (abs(target - v) / span).coerceIn(0f, 1f)
+
+            withContext(TurnClock(checkNotNull(currentCoroutineContext()[MonotonicFrameClock]))) {
+                animate(from, target, speed, spec) { v, s ->
+                    p = v
+                    speed = s
+                    if (way == Way.Open && v >= PressSpec.LAND_AT) landed = true
+                    if (pulled != Offset.Zero) pull = pulled * (abs(target - v) / span).coerceIn(0f, 1f)
+                }
             }
         }
         p = target

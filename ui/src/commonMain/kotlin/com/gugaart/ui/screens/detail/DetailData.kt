@@ -12,6 +12,7 @@ import com.gugaart.ui.data.toSeason
 import com.gugaart.ui.data.withEpisodeTotal
 import com.gugaart.ui.mascot.LineFacts
 import com.gugaart.ui.mascot.MascotLines
+import com.gugaart.ui.player.episodeLines
 import com.gugugaga.core.EmbyClient
 import com.gugugaga.core.ItemsRequestOptions
 import com.gugugaga.core.LibraryQuery
@@ -36,11 +37,14 @@ data class SeriesHead(
 
 
 @Immutable
-data class EpisodeSlice(val episodes: List<Title>, val total: Int, val firstNumber: Int?, val index: List<EpisodeRef>? = null)
+data class EpisodeSlice(val episodes: List<Title>, val total: Int, val firstNumber: Int?, val index: List<EpisodeRef>? = null) {
+
+    val unaired: Int get() = index?.count { it.unaired } ?: episodes.count { it.unaired }
+}
 
 
 @Immutable
-data class EpisodeRef(val id: String, val number: Int?)
+data class EpisodeRef(val id: String, val number: Int?, val unaired: Boolean = false)
 
 
 private val seasonIndexCache = LinkedHashMap<String, List<EpisodeRef>>()
@@ -52,7 +56,7 @@ private suspend fun seasonIndex(client: EmbyClient, seriesId: String, seasonId: 
     seasonIndexLock.withLock { seasonIndexCache[key] }?.let { return it }
     val list = try {
         client.getEpisodes(seriesId, seasonId = seasonId, isMissing = false, o = ItemsRequestOptions(fields = listOf("IndexNumber"), enableImages = false, enableUserData = false))
-            .items.map { EpisodeRef(it.id, it.indexNumber) }
+            .items.map { EpisodeRef(it.id, it.indexNumber, it.locationType == "Virtual") }
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -125,18 +129,17 @@ fun initialSeason(head: SeriesHead, wanted: Int? = null): Season? {
 fun seasonLabel(s: Season): Pair<String, Boolean> = if (s.number != null) s.number.toString() to true else s.name to false
 
 
-fun seasonTally(s: Season?, total: Int?): String? {
-    if (s == null) return total?.takeIf { it > 0 }?.let { "$it 集" }
-    val name = if (s.number != null) "第 ${s.number} 季" else s.name
-    val n = (total ?: s.episodes)?.takeIf { it > 0 }
-    return if (n != null) "$name · $n 集" else name
+fun seasonTally(s: Season?, total: Int?, unaired: Int = 0): String? {
+    val name = s?.let { if (it.number != null) "第 ${it.number} 季" else it.name }
+    val n = (total?.minus(unaired) ?: s?.episodes)?.takeIf { it > 0 }
+    return listOfNotNull(name, n?.let { "$it 集" }, unaired.takeIf { it > 0 }?.let { "$it 集未播出" }).joinToString(" · ").takeIf { it.isNotEmpty() }
 }
 
 
 fun episodeSubtitle(e: Title, played: Boolean, fallbackRuntimeSec: Long?): String? {
     val runtime = e.runtimeSec?.let { Rules.minutes(it) } ?: fallbackRuntimeSec?.let { "约 ${Rules.minutes(it)}" }
     val state = when {
-        e.progress > 0f && e.positionSec != null -> "看到 ${Rules.clock(e.positionSec * 1000)}"
+        e.progress > 0f && e.positionSec != null -> "已看至 ${Rules.clock(e.positionSec * 1000)}"
         played -> "已看"
         else -> null
     }
@@ -145,13 +148,16 @@ fun episodeSubtitle(e: Title, played: Boolean, fallbackRuntimeSec: Long?): Strin
 
 
 fun resumeLabel(up: Title?): Pair<String, String?> {
-    if (up == null) return "从第 1 集看起" to null
+    if (up == null) return "从第 1 集播放" to null
     val verb = if (up.progress > 0f) "续看" else "播放"
-    val no = up.episodeNo?.let { " 第 $it 集" }.orEmpty()
-    val text = "$verb$no" + (up.name.takeIf { it.isNotEmpty() && up.kind == Kind.Episode }?.let { " · $it" }.orEmpty())
+    val said = episodeLines(up.episodeNo, up.name.takeIf { up.kind == Kind.Episode }).line
+    val text = if (said.isEmpty()) verb else if (up.episodeNo == null) "$verb · $said" else "$verb $said"
     val time = if (up.progress > 0f && up.positionSec != null && up.runtimeSec != null) "${Rules.clock(up.positionSec * 1000)} / ${Rules.clock(up.runtimeSec * 1000)}" else up.runtimeSec?.let { Rules.minutes(it) }
     return text to time
 }
+
+
+
 
 
 fun seriesNote(head: SeriesHead, hour: Int, day: Int): String? {
@@ -161,19 +167,22 @@ fun seriesNote(head: SeriesHead, hour: Int, day: Int): String? {
     return when {
         up != null && up.progress > 0f -> MascotLines.pick(
             "detail.resume",
-            LineFacts(ep = up.episodeNo, time = up.positionSec?.let { Rules.clock(it * 1000) }, remain = up.runtimeSec?.let { Rules.minutes((it * (1f - up.progress)).toLong()) }, pct = up.pct),
+            LineFacts(ep = up.episodeNo, time = up.positionSec?.let { Rules.clock(it * 1000) }, remain = up.runtimeSec?.let { Rules.minutesOnly((it * (1f - up.progress)).toLong()) }, pct = up.pct),
             hour,
             seed,
         )
         up != null -> MascotLines.pick("detail.next", LineFacts(ep = up.episodeNo), hour, seed)
-        s.count != null && s.unplayed == 0 -> MascotLines.pick("detail.done", LineFacts(n = s.count), hour, seed)
-        else -> MascotLines.pick("detail.fresh", LineFacts(n = s.count), hour, seed)
+        s.count == null || s.count <= 0 || s.unplayed == null -> null
+        s.unplayed == 0 -> MascotLines.pick("detail.done", LineFacts(n = s.count), hour, seed)
+        s.unplayed == s.count -> MascotLines.pick("detail.fresh", LineFacts(n = s.count), hour, seed)
+        s.unplayed in 1 until s.count -> MascotLines.pick("detail.partly", LineFacts(n = s.count, seen = s.count - s.unplayed), hour, seed)
+        else -> null
     }
 }
 
 fun movieNote(m: Title, hour: Int, day: Int): String? {
     val seed = m.id.hashCode() + day
-    val remain = m.runtimeSec?.let { Rules.minutes((it * (1f - m.progress)).toLong()) }
+    val remain = m.runtimeSec?.let { Rules.minutesOnly((it * (1f - m.progress)).toLong()) }
     return if (m.progress > 0f) {
         MascotLines.pick("detail.movie.resume", LineFacts(time = m.positionSec?.let { Rules.clock(it * 1000) }, remain = remain, pct = m.pct), hour, seed)
     } else {
@@ -256,12 +265,12 @@ data class SeasonMarkCopy(val title: String, val note: String?, val confirm: Str
 
 fun seasonMarkCopy(season: Season, toPlayed: Boolean): SeasonMarkCopy {
     val name = if (season.number != null && season.number > 0) "第 ${season.number} 季" else season.name
-    val verb = if (toPlayed) "标为已看" else "标为未看"
-    return SeasonMarkCopy("把${name}$verb？", if (toPlayed) null else "会清掉播放进度", verb)
+    val verb = if (toPlayed) "标记为已看" else "标记为未看"
+    return SeasonMarkCopy("将${name}$verb？", if (toPlayed) null else "将清除播放进度", verb)
 }
 
 
 fun wholeMarkCopy(title: String, toPlayed: Boolean): SeasonMarkCopy {
-    val verb = if (toPlayed) "标为已看" else "标为未看"
-    return SeasonMarkCopy("把《$title》全部$verb？", if (toPlayed) null else "会清掉播放进度", verb)
+    val verb = if (toPlayed) "标记为已看" else "标记为未看"
+    return SeasonMarkCopy("将《$title》全部$verb？", if (toPlayed) null else "将清除播放进度", verb)
 }

@@ -84,7 +84,7 @@ fun DownloadsScreen() {
     TitlePage("我的 · DOWNLOADS", "下载", onBack = { g.nav.backOrHome() }, barTitle = "我的", tag = "downloads-page") {
         Column(Modifier.padding(horizontal = dimens.margin)) {
             if (ui == null || rows.isEmpty()) {
-                StateView("state-downloads-empty", "捧白纸", "还没有下载", null)
+                StateView("state-downloads-empty", "捧白纸", "暂无下载", null)
             } else {
                 SectionHeader("占用", "STORAGE", Modifier.padding(top = 18.dp).testTag("downloads-total"), trailing = downloadsHint(rows.map { it.entry }))
                 Rule(Modifier.padding(top = 10.dp), strong = true)

@@ -58,15 +58,15 @@ import com.gugugaga.ds.physics.rememberPressState
 
 
 fun stateNote(id: String): String = when (val st = TvBoxHub.states[id]) {
-    null -> "没读"
-    TvBoxState.Loading -> "正在读"
+    null -> "未加载"
+    TvBoxState.Loading -> "正在加载"
     is TvBoxState.Ready -> {
         val all = st.config.sites.size
         val run = TvBoxHub.runnable(st.config).size
-        if (run == all) "$all 个站点" else "$all 个站点 · 这台能用 $run 个"
+        if (run == all) "$all 个站点" else "$all 个站点 · 可用 $run 个"
     }
-    is TvBoxState.Depot -> "多仓 · ${st.entries.size} 仓"
-    is TvBoxState.Failed -> "没读出来"
+    is TvBoxState.Depot -> "多仓订阅 · ${st.entries.size} 个"
+    is TvBoxState.Failed -> "加载失败"
 }
 
 @Composable
@@ -85,7 +85,7 @@ fun TvBoxMenuSection(onDone: () -> Unit) {
     fun submit() {
         val u = url.trim()
         if (!(u.startsWith("http://", true) || u.startsWith("https://", true))) {
-            problem = "要 http:// 或 https:// 开头的地址"
+            problem = "地址需以 http:// 或 https:// 开头"
             return
         }
         problem = null
@@ -99,7 +99,7 @@ fun TvBoxMenuSection(onDone: () -> Unit) {
             BasicText("TVBox 订阅", style = Guga.song(rsp(1.6f), FontWeight.Black, letterSpacing = 0.06.em), maxLines = 1)
             BasicText("TVBOX", Modifier.padding(start = Guga.rem(1f)), style = Guga.numeral(rsp(1f), colors.spot, letterSpacing = 0.2.em), maxLines = 1)
             Spacer(Modifier.weight(1f))
-            if (!adding) DeskChip("加订阅", { adding = true }, tag = "tvbox-add")
+            if (!adding) DeskChip("添加订阅", { adding = true }, tag = "tvbox-add")
         }
         for (sub in TvBoxHub.subs) SubRow(sub, current = sub.id == TvBoxHub.activeId, onOpen = { open(sub.id) }, onRemove = { TvBoxHub.remove(sub.id) })
         if (adding) {
@@ -132,7 +132,7 @@ fun TvBoxMenuSection(onDone: () -> Unit) {
                         cursorBrush = SolidColor(colors.spot),
                     )
                 }
-                DeskChip("加", { submit() }, solid = true, tag = "tvbox-add-go")
+                DeskChip("添加", { submit() }, solid = true, tag = "tvbox-add-go")
                 if (TvBoxHub.subs.isNotEmpty()) DeskChip("取消", { adding = false; url = ""; problem = null }, tag = "tvbox-add-cancel")
             }
             problem?.let {

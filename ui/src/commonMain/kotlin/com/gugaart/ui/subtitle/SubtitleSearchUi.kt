@@ -157,7 +157,7 @@ object SubtitleSearchBoard {
         g.scope.launch {
             val client = g.session.session.value?.client
             if (client == null) {
-                problem = "没有登录"
+                problem = "未登录"
                 return@launch
             }
             try {
@@ -199,7 +199,7 @@ object SubtitleSearchBoard {
                         com.gugaart.ui.data.ItemRevisions.bump(s.target.itemId)
                         s.apply = when {
                             idx != null && player != null -> {
-                                pick(player, s.target.itemId, idx, "选上存到服务器的字幕")
+                                pick(player, s.target.itemId, idx, "服务器字幕")
                                 ApplyState.Done(hit.key, "已保存到服务器")
                             }
                             idx != null -> ApplyState.Done(hit.key, "已保存到服务器")
@@ -213,11 +213,11 @@ object SubtitleSearchBoard {
                     val idx = s.downloadToEmby(hit)
                     s.apply = when {
                         idx != null && player != null -> {
-                            pick(player, s.target.itemId, idx, "选上搜到的字幕")
-                            ApplyState.Done(hit.key, "已存进 Emby，已选上")
+                            pick(player, s.target.itemId, idx, "服务器字幕")
+                            ApplyState.Done(hit.key, "已保存到服务器并启用")
                         }
-                        idx != null -> ApplyState.Done(hit.key, "已存进 Emby")
-                        else -> ApplyState.Done(hit.key, "已存进 Emby，处理中")
+                        idx != null -> ApplyState.Done(hit.key, "已保存到服务器")
+                        else -> ApplyState.Done(hit.key, "已保存到服务器，处理中")
                     }
                     if (idx != null && player != null) close()
                 } else {
@@ -230,12 +230,12 @@ object SubtitleSearchBoard {
                         return@launch
                     }
                     if (player != null) {
-                        pick(player, s.target.itemId, sub.index, "加载搜到的字幕")
+                        pick(player, s.target.itemId, sub.index, "在线字幕")
                         s.apply = ApplyState.Done(hit.key, "已加载 · 仅本次")
                         close()
                     } else {
                         pendingLocal = s.target.itemId to sub.index
-                        s.apply = ApplyState.Done(hit.key, "开播后加载 · 仅本次")
+                        s.apply = ApplyState.Done(hit.key, "播放时加载 · 仅本次")
                         close()
                         g.play(s.target.itemId)
                     }
@@ -250,7 +250,7 @@ object SubtitleSearchBoard {
             } catch (e: SubtitleFetchException) {
                 s.apply = ApplyState.Failed(hit.key, e.message ?: "下载失败")
             } catch (e: Exception) {
-                s.apply = ApplyState.Failed(hit.key, "出错了：" + (e.message ?: e::class.simpleName.orEmpty()))
+                s.apply = ApplyState.Failed(hit.key, "加载失败：" + (e.message ?: e::class.simpleName.orEmpty()))
             }
         }
     }
@@ -274,22 +274,22 @@ object SubtitleSearchBoard {
         if (p.first != itemId || phase != PlayPhase.Ready) return false
         pendingLocal = null
         if (LocalSubtitles.find(p.second) == null) return false
-        pick(play, itemId, p.second, "加载搜到的字幕")
+        pick(play, itemId, p.second, "在线字幕")
         return true
     }
 
 
-    fun localLabel(hit: SubtitleHit): String = "搜到的字幕 · ${hit.lang.short} · ${hit.source.label} · 仅本次"
+    fun localLabel(hit: SubtitleHit): String = "在线字幕 · ${hit.lang.short} · ${hit.source.label} · 仅本次"
 
 
-    fun archiveLabel(name: String): String = "包里 · ${name.substringBeforeLast('.')} · 仅本次"
+    fun archiveLabel(name: String): String = "压缩包 · ${name.substringBeforeLast('.')} · 仅本次"
 }
 
 
 fun sourceLine(label: String, s: SourceState): String = when (s) {
     SourceState.Idle -> "$label · —"
     SourceState.Busy -> "$label · 搜索中…"
-    is SourceState.Done -> if (s.count == 0) "$label · 没有" else "$label · ${s.count} 条"
+    is SourceState.Done -> if (s.count == 0) "$label · 无结果" else "$label · ${s.count} 条"
     is SourceState.Off -> "$label：${s.why}"
     is SourceState.Failed -> "$label：${s.why}"
 }
@@ -299,14 +299,14 @@ fun statusLine(s: SubtitleSearchSession): String = listOfNotNull(
     sourceLine("服务器", s.server),
     sourceLine("迅雷", s.thunder),
     sourceLine("射手", s.shooter),
-    (if (s.print is PrintState.Got) "已取文件指纹" else printLine(s.print)).takeIf { s.online },
+    (if (s.print is PrintState.Got) "已获取文件指纹" else printLine(s.print)).takeIf { s.online },
 ).joinToString("；")
 
 
 fun printLine(p: PrintState): String? = when (p) {
     PrintState.Idle -> null
-    PrintState.Busy -> "读取文件指纹…"
-    is PrintState.Got -> "已取文件指纹 · ${listOfNotNull("迅雷".takeIf { p.prints.thunderCid != null }, "射手".takeIf { p.prints.shooterHash != null }).joinToString(" / ")}"
+    PrintState.Busy -> "正在读取文件指纹…"
+    is PrintState.Got -> "已获取文件指纹 · ${listOfNotNull("迅雷".takeIf { p.prints.thunderCid != null }, "射手".takeIf { p.prints.shooterHash != null }).joinToString(" / ")}"
     is PrintState.Missing -> p.why
 }
 
@@ -366,7 +366,7 @@ private fun BoxScope.SubtitleSearchPreparing(name: String, problem: String?, wid
         Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
             DrawerHead(onClose)
             BasicText(name, Modifier.padding(top = 12.dp), style = Guga.song(14.sp, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            BasicText(problem ?: "加载中…", Modifier.padding(top = 8.dp), style = Guga.song(13.sp, color = if (problem != null) colors.seal else colors.dim), maxLines = 3)
+            BasicText(problem ?: "正在加载…", Modifier.padding(top = 8.dp), style = Guga.song(13.sp, color = if (problem != null) colors.seal else colors.dim), maxLines = 3)
         }
     }
 }
@@ -459,7 +459,7 @@ fun BoxScope.SubtitleSearchDrawer(s: SubtitleSearchSession, width: Dp, inPlayer:
             }
 
             Column(Modifier.padding(top = 10.dp).testTag("sub-results")) {
-                if (s.hits.isEmpty() && !s.searching) BasicText("没有结果", Modifier.padding(vertical = 10.dp), style = Guga.song(13.sp, color = colors.dim), maxLines = 2)
+                if (s.hits.isEmpty() && !s.searching) BasicText("无结果", Modifier.padding(vertical = 10.dp), style = Guga.song(13.sp, color = colors.dim), maxLines = 2)
                 s.hits.take(30).forEachIndexed { i, h ->
                     HitRow(h, i, s.apply, hitActionsOf(h, inPlayer, s.canUpload, s.apply), best = best?.takeIf { it.hit.key == h.key }) { a ->
                         SubtitleSearchBoard.chooseIn(s, SubtitleSearchBoard.play, h, g, scope, a)
@@ -516,7 +516,7 @@ private fun HitRow(h: SubtitleHit, index: Int, apply: ApplyState?, actions: List
     ) {
         Column(Modifier.weight(1f)) {
             if (best != null) BasicText(
-                if (best.score.isExactHash) "最合适 · 精确" else "最合适",
+                if (best.score.isExactHash) "最佳匹配 · 精确" else "最佳匹配",
                 Modifier.padding(bottom = 2.dp).testTag("sub-hit-best"),
                 style = Guga.song(11.sp, FontWeight.Black, colors.spot, letterSpacing = 0.2.em),
                 maxLines = 1,

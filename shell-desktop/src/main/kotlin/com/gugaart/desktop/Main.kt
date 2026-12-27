@@ -68,7 +68,7 @@ internal fun backupFileHost(): com.gugaart.ui.backup.BackupFileHost {
         },
         open = {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val f = dialog("从备份还原", java.awt.FileDialog.LOAD, null) ?: return@withContext null
+                val f = dialog("从备份恢复", java.awt.FileDialog.LOAD, null) ?: return@withContext null
 
                 if (f.length() > 4L * 1024 * 1024) "" else f.readText(Charsets.UTF_8)
             }
@@ -107,7 +107,7 @@ internal fun fontImportHost(dataDir: File): com.gugaart.ui.data.FontImportHost {
             val file = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 var chosen: File? = null
                 java.awt.EventQueue.invokeAndWait {
-                    val d = java.awt.FileDialog(null as java.awt.Frame?, "选字幕文件", java.awt.FileDialog.LOAD)
+                    val d = java.awt.FileDialog(null as java.awt.Frame?, "选择字幕文件", java.awt.FileDialog.LOAD)
                     d.file = "*.srt;*.ass;*.ssa;*.zip"
                     d.setFilenameFilter { _, name -> listOf(".srt", ".ass", ".ssa", ".zip").any { name.endsWith(it, true) } }
                     d.isVisible = true

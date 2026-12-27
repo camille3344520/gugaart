@@ -25,29 +25,29 @@ fun AppLockGroup() {
     val prefs by store.prefs.collectAsState()
     val bio = LocalBiometric.current?.takeIf { it.available() }
     SettingGroup("应用锁", "APP LOCK")
-    SettingRow("应用锁", note = "启动时、离开一段时间后要输 4 位密码", tag = "set-appLock") {
+    SettingRow("应用锁", note = "启动时或离开一段时间后需输入 4 位密码", tag = "set-appLock") {
         OnOff(prefs.appLock, { on -> AppLock.begin(if (on) LockTask.Set else LockTask.Disable) })
     }
     if (!prefs.appLock) return
-    SettingRow("离开多久后上锁", tag = "set-appLockAfter") {
+    SettingRow("自动锁定时间", tag = "set-appLockAfter") {
         Segmented(AppLock.AFTER_STEPS.map { it to AppLock.afterLabel(it) }, prefs.appLockAfterMin, { v -> store.update { it.copy(appLockAfterMin = v) } })
     }
     if (bio != null) {
-        SettingRow("用${bio.label}解锁", tag = "set-appLockBio") {
+        SettingRow("使用${bio.label}解锁", tag = "set-appLockBio") {
             OnOff(prefs.appLockBio, { on -> store.update { it.copy(appLockBio = on) } })
         }
     }
-    SettingRow("改密码", tag = "set-appLockChange", onClick = { AppLock.begin(LockTask.Change) }) { ValueChevron(null) }
+    SettingRow("修改密码", tag = "set-appLockChange", onClick = { AppLock.begin(LockTask.Change) }) { ValueChevron(null) }
 }
 
 
 fun tvAppLockRows(prefs: GugaPrefs, store: GugaSettingsStore): List<TvSetting> = listOf(
     TvHead("应用锁", "APP LOCK"),
-    TvToggle("appLock", "应用锁", "启动时、离开一段时间后要输 4 位密码", prefs.appLock) { on -> AppLock.begin(if (on) LockTask.Set else LockTask.Disable) },
+    TvToggle("appLock", "应用锁", "启动时或离开一段时间后需输入 4 位密码", prefs.appLock) { on -> AppLock.begin(if (on) LockTask.Set else LockTask.Disable) },
 ) + if (!prefs.appLock) emptyList() else listOf(
     TvChoice(
-        "appLockAfter", "离开多久后上锁", null, AppLock.afterLabel(prefs.appLockAfterMin),
+        "appLockAfter", "自动锁定时间", null, AppLock.afterLabel(prefs.appLockAfterMin),
         AppLock.AFTER_STEPS.map { TvPick(AppLock.afterLabel(it)) }, setOf(AppLock.AFTER_STEPS.indexOf(prefs.appLockAfterMin).coerceAtLeast(0)), "LOCK",
     ) { i -> store.update { it.copy(appLockAfterMin = AppLock.AFTER_STEPS[i]) } },
-    TvAction("appLockChange", "改密码", null, "改") { AppLock.begin(LockTask.Change) },
+    TvAction("appLockChange", "修改密码", null, "修改") { AppLock.begin(LockTask.Change) },
 )

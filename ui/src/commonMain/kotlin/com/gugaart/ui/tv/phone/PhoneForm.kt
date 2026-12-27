@@ -63,7 +63,7 @@ object PhoneFormPage {
     fun html(page: PhonePage, note: String? = null, ok: Boolean = false, last: PhoneForm? = null): String {
         val title = if (ok) "电视已登录" else "登录电视"
         val body = if (ok) {
-            "<p class=ok>电视已登录，可以关掉这一页。</p>"
+            "<p class=ok>电视已登录，可关闭此页面。</p>"
         } else buildString {
             if (page.serverName != null) append("<p class=srv>服务器：${esc(page.serverName)}</p>")
             note?.let { append("<p class=err>${esc(it)}</p>") }
@@ -74,7 +74,7 @@ object PhoneFormPage {
             append("<label>用户名<input name=user autocapitalize=off spellcheck=false value=\"${esc(last?.username.orEmpty())}\" required></label>")
             append("<label>密码<input name=pass type=password></label>")
             append("<button>登录电视</button></form>")
-            append("<p class=tip>手机和电视要在同一个网络里。</p>")
+            append("<p class=tip>手机与电视需连接同一网络。</p>")
         }
         return """<!doctype html><html lang=zh-CN><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>$title</title>
 <style>body{margin:0;background:#100e0b;color:#efe6d4;font:17px/1.5 -apple-system,system-ui,sans-serif;padding:28px 22px}h1{font-size:24px;margin:0 0 18px;letter-spacing:.08em}

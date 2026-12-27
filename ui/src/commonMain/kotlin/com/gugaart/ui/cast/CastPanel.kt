@@ -29,9 +29,10 @@ fun castStateWord(st: CastStatus?): String = when {
     st == null -> "正在连接"
     st.playing -> "播放中"
     st.paused -> "已暂停"
-    st.state == "TRANSITIONING" -> "正在缓冲"
+    st.state == "TRANSITIONING" -> "缓冲中"
     st.stopped -> "已停止"
-    else -> st.state
+
+    else -> "未播放"
 }
 
 
@@ -61,13 +62,13 @@ fun CastPanelBody(play: PlaySession) {
             )
             PanelSection("遥控")
             PanelLink(if (st?.playing == true) "暂停" else "继续") { Cast.togglePause(g.scope) }
-            PanelLink("退 10 秒") { Cast.seekBy(g.scope, -10) }
-            PanelLink("进 30 秒") { Cast.seekBy(g.scope, 30) }
-            PanelSection("结束")
-            PanelLink("结束投屏，在本机继续") { Cast.stop(g.scope, play, resume = true) }
-            PanelLink("结束投屏") { Cast.stop(g.scope, play, resume = false) }
+            PanelLink("快退 10 秒") { Cast.seekBy(g.scope, -10) }
+            PanelLink("快进 30 秒") { Cast.seekBy(g.scope, 30) }
+            PanelSection("停止")
+            PanelLink("停止投屏并在本设备继续播放") { Cast.stop(g.scope, play, resume = true) }
+            PanelLink("停止投屏") { Cast.stop(g.scope, play, resume = false) }
         } else {
-            PanelSection(if (Cast.searching) "搜索电视中…" else "同一网络里的电视")
+            PanelSection(if (Cast.searching) "正在搜索电视…" else "同一网络中的电视")
             for (d in Cast.devices) {
                 PanelOption(d.name, false, {
                     val client = session?.client ?: return@PanelOption
@@ -80,7 +81,7 @@ fun CastPanelBody(play: PlaySession) {
 
         val macHint = if (!Cast.searching && Cast.devices.isEmpty()) castLocalNetworkHint(LocalDesktopHost.current.platformName) else null
         BasicText(
-            "DLNA：需在同一网络，电视开启投屏；弹幕不投到电视" + (macHint ?: ""),
+            "DLNA：需与电视连接同一网络，并在电视上开启投屏；投屏画面不含弹幕" + (macHint ?: ""),
             Modifier.padding(top = 16.dp).testTag("cast-dlna-note"),
             style = Guga.note(p.note, colors.faint),
             maxLines = 5,
@@ -90,4 +91,4 @@ fun CastPanelBody(play: PlaySession) {
 
 
 fun castLocalNetworkHint(platformName: String): String? =
-    if (platformName == "macOS") " · 或没有本地网络权限：系统设置 › 隐私与安全性 › 本地网络" else null
+    if (platformName == "macOS") " · 未找到电视时，请检查本地网络权限：系统设置 › 隐私与安全性 › 本地网络" else null

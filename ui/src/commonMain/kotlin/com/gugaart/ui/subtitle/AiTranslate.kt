@@ -90,11 +90,11 @@ class KtorAiNet(private val http: HttpClient = platformHttpClient()) : AiNet {
             NetText(r.status.value, r.bodyAsText(), r.headers[HttpHeaders.ContentType]?.lowercase())
         }
     } catch (e: TimeoutCancellationException) {
-        NetText(0, "", failed = "超时了")
+        NetText(0, "", failed = "请求超时")
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        NetText(0, "", failed = "连不上")
+        NetText(0, "", failed = "无法连接")
     }
 }
 
@@ -103,10 +103,10 @@ class AiTranslateException(message: String) : Exception(message)
 
 fun aiFailure(status: Int, failed: String?): String = when {
     failed != null -> "AI 接口$failed"
-    status == 401 || status == 403 -> "AI 接口的密钥不对"
-    status == 404 -> "AI 接口的地址或模型不对"
-    status == 429 -> "AI 接口请求太多，稍后再试"
-    else -> "AI 接口出错（HTTP $status）"
+    status == 401 || status == 403 -> "AI 接口密钥错误"
+    status == 404 -> "AI 接口地址或模型错误"
+    status == 429 -> "AI 接口请求过多，请稍后重试"
+    else -> "AI 接口错误（HTTP $status）"
 }
 
 object AiTranslator {

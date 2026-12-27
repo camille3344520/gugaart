@@ -85,6 +85,7 @@ import com.gugaart.ui.tv.TvBack
 import com.gugaart.ui.tv.TvButton
 import com.gugaart.ui.tv.TvChip
 import com.gugaart.ui.tv.TvFocusKind
+import com.gugaart.ui.tv.TvFocusSpec
 import com.gugaart.ui.tv.TvFocusable
 import com.gugaart.ui.tv.TvModal
 import com.gugaart.ui.tv.TvSpec
@@ -173,7 +174,7 @@ object TvBoxActionState {
     ) {
         val effectiveSite = vod.siteKey.ifEmpty { currentSiteKey }
         if (source == null) {
-            showToast("当前站点不支持该操作")
+            showToast("当前站点不支持此操作")
             return
         }
         when (val entry = TvBoxAction.parseEntry(vod.actionPayload, fallbackTitle = vod.name)) {
@@ -593,9 +594,9 @@ fun TvBoxTvActionHost() {
                         )
                     }
                 }
-                Spacer(Modifier.height(20.dp))
 
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 20.dp)) {
                     val qrText = spec.qrcode ?: spec.url?.takeIf { spec.type == TvBoxActionDialogType.WebView }
                     val showVisual = qrText != null || spec.imageUrl != null
                     val shownMsg = d.statusMsg ?: spec.msg
@@ -617,7 +618,7 @@ fun TvBoxTvActionHost() {
                                     )
                                 } else if (qrText != null) {
                                     BasicText(
-                                        "用手机扫一扫",
+                                        "使用手机扫码",
                                         style = Guga.song(30.sp, FontWeight.Black, colors.ink),
                                         maxLines = 2,
                                     )
@@ -716,7 +717,7 @@ fun TvBoxTvActionHost() {
 
                 Row(
                     Modifier.fillMaxWidth().padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP),
                 ) {
                     if (showConfirm) {
                         TvButton(
@@ -1102,7 +1103,7 @@ private fun ActionVisualBox(
                 if (bmp != null) {
                     Image(bmp, contentDescription = null, modifier = Modifier.size(innerDp), contentScale = ContentScale.Fit)
                 } else {
-                    BasicText("图片读不出来", style = Guga.note(16.sp, Color(0xFF555555)))
+                    BasicText("图片加载失败", style = Guga.note(16.sp, Color(0xFF555555)))
                 }
             }
             imageUrl != null -> {
@@ -1110,7 +1111,7 @@ private fun ActionVisualBox(
                 if (bmp != null) {
                     Image(bmp, contentDescription = null, modifier = Modifier.size(innerDp), contentScale = ContentScale.Fit)
                 } else {
-                    BasicText("正在取图片", style = Guga.note(16.sp, Color(0xFF555555)))
+                    BasicText("正在加载图片", style = Guga.note(16.sp, Color(0xFF555555)))
                 }
             }
         }
@@ -1130,9 +1131,9 @@ fun TvBoxActionToastHost(modifier: Modifier = Modifier, tv: Boolean = false) {
             TvBoxActionState.clearToast()
         }
     }
-    val text = toast ?: pending?.let { "正在打开 · $it" }
+    val text = toast ?: pending?.let { "正在加载 · $it" }
+    val shown = com.gugaart.ui.components.rememberLast(text).orEmpty()
     AnimatedVisibility(text != null, modifier, enter = fadeIn(), exit = fadeOut()) {
-        val shown = text.orEmpty()
         if (tv) {
             Row(
                 Modifier

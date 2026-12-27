@@ -434,20 +434,20 @@ internal fun rememberTvPanelModel(
                 val at = epAt()
                 val e = cells.ids.getOrNull(at)?.let(byId::get)
                 TvPanelRow(
-                    e?.let(::epText) ?: "全部选集", nowWord?.let { "正在放 $it" },
+                    e?.let(::epText) ?: "全部选集", nowWord?.let { "正在播放 $it" },
                     arrows = cells.ids.size > 1, less = at > 0, more = at < cells.ids.lastIndex, now = nowWord,
                 )
             }
             TvPanelItem.Line -> {
                 val all = listOf(panelLines?.current ?: "—") + panelLines?.others.orEmpty().map { it.text }
                 val at = lineAt()
-                valueRow(all, at).let { r -> TvPanelRow(r.value, if (at == 0) "正在放".takeIf { panelLines?.steady == true } else r.end, r.arrows, r.less, r.more, now = all.first()) }
+                valueRow(all, at).let { r -> TvPanelRow(r.value, if (at == 0) "正在播放".takeIf { panelLines?.steady == true } else r.end, r.arrows, r.less, r.more, now = all.first()) }
             }
             TvPanelItem.Sub -> valueRow(
                 listOf("关") + subs.map { com.gugaart.ui.player.trackLabel(snap, it, "Subtitle").line }, subAt.coerceAtLeast(0),
             ).let { r ->
                 val hint = when (bestHint?.action) {
-                    com.gugaart.ui.subtitle.HintAction.Use -> "找到匹配的"
+                    com.gugaart.ui.subtitle.HintAction.Use -> "找到匹配字幕"
                     com.gugaart.ui.subtitle.HintAction.Undo -> "已自动加载"
                     else -> null
                 }
@@ -564,15 +564,15 @@ internal fun rememberTvPanelModel(
             val client = g.session.session.value?.client
             val can = com.gugaart.ui.subtitle.SubtitleSimplify.available(play, client)
             if (can) add(
-                TvPanelEntry("pr-sub-simplify", TvEntryKind.Action, "转成简体") { scope.launch { play.flash(com.gugaart.ui.subtitle.SubtitleSimplify.run(play, client)) } },
+                TvPanelEntry("pr-sub-simplify", TvEntryKind.Action, "转换为简体") { scope.launch { play.flash(com.gugaart.ui.subtitle.SubtitleSimplify.run(play, client)) } },
             )
             val job = com.gugaart.ui.subtitle.SubtitleTranslate.current?.takeIf { it.itemId == snap.itemId }
             if (job?.running == true) {
-                add(TvPanelEntry("pr-sub-ai-stop", TvEntryKind.Action, "AI 翻译", "停止", "已翻 ${job.done} / ${job.total} 句") { com.gugaart.ui.subtitle.SubtitleTranslate.stop() })
+                add(TvPanelEntry("pr-sub-ai-stop", TvEntryKind.Action, "AI 翻译", "停止", "已翻译 ${job.done} / ${job.total} 句") { com.gugaart.ui.subtitle.SubtitleTranslate.stop() })
             } else if (can && !com.gugaart.ui.subtitle.isAiTranslated(snap.subtitleIndex)) {
                 fun start(both: Boolean): () -> Unit = { com.gugaart.ui.subtitle.SubtitleTranslate.start(play, g.session.session.value?.client, g.deps.secure, both, g.scope) }
-                add(TvPanelEntry("pr-sub-ai", TvEntryKind.Action, "AI 翻译", note = job?.failed, ok = start(false)))
-                add(TvPanelEntry("pr-sub-ai2", TvEntryKind.Action, "AI 双语", ok = start(true)))
+                add(TvPanelEntry("pr-sub-ai", TvEntryKind.Action, "AI 翻译为中文", note = job?.failed, ok = start(false)))
+                add(TvPanelEntry("pr-sub-ai2", TvEntryKind.Action, "AI 翻译 · 双语", ok = start(true)))
             }
         }
 
@@ -591,7 +591,7 @@ internal fun rememberTvPanelModel(
         private fun speedEntries(): List<TvPanelEntry> = buildList {
 
             val at = SLEEP_CHOICES.indexOf(snap.sleep?.choice ?: SleepChoice.Off).coerceAtLeast(0)
-            add(dial("pr-sleep", "定时关闭", SLEEP_CHOICES.map { sleepChoiceLabel(it) }, at, sleepLeft?.takeIf { snap.sleep?.deadlineMs != null }?.let { "剩 $it" }) { i -> controller.setSleepTimer(SLEEP_CHOICES[i]) })
+            add(dial("pr-sleep", "定时关闭", SLEEP_CHOICES.map { com.gugaart.ui.data.upstreamText(sleepChoiceLabel(it)) }, at, sleepLeft?.takeIf { snap.sleep?.deadlineMs != null }?.let { "剩余 $it" }) { i -> controller.setSleepTimer(SLEEP_CHOICES[i]) })
             for ((i, r) in RATES.withIndex()) add(TvPanelEntry("pr-rate-$i", TvEntryKind.Choice, rateLabel(r), selected = i == rateAt()) { controller.setRate(r) })
         }
 
@@ -626,7 +626,7 @@ internal fun rememberTvPanelModel(
             for (o in coreOpts) {
                 val auto = o.pref == com.gugugaga.app.player.EnginePref.Auto
                 add(
-                    TvPanelEntry("pr-core-${o.pref.id}", TvEntryKind.Choice, o.label, if (auto) "现在 ${com.gugaart.ui.player.engineShort(snap.engineId)}" else null, o.note, selected = o.pref == coreShown) {
+                    TvPanelEntry("pr-core-${o.pref.id}", TvEntryKind.Choice, o.label, if (auto) "当前 ${com.gugaart.ui.player.engineShort(snap.engineId)}" else null, o.note, selected = o.pref == coreShown) {
                         com.gugaart.ui.player.PlayerRestart.switchEngine(play, g, o.pref)
                     },
                 )
@@ -803,12 +803,12 @@ private fun TvPanelStatus(lines: TvPanelLines?, changing: PlayWait) {
     val colors = Guga.colors
     val doing = when (changing.kind) {
 
-        WaitKind.Moving -> changing.headline?.let { if (it.startsWith("换")) "正在$it" else "正在换到 $it" }
-        WaitKind.Opening -> changing.fact?.let { "正在打开 $it" }
+        WaitKind.Moving -> changing.headline?.let { if (it.startsWith("切换")) "正在$it" else "正在切换到 $it" }
+        WaitKind.Opening -> changing.fact?.let { "正在加载 $it" }
         else -> null
     }
     val arrived = lines?.arrived?.takeIf { doing == null }
-    val text = doing ?: arrived?.let { "换到了 $it" } ?: lines?.full
+    val text = doing ?: arrived?.let { "已切换到 $it" } ?: lines?.full
     val at = Modifier.offset(TvPlayerSpec.PANEL_LEFT, TvPanelSpec.STATUS_TOP)
     if (text != null) Box(at.size(TvPanelSpec.W, TvPanelSpec.STATUS_H).testTag("tv-panel-status"), contentAlignment = Alignment.CenterStart) {
         BasicText(text, style = Guga.song(24.sp, color = if (doing != null || arrived != null) colors.ink else colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)

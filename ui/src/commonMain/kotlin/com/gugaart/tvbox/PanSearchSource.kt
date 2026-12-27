@@ -138,7 +138,7 @@ internal class PanSearchSource(
         val code = root.intVal("code")
         if (code != null && code != 0) {
             val msg = root.str("message") ?: root.str("msg") ?: "code=$code"
-            throw IllegalStateException("盘搜接口返回错误: $msg")
+            throw IllegalStateException("盘搜接口返回错误：$msg")
         }
 
         val dataObj = root["data"] as? JsonObject
@@ -148,7 +148,7 @@ internal class PanSearchSource(
         if (mergedObj == null) {
             val isRecognizedEmpty = dataObj != null && (dataObj.intVal("total") != null || dataObj["results"] is JsonArray)
             if (isRecognizedEmpty) return emptyList()
-            throw IllegalStateException("盘搜接口返回格式不认识")
+            throw IllegalStateException("无法识别盘搜接口的返回格式")
         }
 
         val deduped = LinkedHashMap<String, PanSearchItem>()

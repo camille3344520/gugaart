@@ -1,5 +1,6 @@
 package com.gugaart.ui.update
 
+import com.gugugaga.app.update.RangeResult
 import com.gugugaga.app.update.parseReleaseInfo
 import com.gugugaga.app.update.parseSignedManifest
 import com.gugugaga.core.Transport
@@ -164,6 +165,65 @@ object UpdateMirrors {
         }
         lastValue?.let { return it }
         throw lastError ?: IllegalStateException("no update url")
+    }
+}
+
+
+
+
+
+
+
+
+class DownloadLines(private val attemptMs: Long = UpdateMirrors.DOWNLOAD_ATTEMPT_MS) {
+    private var file: String? = null
+
+
+    private var order: List<String> = emptyList()
+
+
+    private val gave = LinkedHashSet<String>()
+
+
+    private var next = 0L
+
+    suspend fun get(primary: String, from: Long, toInclusive: Long, fetch: suspend (String) -> RangeResult): RangeResult {
+        if (file != primary) {
+            file = primary
+            order = listOf(primary) + UpdateMirrors.alternates(primary)
+            gave.clear()
+        } else if (from < next) {
+
+            order = order.filter { it !in gave } + order.filter { it in gave }
+            gave.clear()
+        }
+        val r = UpdateMirrors.firstOk(order, attemptMs, { it.second.ok }) { u -> u to piece(fetch(u), from, toInclusive) }
+        if (r.second.ok) {
+            order = listOf(r.first) + order.filter { it != r.first }
+            gave += r.first
+            next = from + r.second.bytes!!.size
+        }
+        return r.second
+    }
+
+    companion object {
+
+        fun piece(r: RangeResult, from: Long, toInclusive: Long): RangeResult {
+            if (!r.ok) return r
+            val bytes = r.bytes!!
+            val want = toInclusive - from + 1
+            return when {
+                r.total != null && r.total!! <= toInclusive -> wrong(r)
+
+                r.status == 206 && r.start == from && bytes.size in 1..want -> r
+                r.status == 206 && r.start == null && bytes.size.toLong() == want -> r
+                r.status == 200 && bytes.size > toInclusive ->
+                    RangeResult(206, r.total, bytes.copyOfRange(from.toInt(), toInclusive.toInt() + 1), start = from)
+                else -> wrong(r)
+            }
+        }
+
+        private fun wrong(r: RangeResult) = RangeResult(r.status, r.total, null, problem = "下载线路返回的内容不正确")
     }
 }
 

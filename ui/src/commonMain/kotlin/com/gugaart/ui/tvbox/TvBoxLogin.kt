@@ -77,7 +77,7 @@ fun TvBoxLoginEntry() {
     fun submit() {
         val u = url.trim()
         if (!(u.startsWith("http://", true) || u.startsWith("https://", true))) {
-            problem = "要 http:// 或 https:// 开头的地址"
+            problem = "地址需以 http:// 或 https:// 开头"
             return
         }
         val sub = TvBoxHub.add(u, null)
@@ -86,7 +86,7 @@ fun TvBoxLoginEntry() {
         enterTvBox(sub.id, graph.nav, wide)
     }
     Column(Modifier.padding(top = Guga.rem(4.4f)).testTag("tvbox-login")) {
-        BasicText("TVBOX · 不用 Emby，用订阅", style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
+        BasicText("TVBOX · 无需 Emby 服务器", style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
         Spacer(Modifier.height(Guga.rem(0.8f)))
         for ((i, sub) in TvBoxHub.subs.withIndex()) {
             TvRow(com.gugaart.ui.data.Rules.episodeNo(i + 1), sub.name, stateNote(sub.id), onClick = { enterTvBox(sub.id, graph.nav, wide) })
@@ -117,12 +117,12 @@ fun TvBoxLoginEntry() {
                         cursorBrush = SolidColor(colors.spot),
                     )
                 }
-                DeskChip("进去", { submit() }, solid = true, tag = "tvbox-login-go")
+                DeskChip("进入", { submit() }, solid = true, tag = "tvbox-login-go")
             }
             problem?.let { BasicText(it, Modifier.padding(top = Guga.rem(0.8f)), style = Guga.note(rsp(1.2f), colors.seal), maxLines = 2) }
         } else {
             Row(Modifier.padding(top = Guga.rem(1.6f))) {
-                DeskButton("用 TVBox 订阅", { adding = true }, Modifier.testTag("tvbox-login-add"), icon = GuguIcon.Plus, outline = true)
+                DeskButton("使用 TVBox 订阅", { adding = true }, Modifier.testTag("tvbox-login-add"), icon = GuguIcon.Plus, outline = true)
             }
         }
     }
@@ -146,7 +146,7 @@ fun TvBoxDesktopMe(today: Today, favorites: Boolean = false) {
         val favs = TvBoxFavorites.entries
         Spacer(Modifier.height(Guga.rem(3f)))
         Row(Modifier.padding(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(Guga.rem(2.2f)), verticalAlignment = Alignment.CenterVertically) {
-            TvTab("看过的", !kept) { kept = false }
+            TvTab("观看记录", !kept) { kept = false }
             TvTab("收藏", kept) { kept = true }
             BasicText("${if (kept) favs.size else seen.size} 部", style = Guga.note(rsp(1.2f), colors.faint))
         }
@@ -162,7 +162,7 @@ fun TvBoxDesktopMe(today: Today, favorites: Boolean = false) {
                 }
             }
         } else if (seen.isEmpty()) {
-            BasicText("还没看过。", Modifier.padding(horizontal = dimens.margin).padding(top = Guga.rem(1.2f)), style = Guga.note(rsp(1.3f), colors.faint))
+            BasicText("暂无观看记录", Modifier.padding(horizontal = dimens.margin).padding(top = Guga.rem(1.2f)), style = Guga.note(rsp(1.3f), colors.faint))
         } else {
             FlowRow(Modifier.padding(horizontal = dimens.margin).padding(top = Guga.rem(1.6f)), horizontalArrangement = Arrangement.spacedBy(dimens.gutter), verticalArrangement = Arrangement.spacedBy(Guga.rem(2.4f))) {
                 for (w in seen.take(60)) {

@@ -132,16 +132,16 @@ fun TvBoxPhoneSearch(q: String?, today: Today) {
             item(key = "head", span = { GridItemSpan(3) }) {
                 Column {
                     Spacer(Modifier.height(dimens.statusBar + 8.dp))
-                    Masthead(volume = "", date = "一起搜 ${sites.size} 个站", title = "搜索", leading = "TVBOX")
+                    Masthead(volume = "", date = "可搜索 ${sites.size} 个站点", title = "搜索", leading = "TVBOX")
                     PaperField(
                         "片名", query, { query = it }, Modifier.padding(top = 16.dp),
-                        placeholder = "输入片名，回车搜", ime = ImeAction.Search, onIme = ::submitTyped,
+                        placeholder = "输入片名搜索", ime = ImeAction.Search, onIme = ::submitTyped,
                         tag = "tvbox-phone-search-field",
-                        trailing = { Chip("搜", true, ::submitTyped) },
+                        trailing = { Chip("搜索", true, ::submitTyped) },
                     )
                     if (choices.isNotEmpty()) {
                         Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            BasicText(if (query.isBlank()) "最近搜过" else "是不是要找", Modifier.weight(1f), style = Guga.song(Guga.type.caption, FontWeight.Bold, colors.dim), maxLines = 1)
+                            BasicText(if (query.isBlank()) "最近搜索" else "搜索建议", Modifier.weight(1f), style = Guga.song(Guga.type.caption, FontWeight.Bold, colors.dim), maxLines = 1)
                             if (query.isBlank()) com.gugaart.ui.components.TextLink("清空", {
                                 memory.clear()
                                 recent = emptyList()
@@ -153,23 +153,23 @@ fun TvBoxPhoneSearch(q: String?, today: Today) {
                     }
                     when {
                         term.isBlank() -> if (query.isBlank()) SearchIdleView(seed = today.day)
-                        sites.isEmpty() -> StateView("tvbox-search-no-sites", "摊手", "没有能搜的站点", "爬虫站点要在「站点」里打开开关。")
+                        sites.isEmpty() -> StateView("tvbox-search-no-sites", "摊手", "没有可搜索的站点", "在「站点」页开启爬虫后可搜索爬虫站点")
                         else -> {
                             val r = run
                             val line = when {
-                                r == null -> "已搜 0 / ${sites.size} 个站"
-                                !r.finished -> "已搜 ${r.done} / ${r.total} 个站"
-                                else -> "${r.total} 个站搜完 · ${wall.size} 部"
+                                r == null -> "已搜索 0 / ${sites.size} 个站点"
+                                !r.finished -> "已搜索 ${r.done} / ${r.total} 个站点"
+                                else -> "${r.total} 个站点 · ${wall.size} 部"
                             }
                             val silent = r?.takeIf { it.finished }?.failedCount ?: 0
                             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 BasicText(line, Modifier.weight(1f).testTag("tvbox-phone-search-progress"), style = Guga.note(Guga.type.caption, colors.faint), maxLines = 1)
-                                if (silent > 0 && groups.isNotEmpty()) com.gugaart.ui.components.TextLink("$silent 个站没回应 · 再搜一遍", { submit(term) })
+                                if (silent > 0 && groups.isNotEmpty()) com.gugaart.ui.components.TextLink("$silent 个站点无响应 · 重试", { submit(term) })
                             }
 
                             if (r != null && r.finished && groups.isEmpty()) {
-                                if (silent > 0) StateView("tvbox-search-silent", "摊手", "$silent 个站没回应", "别的站没有「${term.trim()}」", action = "再搜一遍", onAction = { submit(term) })
-                                else StateView("tvbox-search-none", "摊手", "没搜到「${term.trim()}」", null)
+                                if (silent > 0) StateView("tvbox-search-silent", "摊手", "$silent 个站点无响应", "其他站点未找到「${term.trim()}」", action = "重试", onAction = { submit(term) })
+                                else StateView("tvbox-search-none", "摊手", "未找到「${term.trim()}」", null)
                             }
                         }
                     }

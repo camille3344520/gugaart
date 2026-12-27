@@ -42,6 +42,7 @@ import com.gugaart.ui.screens.update.extraView
 import com.gugaart.ui.screens.update.megabytes
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.tv.TvFocusKind
+import com.gugaart.ui.tv.TvFocusSpec
 import com.gugaart.ui.tv.detail.TvBlockFocus
 import com.gugaart.ui.tv.detail.TvDir
 import com.gugaart.ui.tv.detail.TvGroup
@@ -57,13 +58,13 @@ import com.gugugaga.ds.focus.LocalBackDispatcher
 
 
 fun extraButtons(view: ExtraView): List<Pair<String, String>> = when (view.phase) {
-    ExtraPhase.Downloading, ExtraPhase.Installing -> listOf("upd-bg" to "转到后台")
-    ExtraPhase.Ready -> listOfNotNull("upd-go" to "现在安装", ("upd-later" to "稍后").takeIf { !view.forced })
-    ExtraPhase.Permission -> listOfNotNull("upd-go" to "去允许安装", ("upd-later" to "稍后").takeIf { !view.forced })
-    ExtraPhase.Failed -> listOfNotNull("upd-go" to "再试一次", ("upd-later" to "稍后").takeIf { !view.forced })
+    ExtraPhase.Downloading, ExtraPhase.Installing -> listOf("upd-bg" to "后台运行")
+    ExtraPhase.Ready -> listOfNotNull("upd-go" to "立即安装", ("upd-later" to "稍后").takeIf { !view.forced })
+    ExtraPhase.Permission -> listOfNotNull("upd-go" to "前往设置", ("upd-later" to "稍后").takeIf { !view.forced })
+    ExtraPhase.Failed -> listOfNotNull("upd-go" to "重试", ("upd-later" to "稍后").takeIf { !view.forced })
     ExtraPhase.Offer -> listOfNotNull(
         "upd-go" to "下载并安装",
-        ("upd-skip" to "忽略这一版").takeIf { !view.forced },
+        ("upd-skip" to "忽略此版本").takeIf { !view.forced },
         ("upd-later" to "稍后").takeIf { !view.forced },
     )
 }
@@ -114,8 +115,8 @@ fun TvUpdateSlip() {
     TvGroupsRoot(groups, Modifier.background(Color(0xFF0A0907).copy(alpha = 0.8f)).testTag("tv-update-${view.phase.name.lowercase()}")) {
         Column(Modifier.padding(start = 400.dp, top = 150.dp).width(1120.dp).background(paper).drawBehind { drawRect(colors.seal, size = androidx.compose.ui.geometry.Size(size.width, 12.dp.toPx())) }) {
             Row(Modifier.padding(start = 48.dp, end = 48.dp, top = 40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                BasicText("号外", Modifier.background(colors.seal).padding(start = 24.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), style = Guga.song(36.sp, FontWeight.Black, Color.White, letterSpacing = 0.3.em), maxLines = 1)
-                BasicText(if (view.forced) "EXTRA · 必须更新" else "EXTRA · 新版本", style = Guga.note(22.sp, red, letterSpacing = 0.18.em), maxLines = 1)
+                BasicText("更新", Modifier.background(colors.seal).padding(start = 24.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), style = Guga.song(36.sp, FontWeight.Black, Color.White, letterSpacing = 0.3.em), maxLines = 1)
+                BasicText(if (view.forced) "UPDATE · 必须更新" else "UPDATE · 新版本", style = Guga.note(22.sp, red, letterSpacing = 0.18.em), maxLines = 1)
                 Spacer(Modifier.weight(1f))
                 BasicText(view.meta, style = Guga.song(22.sp, color = ink.copy(alpha = 0.6f)), maxLines = 1)
             }
@@ -124,12 +125,12 @@ fun TvUpdateSlip() {
                     BasicText(view.version, style = Guga.numeral(104.sp, ink), maxLines = 1)
                     BasicText(
                         when (view.phase) {
-                            ExtraPhase.Ready -> "下好了，现在安装？"
-                            ExtraPhase.Failed -> "这一版没下好"
+                            ExtraPhase.Ready -> "下载完成，是否安装？"
+                            ExtraPhase.Failed -> "更新未完成"
                             ExtraPhase.Downloading -> "正在下载"
-                            ExtraPhase.Installing -> "正在装"
-                            ExtraPhase.Permission -> "需要先允许安装"
-                            ExtraPhase.Offer -> if (view.forced) "这一版要先更新" else "新的一版到了"
+                            ExtraPhase.Installing -> "正在安装"
+                            ExtraPhase.Permission -> "需要安装权限"
+                            ExtraPhase.Offer -> if (view.forced) "需要更新才能使用" else "发现新版本"
                         },
                         style = Guga.song(22.sp, color = ink.copy(alpha = 0.6f)), maxLines = 1,
                     )
@@ -160,7 +161,7 @@ fun TvUpdateSlip() {
                 if (LocalGugaPrefs.current.showMascot) Byline(68.dp, live = false)
                 Spacer(Modifier.weight(1f))
                 TvGroup("update", buttons.map { it.first }, default = buttons.first().first)
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
                     for ((key, label) in buttons) {
                         val focusedNow = groups.current == key
                         TvBlockFocus(

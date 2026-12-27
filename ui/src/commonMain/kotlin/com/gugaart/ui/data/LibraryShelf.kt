@@ -112,7 +112,7 @@ fun rememberLibraryShelf(graph: AppGraph): State<Shelf> {
             throw e
         } catch (e: Exception) {
 
-            Shelf.Failed(e.message ?: "服务器没有应答")
+            Shelf.Failed(e.message ?: "服务器无响应")
         }
     }
 }
@@ -120,9 +120,9 @@ fun rememberLibraryShelf(graph: AppGraph): State<Shelf> {
 
 fun shelfLine(shelf: Shelf): String = when (shelf) {
     Shelf.SignedOut -> "未登录"
-    Shelf.Loading -> "正在排片…"
-    is Shelf.Failed -> "片库没连上 · ${shelf.message}"
+    Shelf.Loading -> "正在加载…"
+    is Shelf.Failed -> "加载失败 · ${shelf.message}"
     is Shelf.Ready ->
-        if (shelf.libraries.isEmpty()) "没有媒体库"
+        if (shelf.libraries.isEmpty()) "暂无媒体库"
         else "媒体库 ${shelf.libraries.size} · " + shelf.libraries.joinToString(" · ") { l -> if (l.titles != null) "${l.name} ${l.titles}" else l.name }
 }

@@ -65,7 +65,7 @@ object TvBoxTmdbPrompt {
         g.deps.local.set(KEY_ASKED, "1")
         TvBoxIdentities.reset()
         open = false
-        TvBoxActionState.showToast("TMDB 好了，搜索和选集会更准")
+        TvBoxActionState.showToast("TMDB 已启用")
         return true
     }
 

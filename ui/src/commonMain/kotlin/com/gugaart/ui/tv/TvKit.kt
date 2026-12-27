@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.gugaart.ui.components.CoverImage
+import com.gugaart.ui.components.frontIsNew
 import com.gugaart.ui.components.rememberCrossfade
 import com.gugugaga.app.data.rememberImageWithSource
 import androidx.compose.ui.graphics.FilterQuality
@@ -142,6 +143,11 @@ object TvKitSpec {
     val LEAD_ORIGIN = TransformOrigin(0f, 0.4f)
 
     val PROGRESS = 6.dp
+
+    val SEAL = 46.dp
+    val SEAL_EDGE = 10.dp
+    val TICK = 44.dp
+    val TICK_BESIDE_SEAL = 68.dp
     const val FADE_MS = 200
 
     val FADE_ENDS = 56.dp
@@ -211,8 +217,21 @@ class TvRowState(lead: Int = 0) {
     var hasFocus by mutableStateOf(false)
         internal set
     internal val scroll = ScrollState(0)
+    internal val entry = FocusRequester()
+
+
+    fun enter(): Boolean = runCatching { entry.requestFocus() }.getOrDefault(false)
+
 
     internal var leadKey: Any? = null
+
+    internal var leadKin: Any? = null
+
+    internal var seen: List<Any?>? = null
+
+
+    internal fun standsAt(keys: List<Any?>): Int =
+        if (!hasFocus && frontIsNew(seen, keys)) 0 else keys.indexOf(leadKey).takeIf { it >= 0 } ?: lead.coerceAtMost(keys.lastIndex)
 }
 
 
@@ -224,6 +243,16 @@ fun tvRowLeadAfter(keys: List<Any?>, leadKey: Any?, lead: Int, focused: Boolean 
     if (leadKey == null || (lead == 0 && !focused)) return null
     val at = keys.indexOf(leadKey)
     return at.takeIf { it >= 0 && it != lead }
+}
+
+
+
+
+
+fun tvRowHeir(keys: List<Any?>, leadKey: Any?, lead: Int, kins: List<Any?>?, leadKin: Any?): Int? {
+    if (leadKey == null || leadKey in keys) return null
+    val kin = if (leadKin == null) -1 else kins?.indexOf(leadKin) ?: -1
+    return (if (kin >= 0) kin else lead.coerceAtMost(keys.lastIndex)).takeIf { it >= 0 && it != lead }
 }
 
 
@@ -251,6 +280,8 @@ private fun Modifier.tvRowEnds(state: TvRowState, last: Int, onStart: () -> Unit
 
 
 
+
+
 @Composable
 fun <T> TvRow(
     items: List<T>,
@@ -260,16 +291,38 @@ fun <T> TvRow(
     start: Dp = TvSpec.LEFT,
     tag: String = "tv-row",
     key: ((T) -> Any)? = null,
+    kin: ((T) -> Any?)? = null,
+    onHeir: ((gone: Any, now: T) -> Unit)? = null,
     content: @Composable (index: Int, item: T, lead: Boolean) -> Unit,
 ) {
     val keys = if (key == null) null else items.map(key)
+    val kins = if (kin == null) null else items.map(kin)
     val requesters = remember { HashMap<Int, FocusRequester>() }
     val lefts = remember { HashMap<Int, Int>() }
+
+    val held = remember(keys) { state.hasFocus }
+    val fresh = remember(keys) { keys != null && !held && frontIsNew(state.seen, keys) }
+    val lane = remember { TvLane() }
+
+    val to = remember(keys) {
+        val parked = state.lead == 0 && !held
+        val at = if (keys == null) null else if (fresh) 0.takeIf { state.lead != 0 } else tvRowLeadAfter(keys, state.leadKey, state.lead, held) ?: if (parked) null else tvRowHeir(keys, state.leadKey, state.lead, kins, state.leadKin)
+        lane.handing = held && at != null
+        at
+    }
     if (keys != null) LaunchedEffect(keys) {
-        val at = tvRowLeadAfter(keys, state.leadKey, state.lead, state.hasFocus) ?: return@LaunchedEffect
+        val was = state.leadKey
+        val at = to ?: state.lead
         state.lead = at
 
-        if (state.hasFocus) runCatching { requesters[at]?.requestFocus() }
+        state.leadKey = keys.getOrNull(at)
+        state.leadKin = kins?.getOrNull(at)
+        state.seen = keys
+        if (!held && was != null && was != state.leadKey && (fresh || was !in keys)) items.getOrNull(at)?.let { onHeir?.invoke(was, it) }
+        lane.handing = false
+        if (to == null) return@LaunchedEffect
+
+        if (held) runCatching { requesters[at]?.requestFocus() }
         else {
             withFrameNanos { }
             lefts[at]?.let { state.scroll.scrollTo(it - (lefts[0] ?: it)) }
@@ -277,13 +330,13 @@ fun <T> TvRow(
     }
     val wide = LocalWideNav.current
     val registry = LocalFocusRegistry.current
-    val lane = remember { TvLane() }
     lane.start = with(LocalDensity.current) { start.toPx() }
     TvSnap(start) { CompositionLocalProvider(LocalTvLane provides lane) {
         Row(
             modifier
                 .fillMaxWidth()
                 .onPlaced { lane.port = it }
+                .focusRequester(state.entry)
                 .onFocusChanged { state.hasFocus = it.hasFocus }
                 .tvRowEnds(state, items.lastIndex) { wide.openRail(registry.lastFocusedPress) }
                 .focusGroup()
@@ -300,7 +353,7 @@ fun <T> TvRow(
                     Modifier
                         .then(if (keys != null) Modifier.onPlaced { lefts[i] = it.positionInParent().x.roundToInt() } else Modifier)
                         .then(if (keys != null) Modifier.focusRequester(requesters.getOrPut(i) { FocusRequester() }) else Modifier)
-                        .onFocusChanged { if (it.hasFocus) { state.lead = i; state.leadKey = keys?.getOrNull(i) } }
+                        .onFocusChanged { if (it.hasFocus) { state.lead = i; state.leadKey = keys?.getOrNull(i); state.leadKin = kins?.getOrNull(i) } }
                         .focusProperties { canFocus = state.hasFocus || i >= state.lead }
                         .then(if (past || a < 1f) Modifier.graphicsLayer { alpha = a } else Modifier)
                         .drawWithContent {
@@ -500,8 +553,9 @@ private fun TvPosterPicture(
 
             placeholder = { Box(Modifier.fillMaxSize()) { TvNoPicture(title.name, null) } },
         )
-        if (fav) Seal(Modifier.align(Alignment.TopEnd).padding(10.dp).graphicsLayer { rotationZ = -7f }, size = 46.dp)
-        if (played) ProofTick(true, Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 8.dp), size = 44.dp, box = false)
+        if (fav) Seal(Modifier.align(Alignment.TopEnd).padding(TvKitSpec.SEAL_EDGE).graphicsLayer { rotationZ = -7f }.testTag("tv-card-seal"), size = TvKitSpec.SEAL)
+        val tickEnd = if (fav) TvKitSpec.TICK_BESIDE_SEAL else 8.dp
+        if (played) ProofTick(true, Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = tickEnd).testTag("tv-card-tick"), size = TvKitSpec.TICK, box = false)
         TvCardProgress(progress)
     }
 }
@@ -596,7 +650,7 @@ private fun TvWidePicture(
             knownSize = boxSize,
             placeholder = if (image == null) ({ Box(Modifier.fillMaxSize()) { TvNoPicture(title, number.orEmpty()) } }) else null,
         )
-        if (seen) ProofTick(true, Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 8.dp), size = 44.dp, box = false)
+        if (seen) ProofTick(true, Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 8.dp), size = TvKitSpec.TICK, box = false)
         TvCardProgress(progress)
     }
 }

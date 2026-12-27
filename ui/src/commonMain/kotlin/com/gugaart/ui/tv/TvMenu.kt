@@ -47,7 +47,6 @@ import com.gugaart.ui.data.Kind
 import com.gugaart.ui.data.Title
 import com.gugaart.ui.screens.LocalChrome
 import com.gugaart.ui.screens.open
-import com.gugaart.ui.screens.play
 import com.gugaart.ui.screens.toggleFavorite
 import com.gugaart.ui.screens.togglePlayed
 import com.gugaart.ui.theme.Guga
@@ -180,12 +179,12 @@ object TvLongPressMenu {
         val played = chrome.isPlayed(t.id, t.played)
         val playable = t.kind == Kind.Movie || t.kind == Kind.Episode
         val actions = own ?: buildList {
-            if (playable) add(TvMenuAction("play", if (t.kind == Kind.Episode) "从这一集播放" else "播放", GuguIcon.Play) { g.play(t.id, t.positionSec?.times(1000)) })
-            add(TvMenuAction("detail", if (t.kind == Kind.Episode) "打开这部剧" else "查看详情", GuguIcon.Info) { g.open(if (t.kind == Kind.Episode) t.seriesId ?: t.id else t.id) })
+            if (playable) add(TvMenuAction("play", if (t.kind == Kind.Episode) "播放本集" else "播放", GuguIcon.Play) { tv.playCard(g, t) })
+            add(TvMenuAction("detail", if (t.kind == Kind.Episode) "查看剧集" else "查看详情", GuguIcon.Info) { g.open(if (t.kind == Kind.Episode) t.seriesId ?: t.id else t.id) })
 
             if (playable) add(TvMenuAction("subs", "搜索字幕…", GuguIcon.Captions) {
                 com.gugaart.ui.subtitle.SubtitleSearchBoard.openOnPlay = t.id
-                g.play(t.id, t.positionSec?.times(1000))
+                tv.playCard(g, t)
             })
             if (t.kind != Kind.Person) {
                 add(TvMenuAction("fav", if (fav) "取消收藏" else "收藏", GuguIcon.Heart, stay = true) { g.toggleFavorite(chrome, favId, fav) })
@@ -283,7 +282,7 @@ object TvLongPressMenu {
                     Box(Modifier.padding(top = 14.dp, bottom = 4.dp).fillMaxWidth().height(2.dp).background(colors.onInk))
                     if (stage == "del") {
                         BasicText("确定删除？", Modifier.padding(top = 12.dp), style = Guga.song(27.sp, FontWeight.Black, TvMenuSpec.LABEL), maxLines = 1)
-                        BasicText("会从服务器删除媒体文件，无法撤销。", Modifier.padding(top = 6.dp, bottom = 10.dp).testTag("tv-menu-del-note"), style = Guga.song(22.sp, color = colors.onInk.copy(alpha = 0.8f)), maxLines = 2)
+                        BasicText("将从服务器删除媒体文件，且无法恢复", Modifier.padding(top = 6.dp, bottom = 10.dp).testTag("tv-menu-del-note"), style = Guga.song(22.sp, color = colors.onInk.copy(alpha = 0.8f)), maxLines = 2)
                     }
                     for (a in actions) {
                         TvFocusable(

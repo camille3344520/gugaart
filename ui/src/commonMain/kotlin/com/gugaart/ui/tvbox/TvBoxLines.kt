@@ -49,6 +49,10 @@ internal enum class TvBoxLineKind {
 
 
     Heading,
+    ;
+
+
+    val choice: Boolean get() = this == Auto || this == Site || this == Line
 }
 
 
@@ -114,7 +118,7 @@ private const val DIRECT_SITES = 2
 
 private class LineFact(val key: TvBoxLineKey, val site: String, val siteName: String, val flag: String, val cand: TvBoxCandidate, val missing: Boolean, val via: String = VIA_DIRECT) {
 
-    val subs: String? by lazy(LazyThreadSafetyMode.NONE) { tvboxChineseSubs(flag, cand.name.takeIf { !missing })?.let { if (it) "中字" else "没字幕" } }
+    val subs: String? by lazy(LazyThreadSafetyMode.NONE) { tvboxChineseSubs(flag, cand.name.takeIf { !missing })?.let { if (it) "中字" else "无字幕" } }
 }
 
 private fun siteIdOf(ref: TvBoxRef): String = ref.sub + "|" + ref.site
@@ -204,10 +208,10 @@ internal fun buildTvBoxLineTable(
         val slow = f.key in dropping
         val tier = if (line && TvBoxQuality.tier(f.flag) != 1) null else quality(f)
         return when {
-            f.key in broken -> "放不了"
-            f.key == playing?.key -> if (slow) "正在放 · 掉帧" else listOfNotNull("正在放", quality(f)).joinToString(" · ")
-            f.missing -> "没有这一集"
-            f.cand.pan != null && status?.get(f.cand.pan) == false -> "要登录" + tvboxPanShort(f.cand.pan)
+            f.key in broken -> "无法播放"
+            f.key == playing?.key -> if (slow) "当前 · 掉帧" else listOfNotNull("当前", quality(f)).joinToString(" · ")
+            f.missing -> "暂无本集"
+            f.cand.pan != null && status?.get(f.cand.pan) == false -> "需登录" + tvboxPanShort(f.cand.pan)
             slow -> listOfNotNull("掉帧", f.subs, tier).joinToString(" · ")
             else -> listOfNotNull(f.subs, tier).joinToString(" · ")
         }
@@ -280,12 +284,12 @@ private fun autoRow(
     var keep = ""
     val note = when {
         f == null -> ""
-        f.key in bad -> "放不了"
-        f.cand.pan != null && f.key != playing?.key && status?.get(f.cand.pan) == false -> "要登录" + tvboxPanShort(f.cand.pan)
+        f.key in bad -> "无法播放"
+        f.cand.pan != null && f.key != playing?.key && status?.get(f.cand.pan) == false -> "需登录" + tvboxPanShort(f.cand.pan)
         else -> {
 
             keep = listOfNotNull(if (f.via == VIA_JS) VIA_DIRECT else f.via, quality(f)).joinToString(" ")
-            listOfNotNull("现在".takeIf { locked == null }, names[f.site], keep.ifEmpty { null }).joinToString(" ")
+            listOfNotNull("当前".takeIf { locked == null }, names[f.site], keep.ifEmpty { null }).joinToString(" ")
         }
     }
     return TvBoxLineRow("auto", TvBoxLineKind.Auto, "自动", note, selected = locked == null, keep = keep, vias = listOfNotNull(f?.via))

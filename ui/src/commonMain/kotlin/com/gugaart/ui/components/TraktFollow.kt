@@ -116,10 +116,10 @@ fun TraktCalendarSection(modifier: Modifier = Modifier, titleSize: TextUnit = Gu
     val (connected, days) = rememberTraktCalendar()
     if (!connected) return
     Column(modifier.fillMaxWidth().testTag("trakt-calendar")) {
-        SectionHeader("追更日历", "TRAKT CALENDAR", trailing = "接下来两周")
+        SectionHeader("追更日历", "TRAKT CALENDAR", trailing = "未来两周")
         when {
-            days == null -> BasicText("加载中…", Modifier.padding(vertical = 18.dp), style = Guga.note(Guga.type.caption, colors.faint), maxLines = 1)
-            days.isEmpty() -> BasicText("两周内没有更新", Modifier.padding(vertical = 18.dp), style = Guga.note(Guga.type.caption, colors.dim), maxLines = 3)
+            days == null -> BasicText("正在加载…", Modifier.padding(vertical = 18.dp), style = Guga.note(Guga.type.caption, colors.faint), maxLines = 1)
+            days.isEmpty() -> BasicText("两周内暂无更新", Modifier.padding(vertical = 18.dp), style = Guga.note(Guga.type.caption, colors.dim), maxLines = 3)
             else -> for (day in days) {
                 BasicText(day.label, Modifier.padding(top = 18.dp, bottom = 6.dp), style = Guga.song(Guga.type.caption * 1.1f, FontWeight.Bold, if (day.label == "今天") colors.spot else colors.ink), maxLines = 1)
                 for (e in day.entries) {
@@ -136,7 +136,7 @@ fun TraktCalendarSection(modifier: Modifier = Modifier, titleSize: TextUnit = Gu
                             val line = listOfNotNull(e.season?.let { "第 $it 季" }, e.number?.let { "第 $it 集" }, e.title).joinToString(" · ")
                             if (line.isNotEmpty()) BasicText(line, Modifier.padding(top = 2.dp), style = Guga.song(Guga.type.caption, color = colors.faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        BasicText(if (sid != null) "打开" else "库里没有", style = Guga.note(Guga.type.caption, if (sid != null) colors.spot else colors.faint), maxLines = 1)
+                        BasicText(if (sid != null) "打开" else "未入库", style = Guga.note(Guga.type.caption, if (sid != null) colors.spot else colors.faint), maxLines = 1)
                     }
                     Rule()
                 }

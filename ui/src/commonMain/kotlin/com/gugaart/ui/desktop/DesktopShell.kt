@@ -201,7 +201,7 @@ private fun DesktopPageOf(page: IssuePage, today: Today, tvbox: Boolean, signedI
         is Route.History -> if (tvbox && (!signedIn || route.tab == "favorites")) com.gugaart.ui.tvbox.TvBoxDesktopMe(today, favorites = route.tab == "favorites") else DesktopMeScreen(today, route.tab)
         is Route.Settings -> if (com.gugaart.ui.tvbox.TvBoxHub.active != null && route.section == com.gugaart.ui.screens.settings.SETTINGS_SITES) com.gugaart.ui.tvbox.TvBoxDesktopSites(today) else DesktopSettingsScreen(route.section, today)
         Route.Servers, is Route.Login -> DesktopLoginScreen(today, chrome = true)
-        else -> DesktopComing(today, "这一页")
+        else -> DesktopComing(today, "此页面")
     }
 }
 
@@ -299,7 +299,7 @@ fun DesktopMasthead(today: Today, modifier: Modifier = Modifier) {
                 val press = rememberPressState()
                 val reprint = nav.onReprint
                 if (reprint != null) {
-                    Box(Modifier.padding(start = if (systemLeft) maxOf(0.dp, host.leadingInsetPx.dp - Guga.dimens.margin) else 0.dp).width(Guga.rem(DesktopSpec.VOL_HIT)).fillMaxHeight().deskFocusRing(press).pressable(press, label = "换一批片单", onClick = reprint).testTag("desktop-reprint"))
+                    Box(Modifier.padding(start = if (systemLeft) maxOf(0.dp, host.leadingInsetPx.dp - Guga.dimens.margin) else 0.dp).width(Guga.rem(DesktopSpec.VOL_HIT)).fillMaxHeight().deskFocusRing(press).pressable(press, label = "刷新首页", onClick = reprint).testTag("desktop-reprint"))
                 }
             }
 
@@ -403,6 +403,6 @@ fun DesktopPage(
 @Composable
 fun DesktopComing(today: Today, name: String) {
     DesktopPage {
-        com.gugaart.ui.components.StateView("state-coming", "摆稿纸", "这一场还在筹备", "「$name」敬请期待。")
+        com.gugaart.ui.components.StateView("state-coming", "摆稿纸", "功能开发中", "「$name」暂未开放")
     }
 }

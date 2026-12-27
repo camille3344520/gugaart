@@ -94,11 +94,11 @@ object Rules {
 
     fun minutes(sec: Long): String {
         val m = ((sec + 30) / 60).coerceAtLeast(1)
-        return if (m < 60) "$m 分" else if (m % 60 == 0L) "${m / 60} 小时" else "${m / 60} 小时 ${m % 60} 分"
+        return if (m < 60) "$m 分钟" else if (m % 60 == 0L) "${m / 60} 小时" else "${m / 60} 小时 ${m % 60} 分钟"
     }
 
 
-    fun minutesOnly(sec: Long): String = "${((sec + 30) / 60).coerceAtLeast(1)} 分"
+    fun minutesOnly(sec: Long): String = "${((sec + 30) / 60).coerceAtLeast(1)} 分钟"
 
 
     fun clock(ms: Long): String {
@@ -114,17 +114,17 @@ object Rules {
 
 
 
-    fun progressLabel(progress: Float, runtimeSec: Long?, phone: Boolean): String {
-        if (progress <= 0f) return "未看"
+    fun progressLabel(progress: Float, runtimeSec: Long?, phone: Boolean, played: Boolean = false): String {
+        if (progress <= 0f) return if (played) "已看" else "未看"
         val pct = (progress * 100).roundToInt().coerceIn(1, 99)
         if (runtimeSec == null || runtimeSec <= 0) return "$pct%"
-        return "余 ${minutesOnly((runtimeSec * (1f - progress)).toLong())} · $pct%"
+        return "剩余 ${minutesOnly((runtimeSec * (1f - progress)).toLong())} · $pct%"
     }
 
 
     fun remaining(progress: Float, runtimeSec: Long?): String? {
         if (runtimeSec == null || runtimeSec <= 0) return null
-        return "余 ${minutesOnly((runtimeSec * (1f - progress.coerceIn(0f, 1f))).toLong())}"
+        return "剩余 ${minutesOnly((runtimeSec * (1f - progress.coerceIn(0f, 1f))).toLong())}"
     }
 
 

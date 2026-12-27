@@ -209,7 +209,7 @@ fun TvBoxPhoneSites(today: Today, onBack: (() -> Unit)? = null) {
         Rule(strong = true)
         for ((i, k) in PanKind.entries.withIndex()) {
             val signed = PanAccounts.signedIn(k)
-            PhoneRow(Rules.episodeNo(i + 1), panName(k), if (signed) "已登录 · ${PanAccounts.names[k]}" else if (qrFor == k) "扫码中" else "点这里扫码登录", spotNote = signed) {
+            PhoneRow(Rules.episodeNo(i + 1), panName(k), if (signed) "已登录 · ${PanAccounts.names[k]}" else if (qrFor == k) "扫码中" else "扫码登录", spotNote = signed) {
                 if (signed) g.nav.navigate(Route.Item(TvBoxRef(PAN_SUB, PanPlace(k, null).site, "").routeId))
                 else qrFor = if (qrFor == k) null else k
             }
@@ -219,11 +219,11 @@ fun TvBoxPhoneSites(today: Today, onBack: (() -> Unit)? = null) {
         Rule(strong = true)
         if (TvBoxSpiderSwitch.show(sites)) {
             val on = com.gugaart.tvbox.TvBoxSpiders.enabled
-            PhoneRow("", "运行订阅里的爬虫", if (on) "开着" else "关着", spotNote = on) { com.gugaart.tvbox.TvBoxSpiders.setEnabled(!on) }
+            PhoneRow("", "运行订阅中的爬虫", if (on) "已开启" else "已关闭", spotNote = on) { com.gugaart.tvbox.TvBoxSpiders.setEnabled(!on) }
         }
         when (val st = TvBoxHub.states[sub.id]) {
             null, TvBoxState.Loading -> LoadingView(seed = today.day)
-            is TvBoxState.Failed -> StateView("tvbox-failed", "摊手", "订阅没读出来", st.reason, action = "再试一次", onAction = { TvBoxHub.load(sub.id, force = true) })
+            is TvBoxState.Failed -> StateView("tvbox-failed", "摊手", "订阅加载失败", st.reason, action = "重试", onAction = { TvBoxHub.load(sub.id, force = true) })
             is TvBoxState.Depot -> BasicText("多仓订阅", Modifier.padding(vertical = 16.dp), style = Guga.note(Guga.type.caption, colors.dim))
             is TvBoxState.Ready -> {
                 val current = TvBoxHub.site(sub.id, st.config)?.key
@@ -231,9 +231,9 @@ fun TvBoxPhoneSites(today: Today, onBack: (() -> Unit)? = null) {
                 for ((i, s) in sites.sortedBy { if (it.usableHere()) 0 else 1 }.withIndex()) {
                     val why = unsupportedNote(s)
                     val note = listOfNotNull(kindLabel(s.kind), why ?: when {
-                        s.kind == TvBoxSiteKind.PanSearch -> "在搜索里用"
+                        s.kind == TvBoxSiteKind.PanSearch -> "用于搜索"
                         s.kind == TvBoxSiteKind.MyDrive -> if (TvBoxHub.driveAvailable(s, st.config)) "订阅网盘配置" else "使用上方网盘"
-                        s.key == current -> "正在用"
+                        s.key == current -> "使用中"
                         else -> null
                     }).joinToString(" · ")
                     PhoneRow(Rules.episodeNo(i + 1), names.label(s.name), note, dim = why != null, spotNote = why == null, onClick = when {
@@ -265,11 +265,11 @@ internal fun PhoneQrBlock(k: PanKind, onSignedIn: () -> Unit) {
         Box(Modifier.size(232.dp).background(Color.White), contentAlignment = Alignment.Center) {
             val q = state.qr
             if (q != null && state.problem == null) com.gugaart.ui.qr.QrImage(q.content, Modifier.size(220.dp))
-            else if (state.problem == null) BasicText("正在取二维码", style = Guga.note(13.sp, Color(0xFF555555)))
+            else if (state.problem == null) BasicText("正在加载二维码", style = Guga.note(13.sp, Color(0xFF555555)))
         }
         BasicText(state.line(k), Modifier.padding(top = 12.dp), style = Guga.song(16.sp, FontWeight.Black).copy(textAlign = TextAlign.Center), maxLines = 2)
-        BasicText("用另一台手机扫，或截图后在「${panApp(k)}」里识别", Modifier.padding(top = 6.dp), style = Guga.note(12.sp, colors.faint).copy(textAlign = TextAlign.Center), maxLines = 2)
-        if (state.canRetry) Chip("换一张", false, { state.retry() }, Modifier.padding(top = 10.dp))
+        BasicText("使用另一台手机扫码，或截图后在「${panApp(k)}」中识别", Modifier.padding(top = 6.dp), style = Guga.note(12.sp, colors.faint).copy(textAlign = TextAlign.Center), maxLines = 2)
+        if (state.canRetry) Chip("刷新二维码", false, { state.retry() }, Modifier.padding(top = 10.dp))
     }
 }
 
@@ -282,7 +282,7 @@ fun PhonePanLoginHost() {
     SheetHost({ PanLoginPrompt.cancel() }, tag = "tvbox-phone-pan-login", bottom = true) {
         Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BasicText("登录${panName(k)}再放", Modifier.weight(1f), style = Guga.song(20.sp, FontWeight.Black), maxLines = 1)
+                BasicText("登录${panName(k)}后播放", Modifier.weight(1f), style = Guga.song(20.sp, FontWeight.Black), maxLines = 1)
                 Chip("取消", false, { PanLoginPrompt.cancel() })
             }
             Spacer(Modifier.height(18.dp))
@@ -308,19 +308,19 @@ fun PhoneTmdbPromptHost() {
     fun save() {
         if (busy) return
         busy = true
-        note = "在问 TMDB"
+        note = "正在验证"
         scope.launch {
             val ok = TvBoxTmdbPrompt.save(g, key)
             busy = false
-            note = if (ok) null else "key 无效"
+            note = if (ok) null else "验证失败，请检查令牌和网络"
         }
     }
     SheetHost({ TvBoxTmdbPrompt.later() }, tag = "tvbox-phone-tmdb", bottom = true) {
         Column(Modifier.fillMaxWidth()) {
-            BasicText("添加 TMDB key", style = Guga.song(20.sp, FontWeight.Black), maxLines = 1)
-            BasicText("搜索、集数、弹幕和字幕更准。", Modifier.padding(top = 10.dp), style = Guga.song(14.sp, color = colors.dim, lineHeight = 22.sp), maxLines = 3)
+            BasicText("添加 TMDB 令牌", style = Guga.song(20.sp, FontWeight.Black), maxLines = 1)
+            BasicText("提高搜索、集数、弹幕和字幕的匹配准确度", Modifier.padding(top = 10.dp), style = Guga.song(14.sp, color = colors.dim, lineHeight = 22.sp), maxLines = 3)
             if (adding) {
-                PaperField("TMDB key", key, { key = it; note = null }, Modifier.padding(top = 14.dp), keyboard = KeyboardType.Ascii, ime = ImeAction.Done, onIme = { save() }, error = note != null && !busy, tag = "tvbox-phone-tmdb-key")
+                PaperField("TMDB 令牌", key, { key = it; note = null }, Modifier.padding(top = 14.dp), keyboard = KeyboardType.Ascii, ime = ImeAction.Done, onIme = { save() }, error = note != null && !busy, tag = "tvbox-phone-tmdb-key")
                 note?.let { BasicText(it, Modifier.padding(top = 8.dp), style = Guga.song(13.sp, color = if (busy) colors.dim else colors.seal), maxLines = 1) }
                 Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Chip("保存", true, { save() })
@@ -350,9 +350,9 @@ fun TvBoxPhoneMe(today: Today) {
             Chip("设置", false, { g.nav.navigate(Route.Settings()) })
             Chip("登录 Emby 服务器", false, { TvBoxHub.setActive(null); g.nav.reset(Route.Home) })
         }
-        BasicText("看过的 · ${seen.size} 部", Modifier.padding(top = 24.dp, bottom = 12.dp), style = Guga.song(18.sp, FontWeight.Black))
+        BasicText("观看记录 · ${seen.size} 部", Modifier.padding(top = 24.dp, bottom = 12.dp), style = Guga.song(18.sp, FontWeight.Black))
         if (seen.isEmpty()) {
-            StateView("tvbox-me-empty", "摊手", "还没有看过的片", null)
+            StateView("tvbox-me-empty", "摊手", "暂无观看记录", null)
         } else {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(TvBoxPhoneSpec.WALL_GAP), verticalArrangement = Arrangement.spacedBy(TvBoxPhoneSpec.WALL_ROW_GAP)) {
                 for (w in seen.take(60)) PhonePoster(w.name, w.pic, tvboxSeenWords(w), cardW) {
@@ -377,7 +377,7 @@ fun TvBoxPhoneSubs(onEnter: () -> Unit) {
     fun submit() {
         val u = url.trim()
         if (!(u.startsWith("http://", true) || u.startsWith("https://", true))) {
-            problem = "要 http:// 或 https:// 开头的地址"
+            problem = "地址需以 http:// 或 https:// 开头"
             return
         }
         val sub = TvBoxHub.add(u, null)
@@ -390,11 +390,11 @@ fun TvBoxPhoneSubs(onEnter: () -> Unit) {
     val none = TvBoxHub.subs.isEmpty()
     Column(Modifier.fillMaxWidth().padding(top = if (none) 12.dp else 26.dp).testTag("tvbox-phone-subs")) {
         if (!none) {
-            BasicText("TVBOX · 不用 Emby，用订阅", style = Guga.song(12.sp, FontWeight.SemiBold, colors.spot, letterSpacing = 0.2.em), maxLines = 1)
+            BasicText("TVBOX · 无需 Emby 服务器", style = Guga.song(12.sp, FontWeight.SemiBold, colors.spot, letterSpacing = 0.2.em), maxLines = 1)
             Spacer(Modifier.height(6.dp))
         }
         for ((i, s) in TvBoxHub.subs.withIndex()) {
-            PhoneRow(Rules.episodeNo(i + 1), s.name, if (s.id == TvBoxHub.activeId) "正在用" else stateNote(s.id), spotNote = s.id == TvBoxHub.activeId) {
+            PhoneRow(Rules.episodeNo(i + 1), s.name, if (s.id == TvBoxHub.activeId) "使用中" else stateNote(s.id), spotNote = s.id == TvBoxHub.activeId) {
                 enterTvBox(s.id, g.nav, wide)
                 TvBoxPhoneNav.goHome()
                 onEnter()
@@ -404,7 +404,7 @@ fun TvBoxPhoneSubs(onEnter: () -> Unit) {
             PaperField("订阅地址", url, { url = it; problem = null }, Modifier.padding(top = 12.dp), placeholder = "http(s)://…", keyboard = KeyboardType.Uri, ime = ImeAction.Done, onIme = { submit() }, error = problem != null, tag = "tvbox-phone-url")
             problem?.let { BasicText(it, Modifier.padding(top = 6.dp), style = Guga.note(12.sp, colors.seal)) }
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip("进去", true, { submit() })
+                Chip("进入", true, { submit() })
                 Chip("取消", false, { adding = false; url = ""; problem = null })
             }
         } else if (none) {
@@ -418,7 +418,7 @@ fun TvBoxPhoneSubs(onEnter: () -> Unit) {
                 BasicText("TVBox 订阅", style = Guga.song(Guga.type.lead, FontWeight.Bold, colors.onInk, letterSpacing = 0.06.em), maxLines = 1)
             }
         } else {
-            Chip("＋ 用 TVBox 订阅", false, { adding = true }, Modifier.padding(top = 12.dp))
+            Chip("＋ 使用 TVBox 订阅", false, { adding = true }, Modifier.padding(top = 12.dp))
         }
     }
 }

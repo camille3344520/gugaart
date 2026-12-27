@@ -68,16 +68,16 @@ object RemotePlay {
             lastTried = s.serverId
             val c = OtherServers.poolFor(graph).clientNow(s.serverId)
             if (c == null) {
-                play.post(Notice(NoticeTone.Warning, "换到「${s.serverName}」失败", "需要重新登录，或连不上"))
+                play.post(Notice(NoticeTone.Warning, "切换到「${s.serverName}」失败", "需重新登录，或无法连接"))
                 return true
             }
             val pc = playerClientOf(c)
             play.register(pc, RemoteSource(s.serverId, s.serverName, s.itemId, play.homeItemId, c))
-            play.controller.switchServer(pc, PlayRequest(s.itemId, s.mediaSource.id.takeIf { it.isNotEmpty() }, startMs = at), why = "换到「${s.serverName}」")
+            play.controller.switchServer(pc, PlayRequest(s.itemId, s.mediaSource.id.takeIf { it.isNotEmpty() }, startMs = at), why = "切换到「${s.serverName}」")
             return true
         }
         if (play.remote != null) {
-            play.controller.switchServer(play.homeClient, PlayRequest(s.itemId, s.mediaSource.id.takeIf { it.isNotEmpty() }, startMs = at), why = "切回本台")
+            play.controller.switchServer(play.homeClient, PlayRequest(s.itemId, s.mediaSource.id.takeIf { it.isNotEmpty() }, startMs = at), why = "切回原服务器")
             return true
         }
         return false

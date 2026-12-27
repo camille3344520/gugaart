@@ -87,6 +87,6 @@ fun TvItemScreen(id: String, today: Today) {
         t.kind == Kind.Person -> TvPersonScreen(t.id, today)
         t.kind == Kind.Movie || t.kind == Kind.Episode -> TvMovie(t, today)
         t.kind == Kind.BoxSet -> TvCollection(t, today)
-        else -> TvPage(t.name, "DETAIL", today) { StateView("state-coming", "摆稿纸", "这一场还在筹备", "这一种条目敬请期待。") }
+        else -> TvPage(t.name, "DETAIL", today) { StateView("state-coming", "摆稿纸", "无法显示", "暂不支持此类型的内容") }
     }
 }

@@ -51,11 +51,11 @@ import com.gugugaga.ds.physics.rememberPressState
 
 object OtherServersCopy {
     const val GROUP = "多台服务器"
-    const val TOGGLE = "从其它服务器找片源"
-    const val TOGGLE_NOTE = "列出其它服务器上的同一部片"
+    const val TOGGLE = "跨服务器查找片源"
+    const val TOGGLE_NOTE = "显示其他服务器上的同一影片"
     const val LIST = "参与的服务器"
-    const val LIST_OFF = "开关已关"
-    const val CURRENT = "本台"
+    const val LIST_OFF = "未开启"
+    const val CURRENT = "当前服务器"
 
 
     fun summary(others: List<ServerEntry>, prefs: OtherServersPrefs): String {

@@ -45,16 +45,16 @@ object TvBoxTries {
 
 
     enum class State(val label: String) {
-        Asking("正在取地址"),
+        Asking("正在获取地址"),
         Opening("正在连接"),
-        Playing("在放"),
+        Playing("播放中"),
 
-        Dead("打不开"),
-        Silent("没回应"),
-        NeedLogin("要登录"),
+        Dead("无法打开"),
+        Silent("无响应"),
+        NeedLogin("需登录"),
 
-        Failed("放不了"),
-        Skipped("跳过了"),
+        Failed("无法播放"),
+        Skipped("已跳过"),
     }
 
 
@@ -456,12 +456,12 @@ object TvBoxTries {
 
 
 internal fun tvboxTriesReason(tried: Int, missing: Boolean, pan: SpiderPan?, silent: String? = null): String = when {
-    pan != null -> "${pan.label}还没登录"
-    missing -> "这一集没有资源"
-    !silent.isNullOrBlank() -> "${silent}没有回应"
-    tried > 1 -> "试了 $tried 条线路，都放不了"
-    tried == 1 -> "试了 1 条线路，放不了"
-    else -> "放不了"
+    pan != null -> "${pan.label}未登录"
+    missing -> "暂无可播放资源"
+    !silent.isNullOrBlank() -> "${silent}无响应"
+    tried > 1 -> "已尝试 $tried 条线路，均无法播放"
+    tried == 1 -> "已尝试 1 条线路，无法播放"
+    else -> "无法播放"
 }
 
 

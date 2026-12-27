@@ -94,7 +94,7 @@ fun MastheadServerLine(modifier: Modifier = Modifier) {
             }
             .height(Guga.dimens.minTarget)
             .pressGraphics(press)
-            .pressable(press, label = "换服务器：现在是 $name") { ServerSheet.show() }
+            .pressable(press, label = "切换服务器，当前：$name") { ServerSheet.show() }
             .testTag("masthead-server"),
         verticalAlignment = Alignment.CenterVertically,
     ) {

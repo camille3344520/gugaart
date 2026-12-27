@@ -58,14 +58,14 @@ data class SpiderCall(val method: String, val spec: SpiderSpec, val args: JsonOb
 
     companion object {
         fun decode(text: String): SpiderCall {
-            val o = tvBoxJson.parseToJsonElement(text) as? JsonObject ?: throw IllegalArgumentException("信封不是 JSON 对象")
-            val m = o.rawStr("m") ?: throw IllegalArgumentException("信封没有方法名")
-            val s = o["site"] as? JsonObject ?: throw IllegalArgumentException("信封没有站点")
+            val o = tvBoxJson.parseToJsonElement(text) as? JsonObject ?: throw IllegalArgumentException("请求数据不是 JSON 对象")
+            val m = o.rawStr("m") ?: throw IllegalArgumentException("请求缺少方法名")
+            val s = o["site"] as? JsonObject ?: throw IllegalArgumentException("请求缺少站点")
             val spec = SpiderSpec(
-                siteKey = s.rawStr("key") ?: throw IllegalArgumentException("站点没有 key"),
-                api = s.rawStr("api") ?: throw IllegalArgumentException("站点没有 api"),
+                siteKey = s.rawStr("key") ?: throw IllegalArgumentException("站点缺少 key"),
+                api = s.rawStr("api") ?: throw IllegalArgumentException("站点缺少 api"),
                 ext = s.rawStr("ext"),
-                jar = s.rawStr("jar") ?: throw IllegalArgumentException("站点没有 spider 包"),
+                jar = s.rawStr("jar") ?: throw IllegalArgumentException("站点缺少 spider 包"),
                 configUrl = s.rawStr("cfg"),
             )
             return SpiderCall(m, spec, o["a"] as? JsonObject ?: JsonObject(emptyMap()), o.boolVal("f", default = false))
@@ -99,7 +99,7 @@ data class SpiderReply(
             SpiderReply(false, null, error, null, dialogOpen)
 
         fun decode(text: String): SpiderReply {
-            val o = runCatching { tvBoxJson.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: return failure("回答不是 JSON 对象")
+            val o = runCatching { tvBoxJson.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: return failure("返回数据不是 JSON 对象")
             return SpiderReply(
                 ok = o.boolVal("ok", default = false),
                 result = o.rawStr("r"),
@@ -200,7 +200,7 @@ class SpiderJarSource(
 
 
     suspend fun load() {
-        if (!TvBoxSpiders.enabled && TvBoxSpiders.host != null) throw TvBoxSpiderException("爬虫已在设置里关闭")
+        if (!TvBoxSpiders.enabled && TvBoxSpiders.host != null) throw TvBoxSpiderException("爬虫已在设置中关闭")
         ensureLoaded()
     }
 
@@ -216,7 +216,7 @@ class SpiderJarSource(
             load()
             return
         }
-        if (!r.ok) throw TvBoxSpiderException(r.error ?: "载入爬虫失败")
+        if (!r.ok) throw TvBoxSpiderException(r.error ?: "加载爬虫失败")
         loaded = true
     }
 
@@ -225,7 +225,7 @@ class SpiderJarSource(
         args: JsonObject = JsonObject(emptyMap()),
         timeoutMs: Long = callTimeoutMs,
     ): Pair<String, String?> {
-        if (!TvBoxSpiders.enabled && TvBoxSpiders.host != null) throw TvBoxSpiderException("爬虫已在设置里关闭")
+        if (!TvBoxSpiders.enabled && TvBoxSpiders.host != null) throw TvBoxSpiderException("爬虫已在设置中关闭")
         ensureLoaded()
         val r = try {
             transport.call(SpiderCall(method, spec, args), timeoutMs)
@@ -241,7 +241,7 @@ class SpiderJarSource(
     private fun json(text: String): JsonObject {
         val t = text.trim()
         if (t.isEmpty()) return JsonObject(emptyMap())
-        return runCatching { parseCatVodJson(t) }.getOrElse { throw TvBoxSpiderException("爬虫返回的不是 JSON：${t.take(80)}") }
+        return runCatching { parseCatVodJson(t) }.getOrElse { throw TvBoxSpiderException("爬虫返回数据不是 JSON：${t.take(80)}") }
     }
 
     override suspend fun home(): TvHome {
@@ -294,7 +294,7 @@ class SpiderJarSource(
 
 
     override suspend fun searchWithin(keyword: String, timeoutMs: Long): TvPage? {
-        if (!TvBoxSpiders.enabled && TvBoxSpiders.host != null) throw TvBoxSpiderException("爬虫已在设置里关闭")
+        if (!TvBoxSpiders.enabled && TvBoxSpiders.host != null) throw TvBoxSpiderException("爬虫已在设置中关闭")
         ensureLoaded(retryInit = true)
         val start = TimeSource.Monotonic.markNow()
         val args = searchArgs(keyword, true, 1)
@@ -328,7 +328,7 @@ class SpiderJarSource(
     override suspend fun play(flag: String, id: String): TvPlay {
         val limit = currentCoroutineContext()[SpiderCallLimit]
         if (limit != null) {
-            if (!TvBoxSpiders.enabled && TvBoxSpiders.host != null) throw TvBoxSpiderException("爬虫已在设置里关闭")
+            if (!TvBoxSpiders.enabled && TvBoxSpiders.host != null) throw TvBoxSpiderException("爬虫已在设置中关闭")
             ensureLoaded()
             limit.begin()
         }

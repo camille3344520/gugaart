@@ -134,7 +134,7 @@ internal object AcceptV22 {
         c.controller?.reload(com.gugugaga.app.player.PlayController.ReloadPatch(subtitle = com.gugugaga.app.player.PlayController.Box(tradSub.index)), "验收：繁体字幕")
         val tradShown = d.waitFor(20_000, pollMs = 250) { c.mpv("sub-text").orEmpty().contains("繁體") }
         val opened = openSubPanel(c)
-        val clicked = clickLink(c, "转成简体")
+        val clicked = clickLink(c, "转换为简体")
         val local = d.waitFor(20_000) { (c.controller?.snapshot?.value?.subtitleIndex ?: -1) > tradSub.index }
         val text6 = d.waitFor(15_000, pollMs = 250) { c.mpv("sub-text").orEmpty().contains("这是繁体字幕，测试转换") }
         val sh6 = d.shot("v22-simplify", "转成简体：繁体那条转好、本次加载并选上，画面上是简体")
@@ -158,7 +158,7 @@ internal object AcceptV22 {
         try {
             runBlocking { AiConfigState.save(secure, AiConfig("http://127.0.0.1:${server.address.port}/v1", "test-key", "fake-model")) }
             val opened7 = openSubPanel(c)
-            val clicked7 = clickLink(c, "AI 翻译成中文")
+            val clicked7 = clickLink(c, "AI 翻译为中文")
             val shown = d.waitFor(45_000, pollMs = 300) { c.mpv("sub-text").orEmpty().contains("译：") }
             val sh7 = d.shot("v22-ai", "AI 翻译：假接口回的「译：」行出现在画面上")
             c.expect(

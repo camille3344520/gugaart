@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -89,12 +90,12 @@ fun meEdge(from: String, dir: TvDir, wall: Boolean): String? = when {
 }
 
 
-fun meLine(t: Title, favorites: Boolean): String {
+fun meLine(t: Title, favorites: Boolean, played: Boolean = t.played): String {
     val ep = if (t.kind == Kind.Episode) t.episodeNo?.let { "第 $it 集" } else null
     val rest = when {
         t.kind == Kind.Person -> "人物"
         t.kind == Kind.BoxSet -> "合集"
-        !favorites -> if (t.progress > 0f) t.pct?.let { "看到 $it%" } else "未看"
+        !favorites -> if (t.progress > 0f) t.pct?.let { "已看 $it%" } else if (played) "已看" else "未看"
         else -> t.year?.toString()
     }
     return listOfNotNull(ep, rest).joinToString(" · ")
@@ -132,6 +133,7 @@ fun TvMe(today: Today, tab: String?) {
     val side = if (favorites) 1 else 0
     val prefix = "me-$side-"
 
+    val opened = remember { g.focus.keyPresses }
     val cur = groups.current
     LaunchedEffect(cur) {
         if (cur == "tab-history" && favorites) favorites = false
@@ -147,12 +149,12 @@ fun TvMe(today: Today, tab: String?) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 22.dp).drawBehind { drawLine(colors.ink, Offset(0f, size.height + 22.dp.toPx()), Offset(size.width, size.height + 22.dp.toPx()), 2.dp.toPx()) }, verticalAlignment = Alignment.CenterVertically) {
                         if (LocalGugaPrefs.current.showMascot) Byline(120.dp, live = false)
                         Column(Modifier.padding(start = 22.dp)) {
-                            BasicText("观影卡", style = Guga.song(46.sp, FontWeight.Black, letterSpacing = 0.14.em), maxLines = 1)
+                            BasicText("账号", style = Guga.song(46.sp, FontWeight.Black, letterSpacing = 0.14.em), maxLines = 1)
                             BasicText(session?.userName.orEmpty(), style = Guga.song(25.sp, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     Spacer(Modifier.height(30.dp))
-                    val rank = watched.value?.let { n -> listOf("称号" to (Ranks.of(Ranks.levelOf(n))?.let { "第 ${it.level} 级 · ${it.title}" } ?: "还没有"), "已看" to "$n 部", "特别称号" to "${RankBoard.owned.size} / ${Specials.COUNT}") }.orEmpty()
+                    val rank = watched.value?.let { n -> listOf("称号" to (Ranks.of(Ranks.levelOf(n))?.let { "第 ${it.level} 级 · ${it.title}" } ?: "暂无"), "已看" to "$n 部", "特别称号" to "${RankBoard.owned.size} / ${Specials.COUNT}") }.orEmpty()
 
                     val hours = com.gugaart.ui.screens.me.rememberWatchStats()?.let { "观影时长" to "${it.hours} 小时" }
                     for ((k, v) in listOfNotNull(session?.serverName?.let { "服务器" to it }) + rank + listOfNotNull(hours)) {
@@ -168,7 +170,7 @@ fun TvMe(today: Today, tab: String?) {
                     for ((key, label, icon) in listOf(Triple("tab-history", "记录", GuguIcon.History), Triple("tab-favorites", "收藏", GuguIcon.Heart))) {
                         val on = (key == "tab-favorites") == favorites
                         val count = if (key == "tab-favorites") favs.value?.count(isFavorite) else history.value?.size
-                        TvBlockFocus(key, { groups.enter("wall", g.focus) }, Modifier.fillMaxWidth().drawBehind { drawLine(colors.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }, label = label) { focused ->
+                        TvBlockFocus(key, { groups.enter("wall", g.focus) }, Modifier.focusProperties { canFocus = on || g.focus.keyPresses != opened }.fillMaxWidth().drawBehind { drawLine(colors.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }, label = label) { focused ->
                             val ink = if (focused) colors.onInk else if (on) colors.spot else colors.ink
                             Row(Modifier.fillMaxWidth().height(76.dp).padding(horizontal = 26.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(icon, ink, 30.dp)
@@ -185,7 +187,7 @@ fun TvMe(today: Today, tab: String?) {
                     items.isEmpty() -> Row(Modifier.padding(start = TvMeSpec.WALL_X, top = 180.dp, end = TvSpec.RIGHT).testTag("tv-me-empty"), verticalAlignment = Alignment.CenterVertically) {
                         if (LocalGugaPrefs.current.showMascot) MascotPose("G10", 150.dp, label = "捧白纸")
                         Column(Modifier.padding(start = 26.dp)) {
-                            BasicText(if (favorites) "还没有收藏" else "还没有观看记录", style = Guga.song(38.sp, FontWeight.Black), maxLines = 1)
+                            BasicText(if (favorites) "暂无收藏" else "暂无观看记录", style = Guga.song(38.sp, FontWeight.Black), maxLines = 1)
                         }
                     }
                     else -> {
@@ -200,7 +202,7 @@ fun TvMe(today: Today, tab: String?) {
                                 { if (t.kind == Kind.Episode || (t.kind == Kind.Movie && t.progress > 0f)) g.play(t.id, t.positionSec?.times(1000)) else g.open(t.id) },
                                 key = prefix + t.id,
                                 name = AnnotatedString(t.displayName),
-                                sub = meLine(t, favorites),
+                                sub = meLine(t, favorites, chrome.isPlayed(t.id, t.played)),
                                 progress = t.progress,
                                 onLongClick = { TvLongPressMenu.open(t) },
                                 onFocus = { stops[side] = prefix + t.id },

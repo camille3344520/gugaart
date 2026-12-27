@@ -325,12 +325,12 @@ internal fun tvboxRuns(numbers: List<Int>, max: Int = 5, unit: String = "集"): 
 
 internal fun tvboxEpisodeNote(missing: List<Int>, needs: Map<Int, String>, unit: String = "集"): String? {
     val parts = ArrayList<String>()
-    if (missing.isNotEmpty()) parts += "第 ${tvboxRuns(missing, unit = unit)}没有资源"
-    for ((pan, ns) in needs.entries.groupBy({ it.value }, { it.key })) parts += "第 ${tvboxRuns(ns, unit = unit)}要登录$pan"
+    if (missing.isNotEmpty()) parts += "第 ${tvboxRuns(missing, unit = unit)}暂无资源"
+    for ((pan, ns) in needs.entries.groupBy({ it.value }, { it.key })) parts += "第 ${tvboxRuns(ns, unit = unit)}需登录$pan"
     return parts.joinToString("；").ifEmpty { null }
 }
 
 private val HAN = Regex("[\\u4e00-\\u9fff]")
 
 
-internal fun tvboxPlainError(raw: String?, other: String = "站点没有回应"): String = raw?.trim()?.takeIf { "://" !in it && HAN.containsMatchIn(it) && it.length <= 60 } ?: other
+internal fun tvboxPlainError(raw: String?, other: String = "站点无响应"): String = raw?.trim()?.takeIf { "://" !in it && HAN.containsMatchIn(it) && it.length <= 60 } ?: other

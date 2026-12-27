@@ -31,6 +31,7 @@ import com.gugaart.ui.tv.detail.TvActionButton
 import com.gugaart.ui.tv.detail.TvBlockFocus
 import com.gugaart.ui.tv.detail.TvDir
 import com.gugaart.ui.tv.TvFocusKind
+import com.gugaart.ui.tv.TvFocusSpec
 import com.gugaart.ui.tv.detail.TvGroup
 import com.gugaart.ui.tv.detail.TvGroups
 import com.gugaart.ui.tv.detail.enterWhenReady
@@ -125,7 +126,7 @@ internal fun TvSettingsEditPane(
         Spacer(Modifier.height(36.dp))
         val actions = listOfNotNull(TvSettingsEdit.SAVE, TvSettingsEdit.REVEAL.takeIf { edit.secret }, TvSettingsEdit.CLEAR)
         TvGroup(TvSettingsEdit.ACTIONS, actions, horizontal = true, default = TvSettingsEdit.SAVE)
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
             for (id in actions) {
                 val label = when (id) {
                     TvSettingsEdit.SAVE -> "保存"

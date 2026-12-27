@@ -1,5 +1,7 @@
 package com.gugaart.ios
 
+import com.gugaart.ui.player.PlaySession
+import com.gugaart.ui.player.showsPaused
 import com.gugugaga.app.player.PlayController
 import com.gugugaga.player.apple.AppleMpvEngines
 import com.gugugaga.player.apple.PipPlayback
@@ -82,20 +84,25 @@ internal object IosMedia {
     }
 
 
-    fun attach(c: PlayController, engines: AppleMpvEngines) {
-        if (controller === c) return
-        controller = c
-        engines.pictureInPicture?.playback = object : PipPlayback {
-            override val paused: Boolean get() = c.clock.value.paused
-            override fun play() = c.play()
-            override fun pause() = c.pause()
+    fun attach(play: PlaySession, engines: AppleMpvEngines) {
+        if (controller === play.controller) return
+        controller = play.controller
+        engines.pictureInPicture?.playback = pipPlayback(play)
+    }
 
 
-            override val positionMs: Double get() = c.clock.value.positionMs
-            override val durationMs: Double? get() = c.clock.value.durationMs.takeIf { it > 0 }
-            override val rate: Double get() = c.clock.value.rate
-            override fun seekTo(ms: Double) = c.seekTo(ms)
-        }
+    fun pipPlayback(play: PlaySession): PipPlayback = object : PipPlayback {
+        private val c = play.controller
+        override val paused: Boolean get() = showsPaused(c.snapshot.value, c.clock.value)
+
+        override fun play() { scope.launch { play.play() } }
+        override fun pause() = c.pause()
+
+
+        override val positionMs: Double get() = c.clock.value.positionMs
+        override val durationMs: Double? get() = c.clock.value.durationMs.takeIf { it > 0 }
+        override val rate: Double get() = c.clock.value.rate
+        override fun seekTo(ms: Double) { scope.launch { play.seekTo(ms) } }
     }
 
 

@@ -50,12 +50,14 @@ import com.gugaart.ui.components.TapOutside
 import com.gugaart.ui.components.holdTouches
 import com.gugaart.ui.components.TextLink
 import com.gugaart.ui.components.typingTarget
+import com.gugaart.ui.data.upstreamText
 import com.gugaart.ui.theme.Guga
 import com.gugugaga.app.player.PlayerDanmaku
 import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.danmaku.match.DanmakuAnime
 import com.gugugaga.danmaku.match.DanmakuPhase
 import com.gugugaga.danmaku.match.MatchCandidate
+import com.gugugaga.danmaku.match.danmakuFailureText
 import com.gugugaga.ds.focus.LocalBackDispatcher
 import com.gugugaga.ds.icons.GuguIcon
 import com.gugugaga.ds.physics.pressGraphics
@@ -105,15 +107,21 @@ object DanmakuPickerBoard {
     }
 
 
+    fun retry(d: com.gugugaga.app.player.PlayerDanmaku) {
+        DanmakuFinder.forget(currentItem)
+        d.run()
+    }
 
 
 
-    fun settle(d: com.gugugaga.app.player.PlayerDanmaku, itemId: String?): MatchCandidate? {
+
+
+    suspend fun settle(d: com.gugugaga.app.player.PlayerDanmaku, itemId: String?): MatchCandidate? {
         currentItem = itemId
         if (!d.asksChoice || itemId == null) return null
         if (manualFor != itemId) confidentCandidate(d.state, DanmakuSeasonGuard.targetSeason(itemId), DanmakuSeasonGuard.seasonFacts(itemId))?.let { c ->
             autoFor = itemId
-            d.pick(c)
+            if (!DanmakuFinder.adopt(d, itemId, c)) d.pick(c)
             return c
         }
         autoOpen(true, itemId)
@@ -188,13 +196,16 @@ fun candidateSeason(c: MatchCandidate): String? {
 fun pickerHead(phase: DanmakuPhase): String = when (phase) {
     DanmakuPhase.Ambiguous -> "多个匹配"
     DanmakuPhase.Ready -> "已匹配"
-    DanmakuPhase.None, DanmakuPhase.Empty -> "没有匹配"
+    DanmakuPhase.None, DanmakuPhase.Empty -> "无匹配结果"
     DanmakuPhase.Unconfigured -> "未配置弹幕服务器"
     DanmakuPhase.Failed -> "加载失败"
-    DanmakuPhase.Unrecognized -> "服务器没有这一集"
+    DanmakuPhase.Unrecognized -> "服务器未收录本集"
     DanmakuPhase.Matching, DanmakuPhase.Loading, DanmakuPhase.Busy -> "匹配中…"
     else -> "未匹配"
 }
+
+
+internal fun pickerPhase(d: PlayerDanmaku, itemId: String?, upstream: DanmakuPhase): DanmakuPhase = if (DanmakuFinder.showing(d, itemId)) DanmakuPhase.Ready else upstream
 
 
 class DanmakuSearch {
@@ -239,7 +250,8 @@ class DanmakuSearch {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = e.message ?: "搜索失败"
+
+            error = if (e.message.isNullOrBlank()) "搜索失败" else upstreamText(danmakuFailureText(e))
             hits = null
         } finally {
             searching = false
@@ -258,7 +270,7 @@ val LocalDanmakuSearchSink = androidx.compose.runtime.staticCompositionLocalOf<(
 fun BoxScope.DanmakuPickerHost(d: PlayerDanmaku, itemId: String?, width: Dp) {
     LaunchedEffect(d.asksChoice, itemId) { DanmakuPickerBoard.settle(d, itemId) }
 
-    LaunchedEffect(d.state.phase, d.state.title, itemId) { DanmakuSeasonGuard.check(d, itemId) }
+    LaunchedEffect(d.state.phase, d.state.title, itemId, DanmakuSeasonGuard.known(itemId)) { DanmakuSeasonGuard.check(d, itemId) }
     DisposableEffect(Unit) { onDispose { DanmakuPickerBoard.open = false } }
     if (!DanmakuPickerBoard.open) return
     DanmakuPickerDrawer(d, itemId, width, onClose = { DanmakuPickerBoard.open = false })
@@ -306,15 +318,15 @@ private fun BoxScope.DanmakuPickerDrawer(d: PlayerDanmaku, itemId: String?, widt
                 TextLink("收起", onClose, Modifier.testTag("dm-picker-close"), color = colors.dim)
             }
             Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(2.dp).background(colors.ink))
-            BasicText(pickerHead(st.phase), Modifier.padding(top = 12.dp), style = Guga.song(14.sp, FontWeight.Bold, if (st.phase == DanmakuPhase.Ambiguous) colors.spot else colors.dim, lineHeight = 21.sp), maxLines = 2)
+            BasicText(pickerHead(pickerPhase(d, itemId, st.phase)), Modifier.padding(top = 12.dp), style = Guga.song(14.sp, FontWeight.Bold, if (st.phase == DanmakuPhase.Ambiguous) colors.spot else colors.dim, lineHeight = 21.sp), maxLines = 2)
             when (st.phase) {
                 DanmakuPhase.Unconfigured -> PrimaryButton("设置弹幕服务器", {
                     onClose()
                     g.nav.navigate(com.gugugaga.app.nav.Route.Settings("danmaku"))
                 }, Modifier.padding(top = 12.dp), icon = GuguIcon.Settings)
                 DanmakuPhase.Failed, DanmakuPhase.Unrecognized -> {
-                    st.error?.let { BasicText(it, Modifier.padding(top = 6.dp), style = Guga.song(13.sp, color = colors.seal), maxLines = 3, overflow = TextOverflow.Ellipsis) }
-                    PrimaryButton("重试", { d.run() }, Modifier.padding(top = 10.dp), icon = GuguIcon.RotateCcw)
+                    st.error?.let { BasicText(upstreamText(it), Modifier.padding(top = 6.dp), style = Guga.song(13.sp, color = colors.seal), maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                    PrimaryButton("重试", { DanmakuPickerBoard.retry(d) }, Modifier.padding(top = 10.dp), icon = GuguIcon.RotateCcw)
                 }
                 else -> {}
             }
@@ -347,7 +359,7 @@ private fun BoxScope.DanmakuPickerDrawer(d: PlayerDanmaku, itemId: String?, widt
                             keyboardActions = KeyboardActions(onSearch = { scope.launch { search.run(d) } }),
                         )
                     }
-                    PrimaryButton(if (search.searching) "搜索中" else "搜索", { scope.launch { search.run(d) } }, Modifier.padding(start = 10.dp).testTag("dm-search-go"), icon = null, enabled = search.query.isNotBlank() && !search.searching)
+                    PrimaryButton(if (search.searching) "搜索中…" else "搜索", { scope.launch { search.run(d) } }, Modifier.padding(start = 10.dp).testTag("dm-search-go"), icon = null, enabled = search.query.isNotBlank() && !search.searching)
                 }
                 if (quick.isNotEmpty()) QuickQueries(quick, search.query.trim()) { q ->
                     search.query = q
@@ -355,7 +367,7 @@ private fun BoxScope.DanmakuPickerDrawer(d: PlayerDanmaku, itemId: String?, widt
                 }
                 search.error?.let { BasicText(it, Modifier.padding(top = 6.dp), style = Guga.song(13.sp, color = colors.seal), maxLines = 2) }
                 search.hits?.let { hits ->
-                    if (hits.isEmpty()) BasicText("没有结果", Modifier.padding(top = 8.dp), style = Guga.song(13.sp, color = colors.dim), maxLines = 1)
+                    if (hits.isEmpty()) BasicText("无结果", Modifier.padding(top = 8.dp), style = Guga.song(13.sp, color = colors.dim), maxLines = 1)
                     for ((i, a) in hitsSeasonFirst(hits, season).take(30).withIndex()) {
                         HitRow(a, i) {
                             DanmakuSeasonGuard.userChose = DanmakuPickerBoard.currentItem
@@ -386,7 +398,7 @@ private fun CandidateRow(c: MatchCandidate, index: Int, current: Boolean, onPick
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BasicText(c.base.ifBlank { c.title }, Modifier.weight(1f, fill = false), style = Guga.song(16.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val tag = when {
-                    current -> "正在用"
+                    current -> "使用中"
                     index == 0 -> "推荐"
                     else -> null
                 }

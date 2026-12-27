@@ -5,6 +5,7 @@ import com.gugaart.ui.theme.PressSpec
 import com.gugaart.ui.presswork.rememberIssueSeed
 import com.gugaart.ui.presswork.rememberArrival
 import com.gugaart.ui.presswork.LocalIssueLayer
+import com.gugaart.ui.presswork.PlateLook
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -119,13 +120,14 @@ fun FullBleed(
     stand: Rect? = null,
 
     poster: Boolean = false,
-    dim: Float = 0f,
+
+    masthead: Boolean = false,
     onImage: ((ImageBitmap) -> Unit)? = null,
 
     cover: com.gugaart.ui.presswork.IssueCover? = null,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
-    if (Guga.uiMode == UiMode.Phone) return PhoneBleed(art, height, modifier, framing, caption, scrollPx, poster, onImage = onImage, cover = cover, content = content)
+    if (Guga.uiMode == UiMode.Phone) return PhoneBleed(art, height, modifier, framing, caption, scrollPx, poster, look = if (masthead) PlateLook.Headed else PlateLook.Still, onImage = onImage, cover = cover, content = content)
     val colors = Guga.colors
     val source = bleedSourceOf(art, poster)
     val url = if (source == BleedSource.Poster) art.poster else art.backdrop ?: art.poster
@@ -166,7 +168,6 @@ fun FullBleed(
             val into = stands(current)
             cf.previous?.let { if (stands(it)) poster(it, rimPrev, 1f - cf.alpha) else drawCover(it, frame, if (into) 1f - cf.alpha else 1f) }
             current?.let { if (into) poster(it, rimNow, cf.alpha * arrived) else drawCover(it, frame, cf.alpha * arrived, quality = quality) }
-            if (dim > 0f) drawRect(colors.paper.copy(alpha = dim))
 
             val shade = (if (into) 0f else cf.alpha) + (if (stands(cf.previous ?: current)) 0f else 1f - cf.alpha)
             if (shade <= 0f) return@Canvas
@@ -219,7 +220,7 @@ fun VerticalCaption(text: String, modifier: Modifier = Modifier) {
     val colors = Guga.colors
     val parts = text.split(" · ", limit = 2)
     Column(
-        modifier.background(colors.inkWell).padding(horizontal = 5.dp, vertical = 8.dp).testTag("bleed-caption"),
+        modifier.background(colors.badgePlate).padding(horizontal = 5.dp, vertical = 8.dp).testTag("bleed-caption"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         for ((i, part) in parts.withIndex()) {

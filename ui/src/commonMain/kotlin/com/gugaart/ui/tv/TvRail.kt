@@ -43,8 +43,8 @@ import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.wide.LocalWideNav
 import com.gugaart.ui.wide.WideNav
 import com.gugaart.ui.wide.WideTab
+import com.gugugaga.app.AppGraph
 import com.gugugaga.app.nav.ExitConfirm
-import com.gugugaga.app.nav.NavController
 import com.gugugaga.app.nav.Route
 import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.ds.focus.FocusZoneScope
@@ -185,7 +185,7 @@ fun TvChrome(route: Route, modifier: Modifier = Modifier) {
                             TvFocusable(
                                 onClick = {
                                     val same = item == active
-                                    if (!same) tvRailGo(item, g.nav, nav)
+                                    if (!same) tvRailGo(item, g, nav)
                                     nav.closeRail(restore = same)
                                 },
                                 modifier = Modifier
@@ -234,7 +234,7 @@ fun TvChrome(route: Route, modifier: Modifier = Modifier) {
                             ) {
                                 val foot = Guga.song(22.sp, FontWeight.Normal, Color.White.copy(alpha = TvRailSpec.FOOT_ALPHA))
                                 if (s != null) {
-                                    BasicText("影迷 · ${s.userName}", Modifier.weight(1f, fill = false), style = foot, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    BasicText("账号 · ${s.userName}", Modifier.weight(1f, fill = false), style = foot, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Spacer(Modifier.weight(0.01f))
                                     BasicText(s.serverName.ifBlank { "Emby 服务器" }, Modifier.weight(1f, fill = false), style = foot, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
@@ -269,10 +269,11 @@ fun TvExitToast(modifier: Modifier = Modifier) {
 }
 
 
-fun tvRailGo(item: TvRailItem, nav: NavController, wide: WideNav) {
+fun tvRailGo(item: TvRailItem, g: AppGraph, wide: WideNav) {
+    val nav = g.nav
     fun tab(t: WideTab) {
         wide.tab = t
-        if (nav.route != Route.Home) nav.reset(Route.Home)
+        if (nav.route != Route.Home) resetToHome(g)
     }
     when (item) {
         TvRailItem.Search -> if (nav.route !is Route.Search) nav.navigate(Route.Search())

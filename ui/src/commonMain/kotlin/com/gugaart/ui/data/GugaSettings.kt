@@ -44,9 +44,9 @@ fun effectiveSubtitleLangs(langs: List<String>, seeded: Boolean): List<String> =
 
 
 enum class MascotPref(val id: String, val label: String) {
-    On("on", "常在"),
-    Subtle("subtle", "只露面"),
-    Off("off", "不出现");
+    On("on", "形象与文字"),
+    Subtle("subtle", "仅形象"),
+    Off("off", "隐藏");
 
     companion object {
         fun of(id: String?): MascotPref = entries.firstOrNull { it.id == id } ?: On

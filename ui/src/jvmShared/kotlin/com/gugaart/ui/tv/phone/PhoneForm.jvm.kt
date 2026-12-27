@@ -86,12 +86,12 @@ private class JvmPhoneFormHost(
         if (parts.size < 2) return
         val method = parts[0]
         val path = parts[1].substringBefore('?')
-        if (path != "/$key") return reply(c, 404, "<p>没有这一页</p>")
+        if (path != "/$key") return reply(c, 404, "<p>页面不存在</p>")
         when (method) {
             "GET" -> reply(c, 200, PhoneFormPage.html(page()))
             "POST" -> {
                 val len = lines.firstOrNull { it.startsWith("content-length:", ignoreCase = true) }?.substringAfter(':')?.trim()?.toIntOrNull() ?: 0
-                if (len <= 0 || len > PhoneFormPage.MAX_BODY) return reply(c, 413, PhoneFormPage.html(page(), "内容太长"))
+                if (len <= 0 || len > PhoneFormPage.MAX_BODY) return reply(c, 413, PhoneFormPage.html(page(), "提交内容过长"))
                 val body = ByteArray(len)
                 var got = 0
                 while (got < len) {
@@ -100,10 +100,10 @@ private class JvmPhoneFormHost(
                     got += n
                 }
                 val form = PhoneFormPage.form(PhoneFormPage.parse(body.decodeToString(0, got)))
-                if (!busy.tryLock()) return reply(c, 200, PhoneFormPage.html(page(), "电视正在登录，稍等再交", last = form.copy(password = "")))
+                if (!busy.tryLock()) return reply(c, 200, PhoneFormPage.html(page(), "电视正在登录，请稍后重试", last = form.copy(password = "")))
                 try {
 
-                    val why = withTimeoutOrNull(45_000) { submit(form) ?: "" } ?: "电视没有回应"
+                    val why = withTimeoutOrNull(45_000) { submit(form) ?: "" } ?: "电视无响应"
                     if (why.isEmpty()) reply(c, 200, PhoneFormPage.html(page(), ok = true))
                     else reply(c, 200, PhoneFormPage.html(page(), why, last = form.copy(password = "")))
                 } finally {

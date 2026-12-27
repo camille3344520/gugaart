@@ -1,5 +1,6 @@
 package com.gugaart.ui.tv.detail
 
+import com.gugaart.ui.wide.LocalUnderPlayer
 import com.gugaart.ui.wide.arrives
 import com.gugaart.ui.data.spoilerSafe
 import androidx.compose.foundation.background
@@ -55,7 +56,9 @@ import com.gugaart.ui.mascot.EditorNote
 import com.gugaart.ui.mascot.LineFacts
 import com.gugaart.ui.mascot.LocalHour
 import com.gugaart.ui.mascot.MascotLines
+import com.gugaart.ui.mascot.editorNoteShown
 import com.gugaart.ui.mascot.rememberNoteVoice
+import com.gugaart.ui.player.episodeLines
 import com.gugaart.ui.presswork.typeset
 import com.gugaart.ui.screens.LocalChrome
 import com.gugaart.ui.screens.LocalPreset
@@ -73,6 +76,7 @@ import com.gugaart.ui.screens.play
 import com.gugaart.ui.screens.toggleFavorite
 import com.gugaart.ui.screens.togglePlayed
 import com.gugaart.ui.theme.Guga
+import com.gugaart.ui.tv.TvFocusSpec
 import com.gugaart.ui.tv.TvLongPressMenu
 import com.gugaart.ui.tv.TvPage
 import com.gugaart.ui.tv.TvSpec
@@ -111,13 +115,13 @@ fun tvDay(iso: String?): String? {
 fun tvEpisodeSub(e: Title, played: Boolean, current: Boolean): String =
     listOfNotNull(
         e.runtimeSec?.let { Rules.minutesOnly(it) },
-        e.pct?.let { "看到 $it%" } ?: "已看".takeIf { played },
-        "上次看到这里".takeIf { current },
+        e.pct?.let { "已看 $it%" } ?: "已看".takeIf { played },
+        "上次观看".takeIf { current },
     ).joinToString(" · ")
 
 
 fun tvEpisodeKick(e: Title): String =
-    listOfNotNull(e.episodeNo?.let { "第 $it 集" }, e.runtimeSec?.let { "${((it + 30) / 60).coerceAtLeast(1)} 分钟" }, tvDay(e.premiere)).joinToString(" · ")
+    listOfNotNull(episodeLines(e.episodeNo, e.name).number, e.runtimeSec?.let { "${((it + 30) / 60).coerceAtLeast(1)} 分钟" }, tvDay(e.premiere)).joinToString(" · ")
 
 
 private object G {
@@ -234,8 +238,10 @@ fun TvSeries(head: SeriesHead, today: Today) {
     groups.edge = { from, dir -> if (from == G.MORE) TvGroups.STAY else seriesEdge(from, dir, groups::has) }
 
 
-    DisposableEffect(more, screen, markSeason) {
+    val covered = LocalUnderPlayer.current
+    DisposableEffect(more, screen, markSeason, covered) {
         val un = when {
+            covered -> null
             markSeason -> back.push {
                 markSeason = false
                 true
@@ -281,7 +287,7 @@ fun TvSeries(head: SeriesHead, today: Today) {
         if (t != null) graph.play(t.id, t.positionSec?.times(1000))
     }
     val primaryText = when {
-        up == null -> "从第 1 集看起"
+        up == null -> "从第 1 集播放"
         up.progress > 0f -> "续看" + (up.episodeNo?.let { " 第 $it 集" } ?: "")
         else -> "播放" + (up.episodeNo?.let { " 第 $it 集" } ?: "")
     }
@@ -321,7 +327,7 @@ fun TvSeries(head: SeriesHead, today: Today) {
                             TvGroup(G.CTA, listOf("cta-mark-ok", "cta-mark-cancel"), default = "cta-mark-cancel")
                             BasicText(copy.title, Modifier.padding(top = 26.dp).testTag("tv-mark-season"), style = Guga.song(34.sp, FontWeight.Black), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             copy.note?.let { BasicText(it, Modifier.padding(top = 8.dp), style = Guga.song(25.sp, color = colors.dim), maxLines = 1) }
-                            Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
                                 TvActionButton("cta-mark-ok", copy.confirm, {
                                     markSeason = false
                                     graph.togglePlayed(chrome, confirming.id, seasonPlayed)
@@ -331,9 +337,10 @@ fun TvSeries(head: SeriesHead, today: Today) {
                         } else {
                         val keys = listOfNotNull("cta-play", "cta-restart".takeIf { up != null }, "cta-fav", "cta-played", "cta-follow".takeIf { follow != null }, "cta-more".takeIf { series.overview.isNotEmpty() })
                         TvGroup(G.CTA, keys, default = "cta-play")
-                        Row(Modifier.padding(top = 26.dp).arrives(2).wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            TvActionButton("cta-play", primaryText, play, icon = GuguIcon.Play, primary = true, sub = primarySub, progress = up?.progress ?: 0f, default = true)
-                            if (up != null) TvActionButton("cta-restart", "从第 1 集看", { (episodes.firstOrNull { !it.unaired } ?: up).let { graph.play(it.id, 0) } }, icon = GuguIcon.RotateCcw)
+                        Row(Modifier.padding(top = 26.dp).arrives(2).wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
+
+                            TvActionButton("cta-play", primaryText, play, icon = GuguIcon.Play, primary = true, sub = primarySub.takeIf { follow == null }, progress = up?.progress ?: 0f, default = true)
+                            if (up != null) TvActionButton("cta-restart", "从第 1 集播放", { (episodes.firstOrNull { !it.unaired } ?: up).let { graph.play(it.id, 0) } }, icon = GuguIcon.RotateCcw)
                             TvActionButton("cta-fav", "收藏", {
                                 graph.toggleFavorite(chrome, series.id, fav)
                                 voice.say(MascotLines.pick(if (fav) "fav.off" else "fav.on", hour = hour, seed = series.id.hashCode() + today.day))
@@ -354,7 +361,7 @@ fun TvSeries(head: SeriesHead, today: Today) {
                             listOfNotNull(
                                 "${head.seasons.size} 季".takeIf { head.seasons.size > 1 },
                                 total?.let { "共 ${grouped(it)} 集" },
-                                up?.episodeNo?.let { "看到第 $it 集" },
+                                up?.episodeNo?.let { "当前第 $it 集" },
                             ).joinToString(" · "),
                             today,
                         )
@@ -388,7 +395,7 @@ fun TvSeries(head: SeriesHead, today: Today) {
                             episodes.isEmpty() -> {
                                 groups.remove(G.EPS)
                                 BasicText(
-                                    if ((slice.value?.total ?: 0) > 0) "分集未加载" else "没有分集",
+                                    if ((slice.value?.total ?: 0) > 0) "分集未加载" else "暂无分集",
                                     Modifier.padding(start = TvSpec.LEFT).height(320.dp),
                                     style = Guga.song(26.sp, color = colors.dim),
                                 )
@@ -415,18 +422,22 @@ fun TvSeries(head: SeriesHead, today: Today) {
                                 Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
                                 if (focusedEp != null) {
                                     BasicText(tvEpisodeKick(focusedEp), Modifier.padding(top = 26.dp), style = Guga.song(22.sp, FontWeight.Bold, colors.spot, letterSpacing = 0.14.em), maxLines = 1)
-                                    BasicText(focusedEp.name.ifEmpty { "第 ${focusedEp.episodeNo ?: "?"} 集" }, Modifier.padding(top = 8.dp, bottom = 12.dp), style = Guga.song(40.sp, FontWeight.Black), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    BasicText(episodeLines(focusedEp.episodeNo, focusedEp.name).title.ifEmpty { "第 ? 集" }, Modifier.padding(top = 8.dp, bottom = 12.dp), style = Guga.song(40.sp, FontWeight.Black), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     BasicText(
-                                        focusedEp.overview.ifEmpty { "没有简介" },
+                                        focusedEp.overview.ifEmpty { "暂无简介" },
                                         style = Guga.song(26.sp, FontWeight.Medium, colors.dim, lineHeight = 42.sp),
                                         maxLines = 3,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
+
+                            val note = episodeNote(head, focusedEp, hour, today.day)
                             Column(Modifier.width(560.dp)) {
-                                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
-                                EditorNote(episodeNote(head, focusedEp, hour, today.day), Modifier.padding(top = 36.dp), label = "看点", english = "HIGHLIGHTS", voice = voice, photo = 68.dp)
+                                if (editorNoteShown(note)) {
+                                    Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+                                    EditorNote(note, Modifier.padding(top = 36.dp), label = "观看进度", english = "PROGRESS", voice = voice, photo = 68.dp)
+                                }
                             }
                         }
                     }
@@ -467,7 +478,7 @@ private fun episodeNote(head: SeriesHead, e: Title?, hour: Int, day: Int): Strin
     if (e != null && e.progress > 0f && e.positionSec != null) {
         return MascotLines.pick(
             "detail.resume",
-            LineFacts(ep = e.episodeNo, time = Rules.clock(e.positionSec * 1000), remain = e.runtimeSec?.let { Rules.minutes((it * (1f - e.progress)).toLong()) }, pct = e.pct),
+            LineFacts(ep = e.episodeNo, time = Rules.clock(e.positionSec * 1000), remain = e.runtimeSec?.let { Rules.minutesOnly((it * (1f - e.progress)).toLong()) }, pct = e.pct),
             hour,
             e.id.hashCode() + day,
         )
@@ -602,7 +613,7 @@ fun TvSynopsisPage(title: Title, today: Today, playText: String, onClose: () -> 
             TvSecHead("简介", trailing = "${title.overview.length} 字")
             TvTwoColumns(title.overview, Modifier.padding(top = 18.dp).fillMaxWidth().height(690.dp))
             TvGroup("more", listOf("more-close", "more-play"), default = "more-close")
-            Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
                 TvActionButton("more-close", "收起", onClose, icon = GuguIcon.ChevronLeft)
                 TvActionButton("more-play", playText, onPlay, icon = GuguIcon.Play, primary = true)
             }

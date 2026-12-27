@@ -141,6 +141,7 @@ internal fun rememberFoundPosters(g: AppGraph, grid: LazyGridState, titles: List
 
 
 
+
 @Composable
 internal fun TvBoxWall(
     titles: List<Title>,
@@ -156,6 +157,7 @@ internal fun TvBoxWall(
     board: TvGridTail? = null,
     toTop: Int = 0,
     dim: () -> Float = { 1f },
+    keys: String = "tvb-",
 ) {
     val g = LocalGraph.current
     val grid = com.gugaart.ui.tv.rememberTvWallState()
@@ -177,7 +179,7 @@ internal fun TvBoxWall(
     TvGrid(
         titles,
         TvBrowseSpec.COLUMNS,
-        keyPrefix = "tvb-",
+        keyPrefix = keys,
         tag = "tvbox-tv-wall",
         state = grid,
         done = tail == null,
@@ -198,7 +200,7 @@ internal fun TvBoxWall(
                 open?.invoke(if (pic == t.art.poster) t else t.copy(art = Art(poster = pic))) ?: g.nav.navigate(Route.Item(t.id))
             }
         }
-        Box(Modifier.graphicsLayer { alpha = fade() }) { TvBoxPosterCard(t, t.art.poster ?: found[t.id], remarks[t.id], box, key = "tvb-${t.id}", onClick = click, default = defaultFirst && i == 0) }
+        Box(Modifier.graphicsLayer { alpha = fade() }) { TvBoxPosterCard(t, t.art.poster ?: found[t.id], remarks[t.id], box, key = keys + t.id, onClick = click, default = defaultFirst && i == 0) }
     }
 }
 

@@ -38,7 +38,7 @@ class SpiderPanLoginState(val pan: SpiderPan) {
     var qr: String? by mutableStateOf(null)
         internal set
 
-    var line: String by mutableStateOf("正在取二维码")
+    var line: String by mutableStateOf("正在加载二维码")
         internal set
 
     var viaPage: Boolean by mutableStateOf(false)
@@ -64,8 +64,8 @@ fun rememberSpiderPanLogin(pan: SpiderPan, onSignedIn: () -> Unit): SpiderPanLog
     val scope = rememberCoroutineScope()
     fun success() {
         st.signedIn = true
-        st.line = "${pan.label}登好了"
-        TvBoxActionState.showToast("${pan.label}登好了")
+        st.line = "${pan.label}登录成功"
+        TvBoxActionState.showToast("${pan.label}登录成功")
         TvBoxHub.bumpContent()
         done.value()
     }
@@ -74,15 +74,15 @@ fun rememberSpiderPanLogin(pan: SpiderPan, onSignedIn: () -> Unit): SpiderPanLog
         val url = TvBoxPanCenter.pageUrl(lan)
         st.viaPage = true
         st.qr = url
-        st.line = if (url == null) "$why，连不上这台电视的局域网地址" else "$why。用手机扫码打开配置中心，登好${pan.label}后按「好了」"
+        st.line = if (url == null) "$why，无法获取本设备的局域网地址" else "$why。使用手机扫码打开配置中心，登录${pan.label}后选择「完成」"
     }
     LaunchedEffect(pan, st.round) {
         st.qr = null
         st.viaPage = false
-        st.line = "正在取二维码"
+        st.line = "正在加载二维码"
         val http = TvBoxHub.http
         if (!pan.scans) {
-            usePage("${pan.label}要用账号或短信登录")
+            usePage("${pan.label}需使用账号或短信登录")
             return@LaunchedEffect
         }
         val task = try {
@@ -93,11 +93,11 @@ fun rememberSpiderPanLogin(pan: SpiderPan, onSignedIn: () -> Unit): SpiderPanLog
             null
         }
         if (task == null) {
-            usePage("${pan.label}的二维码没取到")
+            usePage("${pan.label}二维码加载失败")
             return@LaunchedEffect
         }
         st.qr = task.qr
-        st.line = "用「${pan.app}」扫一扫"
+        st.line = "使用「${pan.app}」扫码"
         var finished = false
         try {
             while (true) {
@@ -116,7 +116,7 @@ fun rememberSpiderPanLogin(pan: SpiderPan, onSignedIn: () -> Unit): SpiderPanLog
                 }
                 if (p.terminal) {
                     finished = true
-                    st.line = p.message?.takeIf { it.isNotBlank() } ?: "没登上，换一张再扫"
+                    st.line = p.message?.takeIf { it.isNotBlank() } ?: "登录失败，请刷新二维码"
                     st.canRetry = true
                     return@LaunchedEffect
                 }
@@ -130,7 +130,7 @@ fun rememberSpiderPanLogin(pan: SpiderPan, onSignedIn: () -> Unit): SpiderPanLog
     val recheck: () -> Unit = {
         scope.launch {
             val ok = TvBoxPanCenter.signedIn(TvBoxHub.http, pan)
-            if (ok == true) success() else st.line = "还没登录${pan.label}"
+            if (ok == true) success() else st.line = "未登录${pan.label}"
         }
     }
     return remember(st) { SpiderPanLoginHandle(st, recheck) }

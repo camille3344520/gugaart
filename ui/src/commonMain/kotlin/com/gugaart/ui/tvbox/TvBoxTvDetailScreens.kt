@@ -46,6 +46,7 @@ import com.gugaart.ui.tv.detail.TvRunHead
 import com.gugaart.ui.tv.detail.TvSecHead
 import com.gugaart.ui.tv.detail.TvTitleStand
 import com.gugaart.tvbox.SpiderPan
+import com.gugaart.ui.tv.TvFocusSpec
 
 
 
@@ -62,7 +63,7 @@ internal object TvBoxDetailSpec {
     val CTA_TOP = 892.dp
 
 
-    val CTA_GAP = 32.dp
+    val CTA_GAP = TvFocusSpec.BUTTON_GAP
 
 
     val QR_LEFT = 1504.dp
@@ -149,9 +150,9 @@ internal fun tvboxRangeNote(episodes: List<TvBoxUnifiedEpisode>, shown: IntRange
     }
     val where = when {
         seen == null -> null
-        finished -> "看完了"
-        named -> "看到 ${seen.label}".takeIf { seen.label.length <= TvBoxDetailSpec.CELL_CHARS }
-        else -> "看到第 ${seen.number} $unit"
+        finished -> "已看完"
+        named -> "已看至${seen.label}".takeIf { seen.label.length <= TvBoxDetailSpec.CELL_CHARS }
+        else -> "已看至第 ${seen.number} $unit"
     }
     return listOfNotNull(what, where).joinToString(" · ")
 }
@@ -162,10 +163,10 @@ internal fun tvboxGridNote(episodes: List<TvBoxUnifiedEpisode>, needs: Map<Int, 
     if (!tvEpisodesNamed(episodes)) return tvboxEpisodeNote(missing, needs, tvEpisodesUnit(episodes))
     if (episodes.any { it.label.length > TvBoxDetailSpec.CELL_CHARS }) {
         val e = focused ?: return ""
-        return listOfNotNull(e.label, "没有资源".takeIf { e.missing }, needs[e.number]?.let { "要登录$it" }).joinToString(" · ")
+        return listOfNotNull(e.label, "暂无资源".takeIf { e.missing }, needs[e.number]?.let { "需登录$it" }).joinToString(" · ")
     }
     val unit = tvEpisodesUnit(episodes)
-    return (listOfNotNull("${missing.size} ${unit}没有资源".takeIf { missing.isNotEmpty() }) + needs.values.groupingBy { it }.eachCount().map { (pan, n) -> "$n ${unit}要登录$pan" })
+    return (listOfNotNull("${missing.size} ${unit}暂无资源".takeIf { missing.isNotEmpty() }) + needs.values.groupingBy { it }.eachCount().map { (pan, n) -> "$n ${unit}需登录$pan" })
         .joinToString("；").ifEmpty { null }
 }
 

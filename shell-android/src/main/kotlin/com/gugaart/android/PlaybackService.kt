@@ -16,6 +16,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import com.gugaart.ui.player.PlaySession
 import com.gugugaga.app.player.PlayController
 import com.gugugaga.app.player.PlayPhase
 import kotlinx.coroutines.CoroutineScope
@@ -46,7 +47,8 @@ class PlaybackService : Service() {
 
 
         @Volatile
-        var controller: PlayController? = null
+        var play: PlaySession? = null
+        private val controller: PlayController? get() = play?.controller
 
         fun start(ctx: Context) {
             runCatching { ctx.startForegroundService(Intent(ctx, PlaybackService::class.java)) }
@@ -73,7 +75,7 @@ class PlaybackService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_TOGGLE -> controller?.togglePlay()
+            ACTION_TOGGLE -> play?.togglePlay()
             ACTION_NEXT -> controller?.playNext()
             ACTION_PREV -> controller?.playPrev()
         }
@@ -87,12 +89,12 @@ class PlaybackService : Service() {
         nm?.createNotificationChannel(NotificationChannel(CHANNEL, "播放", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         val s = MediaSession(this, "gugaart").apply {
             setCallback(object : MediaSession.Callback() {
-                override fun onPlay() { PlaybackService.controller?.play() }
+                override fun onPlay() { PlaybackService.play?.play() }
                 override fun onPause() { PlaybackService.controller?.pause() }
                 override fun onStop() { PlaybackService.controller?.pause() }
                 override fun onSkipToNext() { PlaybackService.controller?.playNext() }
                 override fun onSkipToPrevious() { PlaybackService.controller?.playPrev() }
-                override fun onSeekTo(pos: Long) { PlaybackService.controller?.seekTo(pos.toDouble()) }
+                override fun onSeekTo(pos: Long) { PlaybackService.play?.seekTo(pos.toDouble()) }
             })
             isActive = true
         }
@@ -119,7 +121,7 @@ class PlaybackService : Service() {
                 val pendingNext = snap.phase == PlayPhase.Ended && snap.switching != null
                 playingNow(!pendingNext && (snap.switching != null || (!clock.paused && snap.phase != PlayPhase.Ended && snap.phase != PlayPhase.Error)))
                 if (snap.itemId.isEmpty() || snap.title.isEmpty() || snap.phase == PlayPhase.Error) return@collect
-                val card = Card(snap.itemId, snap.title, snap.subtitle, clock.durationMs.toLong(), clock.paused, clock.rate.toFloat(), snap.next != null, snap.prev != null)
+                val card = Card(snap.itemId, snap.title, snap.subtitle, clock.durationMs.toLong(), com.gugaart.ui.player.showsPaused(snap, clock), clock.rate.toFloat(), snap.next != null, snap.prev != null)
                 val now = System.currentTimeMillis()
                 val expected = shownPos + if (shown?.paused == false) (now - shownAt) * (shown?.rate ?: 1f) else 0f
                 if (card == shown && abs(clock.positionMs - expected) < DRIFT_MS) return@collect
@@ -185,8 +187,8 @@ class PlaybackService : Service() {
         )
         val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle(card?.title ?: "只听声音")
-            .setContentText(card?.subtitle ?: "只听声音")
+            .setContentTitle(card?.title ?: "仅音频")
+            .setContentText(card?.subtitle ?: "仅音频")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)

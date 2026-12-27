@@ -53,7 +53,7 @@ interface SubtitleNet {
 
     suspend fun getBytesCapped(url: String, maxBytes: Long, timeoutMs: Long): NetBytes {
         val r = getBytes(url, emptyMap(), timeoutMs)
-        return if (r.ok && r.bytes.size > maxBytes) NetBytes(r.status, ByteArray(0), r.contentType, failed = "文件太大") else r
+        return if (r.ok && r.bytes.size > maxBytes) NetBytes(r.status, ByteArray(0), r.contentType, failed = "文件过大") else r
     }
 }
 
@@ -92,7 +92,7 @@ class KtorSubtitleNet(
             }.execute { r ->
 
                 val len = r.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-                if (len != null && len > MAX_SUBTITLE_BYTES) NetBytes(r.status.value, ByteArray(0), failed = "文件太大")
+                if (len != null && len > MAX_SUBTITLE_BYTES) NetBytes(r.status.value, ByteArray(0), failed = "文件过大")
                 else NetBytes(r.status.value, r.bodyAsBytes(), r.headers[HttpHeaders.ContentType]?.lowercase())
             }
         }
@@ -103,7 +103,7 @@ class KtorSubtitleNet(
             follow.prepareGet(url) { header(HttpHeaders.UserAgent, SUBTITLE_USER_AGENT) }.execute { r ->
                 val len = r.headers[HttpHeaders.ContentLength]?.toLongOrNull()
                 val ct = r.headers[HttpHeaders.ContentType]?.lowercase()
-                if (len != null && len > maxBytes) return@execute NetBytes(r.status.value, ByteArray(0), ct, failed = "文件太大")
+                if (len != null && len > maxBytes) return@execute NetBytes(r.status.value, ByteArray(0), ct, failed = "文件过大")
 
                 val ch = r.bodyAsChannel()
                 val out = ByteArrayOutputBuffer()
@@ -112,7 +112,7 @@ class KtorSubtitleNet(
                     val n = ch.readAvailable(buf, 0, buf.size)
                     if (n < 0) break
                     out.write(buf, n)
-                    if (out.size > maxBytes) return@execute NetBytes(r.status.value, ByteArray(0), ct, failed = "文件太大")
+                    if (out.size > maxBytes) return@execute NetBytes(r.status.value, ByteArray(0), ct, failed = "文件过大")
                 }
                 NetBytes(r.status.value, out.toByteArray(), ct)
             }
@@ -157,11 +157,11 @@ class KtorSubtitleNet(
     private suspend fun <T> guard(fail: (String) -> T, block: suspend () -> T): T = try {
         block()
     } catch (e: TimeoutCancellationException) {
-        fail("超时了")
+        fail("请求超时")
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        fail("连不上")
+        fail("无法连接")
     }
 
     companion object {

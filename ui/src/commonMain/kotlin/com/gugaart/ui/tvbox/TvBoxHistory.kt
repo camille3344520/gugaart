@@ -151,8 +151,11 @@ internal fun tvboxSettledEpisode(no: Int?, name: String?): Pair<Int?, String?> {
 }
 
 
-internal fun tvboxSeenWords(w: TvBoxWatch): String = tvboxSeenEpisode(w)?.let { "看到 $it" }
-    ?: if (w.positionMs > RESUME_MIN_MS && !w.done) "看到 ${Rules.clock(w.positionMs)}" else "接着看"
+internal fun tvboxSeenWords(w: TvBoxWatch): String = tvboxSeenEpisode(w)?.let { "已看至$it" } ?: when {
+    w.done -> "已看完"
+    w.positionMs > RESUME_MIN_MS -> "已看至 ${Rules.clock(w.positionMs)}"
+    else -> "最近打开"
+}
 
 
 private const val SHORT_MS = 600_000L

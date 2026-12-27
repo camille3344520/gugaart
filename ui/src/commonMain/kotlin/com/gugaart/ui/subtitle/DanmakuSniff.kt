@@ -17,7 +17,7 @@ import kotlin.math.roundToInt
 data class DanmakuVerdict(val isDanmaku: Boolean, val reason: String)
 
 
-const val DANMAKU_LABEL = "这是弹幕，不是字幕"
+const val DANMAKU_LABEL = "弹幕文件，非字幕"
 
 object DanmakuSniff {
 

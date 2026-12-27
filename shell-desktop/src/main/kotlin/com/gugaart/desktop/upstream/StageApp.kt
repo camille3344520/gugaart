@@ -6,6 +6,7 @@
 
 
 
+
 package com.gugaart.desktop.upstream
 
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -128,9 +129,12 @@ class StageWindowControls(private val stage: () -> VideoStage?, private val onCl
 
 
 @Composable
-fun StageContent(stage: VideoStage, graph: AppGraph, controls: StageWindowControls, mpv: MpvHost, wrap: @Composable (@Composable () -> Unit) -> Unit = { it() }) {
+fun StageContent(stage: VideoStage, graph: AppGraph, controls: StageWindowControls, mpv: MpvHost, onPlayer: (Boolean) -> Unit = {}, wrap: @Composable (@Composable () -> Unit) -> Unit = { it() }) {
     val settings by graph.settings.state.collectAsState()
     val route = graph.nav.route
+
+    val inPlayer = isPlayerRoute(route)
+    LaunchedEffect(inPlayer) { onPlayer(inPlayer) }
     val dark = effectiveTheme(settings.uiSettings.theme, isSystemInDarkTheme(), isImmersiveRoute(route) || isPlayerRoute(route)) == ThemeName.Dark
     LaunchedEffect(dark) {
         val c = if (dark) NEUTRAL_DARK else NEUTRAL_LIGHT
@@ -283,6 +287,8 @@ class StageSession private constructor(val options: StageOptions) {
         extraArgs = listOf(
             "--gpu-shader-cache-dir=" + File(options.dataDir, "cache/mpv-shader").apply { mkdirs() }.absolutePath,
             "--vd-lavc-threads=0",
+
+            "--force-media-title=咕咕嘎嘎",
         ),
     )
     val vlc = VlcHost(
@@ -301,20 +307,27 @@ class StageSession private constructor(val options: StageOptions) {
     }
     private val windowState = WindowStateStore(File(options.dataDir, "window-state.properties"))
     @Volatile private var quitting = false
+    private var minimum: com.gugaart.desktop.StageMinimum? = null
 
     private fun open() {
         val saved = if (options.persistWindow) windowState.load() else null
-        val bounds = options.bounds ?: WindowStateStore.initialBounds(saved?.bounds)
+        val bounds = options.bounds ?: com.gugaart.desktop.openOnItsScreen(WindowStateStore.initialBounds(saved?.bounds))
 
 
         val s = VideoStage(graph.deps.productName, NEUTRAL_DARK, bounds, alwaysOnTop = options.alwaysOnTop, onKey = { e -> com.gugugaga.app.player.PlayerKeyRouter.dispatch(e) }, onCloseRequest = ::quit) { st ->
-            StageContent(st, graph, controls, mpv, options.wrap)
+            StageContent(st, graph, controls, mpv, { minimum?.player = it }, options.wrap)
         }
         stage = s
 
+        if (options.bounds == null && options.uiMode == com.gugugaga.ds.theme.UiMode.Desktop) minimum = com.gugaart.desktop.StageMinimum(s)
+
         com.gugaart.desktop.AppIcon.apply(s.frame, s.ui)
-        s.onStateChange = { controls.sync() }
+        s.onStateChange = {
+            controls.sync()
+            minimum?.apply()
+        }
         s.show()
+        minimum?.apply()
         if (options.bounds == null && saved?.maximized == true) s.setMaximized(true)
         s.ui.toFront()
         s.focusUiContent()

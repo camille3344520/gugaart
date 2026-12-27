@@ -129,10 +129,10 @@ fun TvBoxTvSearch(q: String?, today: Today) {
     var all by rememberSaveable(term) { mutableStateOf(false) }
     val wall = if (all) groups else films
     val progress = when {
-        choosing || run == null -> if (sites.isNotEmpty()) "一起搜 ${sites.size} 个站" else null
-        !run.finished -> "已搜 ${run.done} / ${run.total} 个站"
-        run.failedCount > 0 -> "${wall.size} 部 · ${run.failedCount} 个站未响应"
-        else -> "${run.total} 个站搜完 · ${wall.size} 部"
+        choosing || run == null -> if (sites.isNotEmpty()) "可搜索 ${sites.size} 个站点" else null
+        !run.finished -> "已搜索 ${run.done} / ${run.total} 个站点"
+        run.failedCount > 0 -> "${wall.size} 部 · ${run.failedCount} 个站点无响应"
+        else -> "${run.total} 个站点 · ${wall.size} 部"
     }
     Column(Modifier.fillMaxSize().testTag("tvbox-tv-search")) {
         TvPageHeader("搜索", "SEARCH", today, trailing = progress)
@@ -170,12 +170,12 @@ fun TvBoxTvSearch(q: String?, today: Today) {
                 }
             }
             if (!choosing && run?.finished == true && run.failedCount > 0 && groups.isNotEmpty()) {
-                TvChip("补搜", false, { submit(term) }, key = "search-retry", trailing = "${run.failedCount} 站")
+                TvChip("重试", false, { submit(term) }, key = "search-retry", trailing = "${run.failedCount} 个站点")
             }
         }
         if (choices.isNotEmpty()) {
             Row(Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                BasicText(if (query.isBlank()) "最近搜索" else "联想片名", style = Guga.song(26.sp, FontWeight.SemiBold, colors.dim))
+                BasicText(if (query.isBlank()) "最近搜索" else "搜索建议", style = Guga.song(26.sp, FontWeight.SemiBold, colors.dim))
 
                 LazyRow(
                     Modifier.weight(1f).padding(start = 8.dp),
@@ -200,10 +200,10 @@ fun TvBoxTvSearch(q: String?, today: Today) {
         }
         when {
             choosing -> Unit
-            sites.isEmpty() -> TvStateView("tvbox-tv-search-no-sites", "摊手", "没有能搜的站点", "爬虫站点要在「站点」页打开开关。")
-            run == null || (groups.isEmpty() && !run.finished) -> TvStateView("tvbox-tv-search-wait", "摆稿纸", "正在搜「${term.trim()}」", null)
-            groups.isEmpty() && run.failedCount > 0 -> TvStateView("tvbox-tv-search-retry", "摊手", "部分站点没有回应", null, action = "重试", onAction = { submit(term) })
-            groups.isEmpty() -> TvStateView("tvbox-tv-search-none", "摊手", "没搜到「${term.trim()}」", null)
+            sites.isEmpty() -> TvStateView("tvbox-tv-search-no-sites", "摊手", "没有可搜索的站点", "在「站点」页开启爬虫后可搜索爬虫站点")
+            run == null || (groups.isEmpty() && !run.finished) -> TvStateView("tvbox-tv-search-wait", "摆稿纸", "正在搜索「${term.trim()}」", null)
+            groups.isEmpty() && run.failedCount > 0 -> TvStateView("tvbox-tv-search-retry", "摊手", "部分站点无响应", null, action = "重试", onAction = { submit(term) })
+            groups.isEmpty() -> TvStateView("tvbox-tv-search-none", "摊手", "未找到「${term.trim()}」", null)
             else -> TvBoxSearchWall(run, wall, config, sub.id, hidden = if (all) 0 else talk.size) {
                 focusAfter = "tvbs-" + talk.first().id
                 all = true

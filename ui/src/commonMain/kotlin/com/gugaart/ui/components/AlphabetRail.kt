@@ -77,7 +77,7 @@ fun AlphabetRail(firsts: IntArray, current: () -> Int, nameAt: (Int) -> String, 
         val cell = minOf(LetterRailSpec.CELL, maxHeight / RAIL_LETTERS.size)
         val railH = cell * RAIL_LETTERS.size
         Column(
-            Modifier.fillMaxWidth().height(railH).testTag("wall-az").semantics { contentDescription = "按首字母跳" }
+            Modifier.fillMaxWidth().height(railH).testTag("wall-az").semantics { contentDescription = "按首字母跳转" }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown()

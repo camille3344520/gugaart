@@ -59,7 +59,7 @@ class TvBoxNames(all: Collection<String>) {
     }
 
     companion object {
-        private const val NAMELESS = "没写名字的站"
+        private const val NAMELESS = "未命名站点"
 
 
         private val KNOWN = setOf(

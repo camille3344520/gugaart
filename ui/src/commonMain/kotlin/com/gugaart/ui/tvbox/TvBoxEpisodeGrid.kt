@@ -468,7 +468,7 @@ private fun EpisodeCell(e: TvBoxUnifiedEpisode, named: Boolean, now: Boolean, ne
     val colors = Guga.colors
     TvFocusable(
         onClick, Modifier.testTag("tv-ep-cell"), TvFocusKind.Chip, TvBoxEpisodeGridState.cellKey(e.number),
-        label = listOfNotNull(e.label, "没有资源".takeIf { e.missing }, needs?.let { "要登录$it" }).joinToString(" "), onFocus = onFocus,
+        label = listOfNotNull(e.label, "暂无资源".takeIf { e.missing }, needs?.let { "需登录$it" }).joinToString(" "), onFocus = onFocus,
     ) { focused ->
         val ink = when {
             focused -> if (e.missing) colors.onInk.copy(alpha = 0.55f) else colors.onInk

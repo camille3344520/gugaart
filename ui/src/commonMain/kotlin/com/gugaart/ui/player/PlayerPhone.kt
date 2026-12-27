@@ -39,11 +39,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -54,8 +56,8 @@ import com.gugaart.ui.data.Art
 import com.gugaart.ui.data.Framing
 import com.gugaart.ui.data.artOf
 import com.gugaart.ui.screens.LocalPreset
-import com.gugaart.ui.screens.detail.specLine
 import com.gugaart.ui.theme.Guga
+import com.gugaart.ui.theme.PressSpec
 import com.gugugaga.app.nav.Route
 import com.gugugaga.app.player.AutoNextState
 import com.gugugaga.app.player.ControlsVisibility
@@ -143,10 +145,15 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
 
     val lockedNow = rememberUpdatedState(locked)
     val durationNow = rememberUpdatedState(duration)
+
+    val edges = rememberSystemEdges()
+    val edgesNow = rememberUpdatedState(edges)
+    val leave: () -> Unit = { g.nav.handleBack() }
+    val retryHold = remember(scope) { RetryHold(scope) }
     val gestures = remember(controller) {
         GugaGestures(controller, play.platform, play.prefs, controls, scope, locked = { lockedNow.value }, duration = { durationNow.value }, onSingleTap = {
             if (opened != null) opened = null else controls.toggle()
-        }, stepMs = { stepNow.value }, onLockedTouch = wakeLock)
+        }, stepMs = { stepNow.value }, onLockedTouch = wakeLock, edges = { edgesNow.value })
     }
     val gesturesSink = LocalPlayerGesturesSink.current
     androidx.compose.runtime.SideEffect { gesturesSink?.invoke(gestures) }
@@ -192,7 +199,7 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
     val waiting = rememberPlayWait(play, snap, scrubbing = fingerBusy || gestures.step != null)
     val wait = waiting.now
     val waitShown = if (preset.playerBuffer && waiting.shown.kind == WaitKind.None) PlayWait(WaitKind.Buffering, "缓冲中", null, canSkip = false)
-        else if (failover) waiting.shown.copy(fact = "这条放不了，正在换一条", canSkip = false) else waiting.shown
+        else if (failover) waiting.shown.copy(fact = "当前线路无法播放，正在切换", canSkip = false) else waiting.shown
     val waits = waitShown.kind != WaitKind.None && !fingerBusy && !keysHeld && gestures.step == null
 
     val changing = wait.kind == WaitKind.Opening || wait.kind == WaitKind.Moving || wait.kind == WaitKind.Recovering
@@ -213,7 +220,7 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
     val marks = remember(snap.markers) { listOfNotNull(snap.markers.intro?.endMs?.toDouble(), snap.markers.credits?.startMs?.toDouble()) }
 
     val resumeMs = if (!another) 0L else remember(snap.itemId, shownItem, snap.phase, play.asked) {
-        play.positionMs().takeIf { snap.switching == null && it > 1_000 } ?: resumeOf(shownItem, play.asked?.takeIf { it.itemId == snap.itemId }?.startMs)
+        play.positionMs().takeIf { snap.switching == null && it > 1_000 } ?: resumeOf(shownItem, askedStart(snap, play.asked))
     }
     val position: () -> Double = if (another) { { resumeMs.toDouble() } } else { { clock.value.positionMs } }
 
@@ -247,23 +254,29 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
     val belowBadges = remember(rowSnap.resolved?.mediaSource, rowSnap.audioIndex) { if (formatNoteLine(formatBadges(rowSnap.resolved?.mediaSource, rowSnap.audioIndex, DeviceAv.caps)) == null) BELOW_BADGES else BELOW_BADGE_NOTE }
 
     val pip = play.platform.pictureInPicture?.takeIf { com.gugaart.ui.theme.LocalPhoneHost.current.pipInPage && it.active }
+
+    val noted = airCast != null || pip != null
     val barBottom = phoneTopBarBottom(portrait, topInset)
 
 
-    val lines = com.gugaart.ui.tv.player.rememberTvPanelLines(play, snap, wait, g, active = panel == PlayerPanel.Quality || snap.phase == PlayPhase.Error)
-    when (snap.phase) {
-        PlayPhase.Error -> {
-            val ask = autoSwitch.needLogin
+    val lines = com.gugaart.ui.tv.player.rememberTvPanelLines(play, snap, wait, g, active = panel == PlayerPanel.Quality || snap.phase == PlayPhase.Error || retryHold.page != null)
+
+    val retried = retryHold.page?.takeIf { snap.phase != PlayPhase.Ready }
+    if (snap.phase == PlayPhase.Error || retried != null) {
+        val ask = autoSwitch.needLogin
+        Box(Modifier.fillMaxSize().systemEdgeBack(edges, leave)) {
             when {
                 spiderWait.waiting -> SpiderWaitPage(play)
-                ask != null -> PanLoginPage(play, ask)
-                else -> ErrorPage(play, snap, lines, onManualRetry = spiderWait::onManualRetry)
+                ask != null && retried == null -> PanLoginPage(play, ask)
+                else -> ErrorPage(play, retried ?: snap, lines, retrying = retried != null, onManualRetry = { retryHold.start(snap); spiderWait.onManualRetry() })
             }
-            return
         }
+        return
+    }
+    when (snap.phase) {
 
         PlayPhase.Ended -> if (snap.autoNext == AutoNextState.Idle && snap.switching == null) {
-            EndedPage(play, snap, art)
+            Box(Modifier.fillMaxSize().systemEdgeBack(edges, leave)) { EndedPage(play, snap, art) }
             return
         }
         else -> {}
@@ -303,27 +316,43 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
                     onTouch = { if (it) gestures.landStep(); onTimeline = it },
                 )
             }
-
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val showValues = maxWidth >= 600.dp
+            val hasEpisodes = LocalPlayerEpisodes.current != null || snap.episodes.isNotEmpty()
+            val words = PlayerPanel.WORDS.filter { it != PlayerPanel.Eps || hasEpisodes }
+            val values = words.map { p ->
+                when (p) {
+                    PlayerPanel.Eps -> rowSnap.item?.let { e -> e.indexNumber?.let { episodeWord(it, e.name) } }
+                    PlayerPanel.Sub -> subtitleWordValue(snap)
+                    PlayerPanel.Audio -> audioWordValue(snap)
+                    PlayerPanel.Speed -> rateLabel(snap.rate)
+                    PlayerPanel.Quality -> qualityWordValue(snap, lines)
+                    PlayerPanel.Core -> if (coreVisible) engineShort(snap.engineId) else null
+                    PlayerPanel.Dm -> if (danmakuUnconfigured) "未配置" else if (render.enabled) "开" else "关"
+                    PlayerPanel.Next, PlayerPanel.Cast -> null
+                }
+            }
+
+            fun most(p: PlayerPanel) = if (p == PlayerPanel.Quality && lines != null) 96f else Float.POSITIVE_INFINITY
+
+            val dmWarns = danmakuUnconfigured || slots.danmakuWarns?.invoke() == true && !DanmakuFinder.showing(danmaku, snap.itemId)
+            val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 16)
+            val valueStyle = Guga.note(WordSpec.VALUE)
+            val density = androidx.compose.ui.platform.LocalDensity.current
+
+            fun wide(text: String) = with(density) { measurer.measure(text, valueStyle, softWrap = false, maxLines = 1).size.width.toDp().value } + 1f
+            val row = wordRow(
+                maxWidth.value, words.map { it.word.length }, words.zip(values).mapNotNull { (p, v) -> v?.let { minOf(wide(it), most(p)) } }, with(density) { WordSpec.SIZE.toDp().value },
+                unset = if (danmakuUnconfigured) values.lastOrNull()?.let(::wide) else null, dot = dmWarns,
+            )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                for (p in PlayerPanel.WORDS) {
-                    if (p == PlayerPanel.Eps && LocalPlayerEpisodes.current == null && snap.episodes.isEmpty()) continue
-                    val value = when (p) {
-                        PlayerPanel.Eps -> rowSnap.item?.let { e -> e.indexNumber?.let { episodeWord(it, e.name) } }
-                        PlayerPanel.Sub -> subtitleWordValue(snap)
-                        PlayerPanel.Audio -> audioWordValue(snap)
-                        PlayerPanel.Speed -> rateLabel(snap.rate)
-                        PlayerPanel.Quality -> if (lines != null) lines.current else if (snap.maxBitrateMbps > 0) "${snap.maxBitrateMbps.toInt()} Mbps" else specLine(snap.resolved?.mediaSource)?.substringBefore(" · ") ?: "原画"
-                        PlayerPanel.Core -> if (coreVisible) engineShort(snap.engineId) else null
-                        PlayerPanel.Dm -> if (danmakuUnconfigured) "未配置" else if (render.enabled) "开" else "关"
-                        PlayerPanel.Next, PlayerPanel.Cast -> null
-                    }
+                for ((i, p) in words.withIndex()) {
+                    val value = values[i]
+                    val unset = p == PlayerPanel.Dm && danmakuUnconfigured
                     FunctionWord(
                         p,
-                        value.takeIf { showValues || (p == PlayerPanel.Dm && danmakuUnconfigured) },
+                        value.takeIf { row.valueMax != null || (unset && row.unset) },
                         panel == p,
-                        warn = p == PlayerPanel.Dm && (danmakuUnconfigured || slots.danmakuWarns?.invoke() == true),
+                        warn = p == PlayerPanel.Dm && dmWarns,
                         onClick = {
                             if (p == PlayerPanel.Dm && danmakuUnconfigured) {
                                 g.nav.navigate(Route.Settings("danmaku"))
@@ -333,7 +362,10 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
                             }
                         },
                         word = if (p == PlayerPanel.Core && !coreVisible) INFO_WORD else if (p == PlayerPanel.Quality && lines != null) LINE_WORD else p.word,
-                        valueMax = if (p == PlayerPanel.Quality && lines != null) 96.dp else androidx.compose.ui.unit.Dp.Unspecified,
+                        valueMax = minOf(most(p), row.valueMax ?: Float.POSITIVE_INFINITY).dp,
+                        wordSize = with(density) { row.size.dp.toSp() },
+                        spaced = row.spaced,
+                        said = value,
                     )
                 }
             }
@@ -365,26 +397,31 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
             }
         }
 
-        val dim = when {
-            covering -> 0f
-            waits -> PlayerSpec.BUFFER_DIM
-            snap.paused && snap.phase == PlayPhase.Ready && !changing -> PlayerSpec.PAUSE_DIM
-            else -> 0f
-        }
+        val dim = rememberDim(
+            when {
+                covering -> 0f
+                waits -> PlayerSpec.BUFFER_DIM
+                snap.paused && snap.phase == PlayPhase.Ready && !changing -> PlayerSpec.PAUSE_DIM
+                else -> 0f
+            },
+        )
         key(surface) {
             Box(
-                Modifier.matchParentSize().drawBehind { if (dim > 0f) drawRect(colors.paper.copy(alpha = dim)) }.playerGestures(surface, touchGestures = true).watchTouches(gestures).testTag(if (snap.paused) "player-picture-paused" else "player-picture"),
+                Modifier.matchParentSize().drawBehind { if (dim.value > 0f) drawRect(colors.paper, alpha = dim.value) }.playerGestures(surface, touchGestures = true).watchTouches(gestures).systemEdgeBack(edges, leave).testTag(if (snap.paused) "player-picture-paused" else "player-picture"),
             )
         }
 
-        if (!inset && showControls) PhoneEdgeScrim(barBottom, Modifier.matchParentSize())
+
+        val edges = rememberFade(!inset && showControls, instant = locked)
+        if (edges.on) PhoneEdgeScrim(barBottom, PlayerSpec.STRIP + stripBottom, Modifier.matchParentSize(), ink = { edges.value })
 
         if (pip != null) PhonePipNote(onBack = { pip.toggle() }, Modifier.matchParentSize(), waiting = if (waits) pipWaitLine(waitShown) else null)
 
         airCast?.let { cast ->
             PhoneAirPlayNote(cast, play, clock, duration, stepMs = stepNow.value, onStop = { com.gugaart.ui.cast.AirPlayVideo.stop(controller) }, Modifier.matchParentSize())
         }
-        if (waits && airCast == null && pip == null) {
+
+        Fading(waits && !noted, Modifier.align(Alignment.TopCenter).fillMaxHeight(), instant = noted) {
 
             PhoneWaitBlock(
                 waitShown, speed, center = if (inset || portrait) 0.5f else 0.45f, below = if (inset) phoneTopBarBottom(portrait = false, 0.dp) else barBottom,
@@ -409,8 +446,9 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
             ) {
                 PhoneLockChip(onHold = { lockHeld = it }, onUnlock = { locked = false; controls.bump() })
             }
-        } else if ((showControls || inset) && !gestures.barAway) {
+        }
 
+        Fading(!locked && (showControls || inset) && !gestures.barAway, Modifier.align(Alignment.TopStart).fillMaxWidth(), instant = locked) {
             PhoneTopBar(
                 play, rowSnap, art, speed, position, inset, portrait, topInset, side, casting = airCast != null, inPip = pip != null,
                 onCast = { opened = if (opened == PlayerPanel.Cast) null else PlayerPanel.Cast },
@@ -421,18 +459,30 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
 
         Box(Modifier.matchParentSize().padding(horizontal = if (inset) 0.dp else side)) { EdgeHints(gestures, top = if (inset) 0.dp else topInset) }
 
-        snap.skip?.let { skip ->
-            if (!locked) {
-                val press = rememberPressState()
-                Row(
-                    Modifier.align(Alignment.BottomEnd).padding(end = 16.dp + if (inset) 0.dp else side, bottom = if (inset) 12.dp else PlayerSpec.STRIP + stripBottom + 8.dp).pressGraphics(press).background(colors.inkWell)
-                        .pressable(press, label = skip.label) { controller.skip() }.padding(horizontal = 14.dp, vertical = 9.dp).testTag("player-skip"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    BasicText(skip.label, style = Guga.song(13.sp, FontWeight.Bold), maxLines = 1)
-                    Icon(GuguIcon.ChevronRight, colors.ink, 12.dp)
-                }
+
+        val skip = snap.skip.takeIf { !locked }
+        var tall by remember { mutableStateOf(0.dp) }
+        if (inset) Box(Modifier.matchParentSize().then(with(androidx.compose.ui.platform.LocalDensity.current) { Modifier.onSizeChanged { tall = it.height.toDp() } }))
+        val reach = rememberSubtitleReach(play, snap)
+        val above by androidx.compose.animation.core.animateDpAsState(
+            reach.standing(if (inset) 12.dp else PlayerSpec.STRIP + stripBottom + 8.dp, PlayerSpec.SKIP_TALL, if (inset) tall else win.height, 6.dp),
+            androidx.compose.animation.core.tween(PressSpec.OSD_OUT_MS), label = "skip-above",
+        )
+        Fading(
+            skip != null,
+            Modifier.align(Alignment.BottomEnd).padding(end = 16.dp + if (inset) 0.dp else side, bottom = above),
+            instant = locked,
+        ) {
+            if (skip == null) return@Fading
+            val press = rememberPressState()
+            Row(
+                Modifier.pressGraphics(press).background(colors.inkWell)
+                    .pressable(press, label = skip.label) { controller.skip() }.padding(horizontal = 14.dp, vertical = 9.dp).testTag("player-skip"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BasicText(skip.label, style = Guga.song(13.sp, FontWeight.Bold), maxLines = 1)
+                Icon(GuguIcon.ChevronRight, colors.ink, 12.dp)
             }
         }
     }
@@ -457,7 +507,7 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
 
 
     val panelSnap = if (fingerBusy) snap.copy(autoNext = AutoNextState.Idle) else snap
-    Box(Modifier.fillMaxSize().testTag(if (failover) "player-switching" else "player-phone")) {
+    Box(Modifier.fillMaxSize().systemEdgeBack(edges, leave).testTag(if (failover) "player-switching" else "player-phone")) {
         if (panel != null && portrait && LocalViewportMode.current == ViewportMode.Inset) {
 
             Column(Modifier.fillMaxSize().testTag("player-portrait-panel")) {
@@ -494,25 +544,34 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
         } else {
 
             Box(Modifier.fillMaxSize()) { picture(false) }
-            if (showControls) {
+
+            LingeringLift(play, if (showControls && airCast == null && (!portrait || engine?.id == com.gugugaga.core.EngineId.Mpv)) ((PlayerSpec.STRIP + stripBottom) / win.height).toDouble() else 0.0)
+            Fading(showControls, Modifier.fillMaxSize(), instant = locked) {
 
 
 
                 val episodic = rowSnap.item?.seriesName != null || snap.prev != null || snap.next != null
-                val centre = !waits && !changing && airCast == null && pip == null && !gestures.keysAway && !dragging && !dragTail
-                if (centre) Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (portrait) 10.dp else if (episodic) 40.dp else 54.dp)) {
-                    if (episodic) CenterKey(GuguIcon.SkipBack, "上一集", 22.dp, enabled = snap.prev != null) { controller.playPrev(); controls.bump() }
-                    CenterKeyContent("退 $seekStepSec 秒", { controller.seekBy(-stepNow.value); keySeq++; controls.bump() }) {
-                        SeekStepIcon(false, seekStepSec, colors.ink, 26.dp)
-                    }
-                    CenterKey(if (snap.paused) GuguIcon.Play else GuguIcon.Pause, if (snap.paused) "播放" else "暂停", 34.dp) { controller.userGesture(); controller.togglePlay(); controls.bump() }
-                    CenterKeyContent("进 $seekStepSec 秒", { controller.seekBy(stepNow.value); keySeq++; controls.bump() }) {
-                        SeekStepIcon(true, seekStepSec, colors.ink, 26.dp)
-                    }
-                    if (episodic) CenterKey(GuguIcon.SkipForward, "下一集", 22.dp, enabled = snap.next != null) { controller.playNext(); controls.bump() }
-                }
+                val centre = !waits && !changing && !noted && !gestures.keysAway && !dragging && !dragTail
 
-                if (airCast == null && (!portrait || engine?.id == com.gugugaga.core.EngineId.Mpv)) SubtitleLift(play, ((PlayerSpec.STRIP + stripBottom) / win.height).toDouble())
+
+                val apart by androidx.compose.animation.core.animateDpAsState(
+                    if (portrait) ((win.width - PhoneTopBarSpec.EDGE * 2 - PlayerSpec.KEY * 5) / 4).coerceIn(2.dp, 10.dp)
+                    else if (episodic) keysApart(win.width / 2 - side, snap.skip?.label, androidx.compose.ui.platform.LocalDensity.current.fontScale) else 54.dp,
+                    androidx.compose.animation.core.tween(PressSpec.OSD_OUT_MS), label = "keys-apart",
+                )
+                Fading(centre, Modifier.align(Alignment.Center), instant = noted) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(apart)) {
+                        if (episodic) CenterKey(GuguIcon.SkipBack, "上一集", 22.dp, enabled = snap.prev != null) { controller.playPrev(); controls.bump() }
+                        CenterKeyContent("快退 $seekStepSec 秒", { controller.seekBy(-stepNow.value); keySeq++; controls.bump() }) {
+                            SeekStepIcon(false, seekStepSec, colors.ink, 26.dp)
+                        }
+                        CenterKey(if (snap.paused) GuguIcon.Play else GuguIcon.Pause, if (snap.paused) "播放" else "暂停", 34.dp) { controller.userGesture(); controller.togglePlay(); controls.bump() }
+                        CenterKeyContent("快进 $seekStepSec 秒", { controller.seekBy(stepNow.value); keySeq++; controls.bump() }) {
+                            SeekStepIcon(true, seekStepSec, colors.ink, 26.dp)
+                        }
+                        if (episodic) CenterKey(GuguIcon.SkipForward, "下一集", 22.dp, enabled = snap.next != null) { controller.playNext(); controls.bump() }
+                    }
+                }
                 if (airCast == null) strip(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = if (portrait) 16.dp else 28.dp + side).padding(bottom = stripBottom))
             }
 
@@ -533,6 +592,12 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
 
 
 private val GugaGestures.busy: Boolean get() = hintSeq > 0 && hint != null && hintHoldMs == 0L
+
+
+internal fun keysApart(half: Dp, label: String?, fontScale: Float): Dp {
+    val pill = 48.dp + 13.dp * fontScale * maxOf(4, label?.length ?: 0)
+    return ((half - 16.dp - pill - 8.dp - PlayerSpec.KEY * 2.5f) / 2).coerceIn(2.dp, 40.dp)
+}
 
 
 private const val KEYS_HELD_MS = 900L
@@ -568,7 +633,7 @@ fun phoneDanmakuTop(inset: Boolean, controlsShown: Boolean, bar: androidx.compos
 
 
 private val BELOW_BADGES = 52.dp
-private val BELOW_BADGE_NOTE = 86.dp
+private val BELOW_BADGE_NOTE = 90.dp
 
 
 
@@ -602,9 +667,9 @@ private fun PhoneAirPlayNote(
             if (!connecting) {
                 val paused = clock.value.paused
                 Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(36.dp)) {
-                    CenterKeyContent("退 ${(stepMs / 1000).toInt()} 秒", { controller.seekBy(-stepMs) }, plate = false) { SeekStepIcon(false, (stepMs / 1000).toInt(), colors.ink, 24.dp) }
+                    CenterKeyContent("快退 ${(stepMs / 1000).toInt()} 秒", { controller.seekBy(-stepMs) }, plate = false) { SeekStepIcon(false, (stepMs / 1000).toInt(), colors.ink, 24.dp) }
                     CenterKey(if (paused) GuguIcon.Play else GuguIcon.Pause, if (paused) "播放" else "暂停", 30.dp, plate = false) { controller.togglePlay() }
-                    CenterKeyContent("进 ${(stepMs / 1000).toInt()} 秒", { controller.seekBy(stepMs) }, plate = false) { SeekStepIcon(true, (stepMs / 1000).toInt(), colors.ink, 24.dp) }
+                    CenterKeyContent("快进 ${(stepMs / 1000).toInt()} 秒", { controller.seekBy(stepMs) }, plate = false) { SeekStepIcon(true, (stepMs / 1000).toInt(), colors.ink, 24.dp) }
                 }
                 Timeline(
                     { clock.value.positionMs }, duration, FloatArray(0), emptyList(),
@@ -617,7 +682,7 @@ private fun PhoneAirPlayNote(
                 Modifier.padding(top = 14.dp).pressGraphics(press).border(1.dp, colors.ink.copy(alpha = 0.6f)).pressable(press, label = "停止投屏", onClick = onStop)
                     .padding(horizontal = 18.dp, vertical = 9.dp).testTag("player-airplay-stop"),
             ) {
-                BasicText("停止", style = Guga.song(13.sp, FontWeight.Bold, letterSpacing = 0.2.em), maxLines = 1)
+                BasicText("停止投屏", style = Guga.song(13.sp, FontWeight.Bold, letterSpacing = 0.2.em), maxLines = 1)
             }
         }
     }
@@ -633,13 +698,13 @@ private fun PhonePipNote(onBack: () -> Unit, modifier: Modifier = Modifier, wait
     Box(modifier.background(colors.paper).testTag("player-pip-note"), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 420.dp).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BasicText("PICTURE IN PICTURE · 画中画", style = Guga.song(10.sp, FontWeight.SemiBold, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
-            BasicText("画面在小窗里", Modifier.padding(top = 8.dp), style = Guga.song(26.sp, FontWeight.Black, letterSpacing = 0.1.em), maxLines = 1)
+            BasicText("画中画播放中", Modifier.padding(top = 8.dp), style = Guga.song(26.sp, FontWeight.Black, letterSpacing = 0.1.em), maxLines = 1)
             val press = rememberPressState()
             Box(
-                Modifier.padding(top = 16.dp).pressGraphics(press).border(1.dp, colors.ink.copy(alpha = 0.6f)).pressable(press, label = "回到这里", onClick = onBack)
+                Modifier.padding(top = 16.dp).pressGraphics(press).border(1.dp, colors.ink.copy(alpha = 0.6f)).pressable(press, label = "退出画中画", onClick = onBack)
                     .padding(horizontal = 18.dp, vertical = 9.dp).testTag("player-pip-back"),
             ) {
-                BasicText("回到这里", style = Guga.song(13.sp, FontWeight.Bold, letterSpacing = 0.2.em), maxLines = 1)
+                BasicText("退出画中画", style = Guga.song(13.sp, FontWeight.Bold, letterSpacing = 0.2.em), maxLines = 1)
             }
             if (waiting != null) BasicText(
                 waiting,

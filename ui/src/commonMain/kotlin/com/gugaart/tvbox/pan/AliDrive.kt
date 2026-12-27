@@ -63,13 +63,13 @@ internal class AliDrive(
         val ck = data.str("ck")
         val content = data.str("codeContent")
         if (t.isNullOrEmpty() || ck.isNullOrEmpty() || content.isNullOrEmpty()) {
-            throw PanException(PanException.Reason.Api, "取二维码失败（HTTP ${resp.status}）")
+            throw PanException(PanException.Reason.Api, "获取二维码失败（HTTP ${resp.status}）")
         }
         return PanQr(kind, content, now() + QR_TTL_MS, mapOf("t" to t, "ck" to ck))
     }
 
     override suspend fun qrPoll(qr: PanQr): PanQrState {
-        if (qr.kind != kind) return PanQrState.Failed("二维码不属于这个网盘")
+        if (qr.kind != kind) return PanQrState.Failed("二维码与当前网盘不符")
         val t = qr.state["t"]
         val ck = qr.state["ck"]
         if (t.isNullOrEmpty() || ck.isNullOrEmpty()) return PanQrState.Failed("二维码无效")
@@ -79,16 +79,16 @@ internal class AliDrive(
         )
         val resp = http.postForm(withQuery(PASSPORT + "query.do", "appName" to "aliyun_drive", "fromSite" to "52", "_bx-v" to "2.2.3"), form, webHeaders())
         val data = parseJsonObject(resp.text).obj("content").obj("data")
-            ?: throw PanException(PanException.Reason.Api, "查扫码状态失败（HTTP ${resp.status}）")
+            ?: throw PanException(PanException.Reason.Api, "查询扫码状态失败（HTTP ${resp.status}）")
         return when (data.str("qrCodeStatus")) {
             "NEW" -> if (now() > qr.expiresAtMs) PanQrState.Expired else PanQrState.Waiting
             "SCANED", "SCANNED" -> PanQrState.Scanned
             "CONFIRMED" -> {
-                val rt = refreshTokenOf(data.str("bizExt")) ?: return PanQrState.Failed("登录未完成，重新扫码")
+                val rt = refreshTokenOf(data.str("bizExt")) ?: return PanQrState.Failed("登录未完成，请重新扫码")
                 try {
                     PanQrState.Confirmed(login(rt))
                 } catch (e: PanException) {
-                    if (e.reason == PanException.Reason.Auth) PanQrState.Failed("登录未完成，重新扫码") else throw e
+                    if (e.reason == PanException.Reason.Auth) PanQrState.Failed("登录未完成，请重新扫码") else throw e
                 }
             }
             "EXPIRED" -> PanQrState.Expired
@@ -306,7 +306,7 @@ internal class AliDrive(
 
 
     private fun targetDrive(s: Session): String =
-        s.creds.resourceDriveId.ifEmpty { s.creds.defaultDriveId }.ifEmpty { throw PanException(PanException.Reason.Api, "取不到网盘 id") }
+        s.creds.resourceDriveId.ifEmpty { s.creds.defaultDriveId }.ifEmpty { throw PanException(PanException.Reason.Api, "无法获取网盘 ID") }
 
     private suspend fun createTempDir(s: Session, drive: String): String {
         val body = buildJsonObject {
@@ -317,7 +317,7 @@ internal class AliDrive(
             put("type", "folder")
         }.toString()
         val o = aliCall(s, API + "adrive/v2/file/createWithFolders", body, sign = true)
-        return o.str("file_id")?.takeIf { it.isNotEmpty() } ?: throw PanException(PanException.Reason.Api, "建临时目录失败")
+        return o.str("file_id")?.takeIf { it.isNotEmpty() } ?: throw PanException(PanException.Reason.Api, "创建临时目录失败")
     }
 
     private suspend fun findTempDir(s: Session, drive: String): String? =
@@ -385,7 +385,7 @@ internal class AliDrive(
         val o = parseJsonObject(resp.text)
         val token = o.str("share_token")
         if (resp.status >= 400 || token.isNullOrEmpty()) {
-            throw aliError(resp.status, o.str("code").orEmpty(), o.str("message") ?: "打不开分享", share = true)
+            throw aliError(resp.status, o.str("code").orEmpty(), o.str("message") ?: "无法打开分享", share = true)
         }
         val ttl = (o.long("expires_in") ?: 7200L) * 1000
         lock.withLock { shareTokens[key] = ShareToken(token, now() + ttl) }
@@ -416,7 +416,7 @@ internal class AliDrive(
         }
         val headers = streamHeaders()
         val out = orderStreams(url?.let { PanStream(ORIGINAL, it, headers) }, tasks.map { (rank, label, u) -> rank to PanStream(label, u, headers) })
-        if (out.isEmpty()) throw failure ?: PanException(PanException.Reason.Api, "没有可播放的地址")
+        if (out.isEmpty()) throw failure ?: PanException(PanException.Reason.Api, "未获取到播放地址")
         return out
     }
 
@@ -446,7 +446,7 @@ internal class AliDrive(
     }
 
     private suspend fun requireSession(credentials: String): Session =
-        session(credentials) ?: throw PanException(PanException.Reason.Auth, "还没登录阿里云盘")
+        session(credentials) ?: throw PanException(PanException.Reason.Auth, "未登录阿里云盘")
 
     private suspend fun ensureToken(s: Session) {
         if (s.creds.accessToken.isNotEmpty() && now() < s.creds.expiresAtMs - TOKEN_MARGIN_MS) return
@@ -475,7 +475,7 @@ internal class AliDrive(
         if (resp.status >= 400 || at.isNullOrEmpty()) {
             val code = o.str("code").orEmpty()
             if (resp.status == 400 || resp.status == 401 || "RefreshToken" in code || "Token" in code) {
-                throw PanException(PanException.Reason.Auth, "阿里云盘登录已失效，重新扫码")
+                throw PanException(PanException.Reason.Auth, "阿里云盘登录已失效，请重新扫码")
             }
             throw aliError(resp.status, code, o.str("message") ?: "刷新登录失败")
         }
@@ -522,7 +522,7 @@ internal class AliDrive(
     }
 
     private suspend fun createSession(s: Session) {
-        val key = device(s) ?: throw PanException(PanException.Reason.Api, "这个平台暂不支持阿里云盘的设备签名")
+        val key = device(s) ?: throw PanException(PanException.Reason.Api, "当前平台不支持阿里云盘设备签名")
         val body = buildJsonObject {
             put("deviceName", "samsung")
             put("modelName", "SM-G9810")
@@ -533,7 +533,7 @@ internal class AliDrive(
         val resp = http.postJson(API + "users/v1/users/device/create_session", body, authHeaders(s, sign = true, share = null, shareToken = null))
         val o = parseJsonObject(resp.text)
         if (resp.status >= 400 || o.bool("success") == false || o.bool("result") == false) {
-            throw aliError(resp.status, o.str("code").orEmpty(), o.str("message") ?: "建设备会话失败")
+            throw aliError(resp.status, o.str("code").orEmpty(), o.str("message") ?: "创建设备会话失败")
         }
     }
 
@@ -613,7 +613,7 @@ internal class AliDrive(
             else -> PanException.Reason.Api
         }
         val text = when (reason) {
-            PanException.Reason.Auth -> "阿里云盘登录已失效，重新扫码"
+            PanException.Reason.Auth -> "阿里云盘登录已失效，请重新扫码"
             else -> message.ifBlank { code.ifBlank { "接口错误（HTTP $status）" } }
         }
         return PanException(reason, text)

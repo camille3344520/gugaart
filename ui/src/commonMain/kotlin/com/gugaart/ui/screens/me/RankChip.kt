@@ -63,7 +63,7 @@ fun RankChip(fallback: String, style: androidx.compose.ui.text.TextStyle, modifi
 
     val shownLevel = featured?.let(::levelOfKey)?.takeIf { it in 1..level } ?: level
     val rank = Ranks.of(shownLevel)
-    val title = special?.title ?: rank?.title ?: "还没有称号"
+    val title = special?.title ?: rank?.title ?: "暂无称号"
     val badge: Dp = if (tv) 40.dp else 24.dp
     val progress by animateFloatAsState(Ranks.progress(count), tween(1200), label = "rank-progress")
 
@@ -77,14 +77,16 @@ fun RankChip(fallback: String, style: androidx.compose.ui.text.TextStyle, modifi
         }
     }
     val gainAlpha by animateFloatAsState(if (gainShown > 0) 1f else 0f, tween(400), label = "rank-gain")
+
+    val gainKept = com.gugaart.ui.components.rememberLast(gainShown.takeIf { it > 0 }) ?: 1
     val press = rememberPressState()
-    val label = if (special != null) "特别称号 ${special.title}，看过 $count 部" else "称号 ${Ranks.badge(count)}，看过 $count 部"
+    val label = if (special != null) "特别称号 ${special.title}，已看 $count 部" else "称号 ${Ranks.badge(count)}，已看 $count 部"
     val click = if (tv) Modifier else Modifier.pressGraphics(press).pressable(press, label = label, onClick = {
         if (special != null) RankBoard.special = SpecialNews(listOf(special.id), browse = true) else RankBoard.open(RankNews(level, count, browse = true))
     })
     Row(modifier.heightIn(min = if (tv) 48.dp else 32.dp).then(click).testTag("rank-chip"), verticalAlignment = Alignment.CenterVertically) {
         if (gainAlpha > 0f) {
-            BasicText("+${gainShown.coerceAtLeast(1)} 部", Modifier.padding(end = 6.dp).alpha(gainAlpha).testTag("rank-gain"), style = style.copy(color = colors.spot, fontWeight = FontWeight.Bold), maxLines = 1)
+            BasicText("+$gainKept 部", Modifier.padding(end = 6.dp).alpha(gainAlpha).testTag("rank-gain"), style = style.copy(color = colors.spot, fontWeight = FontWeight.Bold), maxLines = 1)
         }
         if (special != null) SpecialBadge(special.id, badge) else RankBadge(shownLevel, badge)
         Column(Modifier.padding(start = if (tv) 10.dp else 6.dp)) {

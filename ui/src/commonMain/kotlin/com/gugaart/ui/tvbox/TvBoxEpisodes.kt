@@ -279,7 +279,7 @@ internal fun tvboxNeedsNote(needs: Map<Int, SpiderPan?>): String? {
     return by.entries.joinToString("；") { (p, ns) ->
         val list = ns.sorted()
         val shown = if (list.size > 6) list.take(6).joinToString("、") + " 等 ${list.size} 集" else list.joinToString("、") + " 集"
-        "第 ${shown}只在${p.label}"
+        "第 ${shown}需登录${p.label}"
     }
 }
 
@@ -628,8 +628,8 @@ internal fun tvboxPlayButton(work: TvBoxRef, d: TvVodDetail, list: TvBoxEpisodeL
     }
     val first = list.playable.firstOrNull()
     val label = when {
-        resume != null && list.episodes.size > 1 -> "接着看 " + resume.label
-        resume != null -> "接着看"
+        resume != null && list.episodes.size > 1 -> "续看 " + resume.label
+        resume != null -> "续看"
 
         first != null && tvboxStartsLate(list) -> "播放 " + first.label
         else -> "播放"

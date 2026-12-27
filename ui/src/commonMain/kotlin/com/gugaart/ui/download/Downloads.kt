@@ -69,7 +69,7 @@ fun notificationText(rows: List<DownloadRow>): Pair<String, String>? {
     val queued = rows.count { !it.running && it.entry.status == DlStatus.Queued }
     val name = r.entry.episodeLine?.let { "${r.entry.displayName} · $it" } ?: r.entry.displayName
     val state = downloadLabel(r)
-    return name to (if (queued > 0) "$state · 还有 $queued 项" else state)
+    return name to (if (queued > 0) "$state · 另有 $queued 项排队中" else state)
 }
 
 
@@ -323,7 +323,7 @@ object Downloads {
             } catch (x: CancellationException) {
                 throw x
             } catch (_: Exception) {
-                fail(e.key, "网络断了")
+                fail(e.key, "网络中断")
                 return
             }
             val src = pickMediaSource(item.mediaSources, e.mediaSourceId)
@@ -443,7 +443,7 @@ object Downloads {
 
     private fun loadIndex(storage: DownloadStorage): List<DownloadEntry> = DownloadIndex.parse(storage.readText(INDEX_FILE)).map { e ->
         when (e.status) {
-            DlStatus.Done -> if (storage.length(e.fileName) > 0) e else e.copy(status = DlStatus.Failed, error = "文件不见了", done = 0)
+            DlStatus.Done -> if (storage.length(e.fileName) > 0) e else e.copy(status = DlStatus.Failed, error = "文件不存在", done = 0)
             else -> e.copy(done = storage.length(partNameOf(e.fileName)).coerceAtLeast(0))
         }
     }

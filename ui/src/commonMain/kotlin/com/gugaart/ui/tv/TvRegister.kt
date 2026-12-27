@@ -59,6 +59,9 @@ import kotlin.math.max
 class TvLane internal constructor() {
     internal var port: LayoutCoordinates? = null
     internal var start = 0f
+
+
+    internal var handing = false
 }
 
 

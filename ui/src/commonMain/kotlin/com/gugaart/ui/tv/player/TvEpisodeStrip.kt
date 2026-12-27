@@ -165,9 +165,9 @@ fun BoxScope.TvEpisodeStrip(eps: PlayerEpisodes, snap: PlayerSnapshot, onPlay: (
             groups.remove("ps-eps")
             BasicText(
                 when {
-                    eps.loading -> "加载中…"
+                    eps.loading -> "正在加载…"
                     eps.failed -> "加载失败"
-                    else -> "没有分集"
+                    else -> "暂无分集"
                 },
                 Modifier.padding(start = TvSpec.LEFT).height(320.dp),
                 style = Guga.song(28.sp, color = colors.dim),

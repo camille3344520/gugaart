@@ -112,7 +112,7 @@ private val GROUP_ORDER = listOf("4K", "秒播", "1080P", "磁力", "采集", "�
 private const val RECENT_MAX = 5
 internal const val GROUP_RECENT = "最近"
 internal const val GROUP_OTHER = "其他"
-internal const val GROUP_NOTES = "订阅里的说明"
+internal const val GROUP_NOTES = "订阅说明"
 
 
 
@@ -254,7 +254,7 @@ internal fun BoxScope.TvBoxSitePanel(
                     .padding(start = TvServerSpec.PAD, end = TvSpec.RIGHT, top = 76.dp, bottom = 40.dp)
                     .testTag("tvbox-site-panel"),
             ) {
-                TvSecHead("换站", trailing = "$all 个")
+                TvSecHead("切换站点", trailing = "$all 个")
                 LazyColumn(Modifier.weight(1f).fillMaxWidth().fadeEnds(list, LocalWideNav.current.tv.sideTone ?: TvServerSpec.PANEL).testTag("tvbox-site-list"), state = list, contentPadding = PaddingValues(top = 18.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     itemsIndexed(lines, key = { _, l -> l.id }, contentType = { _, l -> l::class }) { _, l ->
                         when (l) {
@@ -268,7 +268,7 @@ internal fun BoxScope.TvBoxSitePanel(
                                     SiteCell(names.label(s.name), s.key == current, bad, l.key(i), { onPick(s) }) {
                                         foot = listOfNotNull(
                                             s.name.trim { !it.isLetterOrDigit() && it !in "()（）[]【】" }, tvboxSiteVia(s, names.group(s.name))?.takeUnless { it in s.name },
-                                            if (s.key == current) "正在用" else if (bad) "这次没打开" else null,
+                                            if (s.key == current) "使用中" else if (bad) "加载失败" else null,
                                         ).joinToString(" · ")
                                     }
                                 }

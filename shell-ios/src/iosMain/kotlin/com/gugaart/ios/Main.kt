@@ -23,10 +23,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import platform.UIKit.UIColor
+import platform.UIKit.UIView
 import platform.UIKit.UIViewAutoresizingFlexibleHeight
 import platform.UIKit.UIViewAutoresizingFlexibleWidth
 import platform.UIKit.UIViewController
 import platform.UIKit.addChildViewController
+import platform.UIKit.colorNamed
 import platform.UIKit.didMoveToParentViewController
 
 
@@ -81,11 +83,20 @@ private val host by lazy { iosHost(statusBarTaps) }
 
 
 
+
+
+
 fun MainViewController(): UIViewController {
     val compose = composeController()
     val container = UIViewController()
     val root = container.view
-    root.backgroundColor = UIColor.blackColor
+    root.backgroundColor = UIColor.colorNamed("LaunchBackground") ?: UIColor.blackColor
+    val pictures = UIView(frame = root.bounds)
+    pictures.backgroundColor = UIColor.blackColor
+    pictures.userInteractionEnabled = false
+    pictures.autoresizingMask = UIViewAutoresizingFlexibleWidth or UIViewAutoresizingFlexibleHeight
+    pictures.hidden = !IosChrome.player
+    root.addSubview(pictures)
     container.addChildViewController(compose)
     compose.view.setFrame(root.bounds)
     compose.view.autoresizingMask = UIViewAutoresizingFlexibleWidth or UIViewAutoresizingFlexibleHeight
@@ -93,7 +104,7 @@ fun MainViewController(): UIViewController {
     compose.view.opaque = false
     root.addSubview(compose.view)
     compose.didMoveToParentViewController(container)
-    videoHost = root
+    videoHost = pictures
     return container
 }
 
@@ -127,8 +138,8 @@ private fun composeController(): UIViewController = ComposeUIViewController(conf
         com.gugaart.ui.lock.LocalBiometric provides biometric,
 
         com.gugaart.ui.player.LocalPlaySessionSink provides {
-            IosNowPlaying.attach(it.controller)
-            IosMedia.attach(it.controller, engines)
+            IosNowPlaying.attach(it.controller, it::play, it::togglePlay, it::seekTo)
+            IosMedia.attach(it, engines)
             Accept.onController(it.controller)
             Accept.onPlaySession(it)
         },

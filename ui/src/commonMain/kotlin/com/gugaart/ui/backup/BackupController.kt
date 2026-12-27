@@ -117,7 +117,7 @@ class BackupController(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                message = "失败"
+                message = "操作失败"
             } finally {
                 busy = null
             }
@@ -127,7 +127,7 @@ class BackupController(
 
 
 fun pendingText(p: ParsedBackup): String = listOfNotNull(
-    p.platform?.let { "来自$it" },
+    p.platform?.let { "来源：$it" },
     p.createdAt,
     "${p.servers.size} 台服务器".takeIf { p.servers.isNotEmpty() },
     "${p.danmakuServers.size} 台弹幕服务器".takeIf { p.danmakuServers.isNotEmpty() },

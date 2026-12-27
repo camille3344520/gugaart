@@ -154,7 +154,7 @@ object DesktopServerMenu {
                 .onGloballyPositioned { anchor = it.boundsInRoot() }
                 .deskFocusRing(press, inside = true)
                 .glass(MaterialName.Bar, Guga.rem(2.2f), press)
-                .pressable(press, label = "换服务器：现在是 $name") { toggle() }
+                .pressable(press, label = "切换服务器，当前：$name") { toggle() }
                 .padding(start = Guga.rem(1.4f), end = Guga.rem(1.3f))
                 .testTag("desktop-server-pill"),
             verticalAlignment = Alignment.CenterVertically,
@@ -254,7 +254,7 @@ object DesktopServerMenu {
                 Rule()
                 val mod = LocalDesktopHost.current.modifier
                 BasicText(
-                    "${DesktopCommand.Servers.hint(mod) ?: "Ctrl Shift S"} 开 / 关 · 1–9 切换 · 右键 改备注 / 删除",
+                    "${DesktopCommand.Servers.hint(mod) ?: "Ctrl Shift S"} 开 / 关 · 1–9 切换 · 右键 编辑备注 / 移除",
                     Modifier.padding(horizontal = Guga.rem(1.6f), vertical = Guga.rem(1.1f)).testTag("desktop-server-hint"),
                     style = Guga.note(rsp(1.1f), colors.faint),
                     maxLines = 1,

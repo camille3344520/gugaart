@@ -47,11 +47,7 @@ import com.gugaart.ui.data.Kind
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.data.Title
 import com.gugaart.ui.data.rememberLoad
-import com.gugaart.ui.mascot.EditorNote
-import com.gugaart.ui.mascot.LocalHour
-import com.gugaart.ui.mascot.MascotLines
 import com.gugaart.ui.mascot.MascotPoseNamed
-import com.gugaart.ui.mascot.rememberNoteVoice
 import com.gugaart.ui.screens.LocalChrome
 import com.gugaart.ui.screens.LocalPreset
 import com.gugaart.ui.screens.detail.PersonData
@@ -84,7 +80,6 @@ fun DesktopSet(set: Title, today: Today) {
     val graph = LocalGraph.current
     val chrome = LocalChrome.current
     val colors = Guga.colors
-    val hour = LocalHour.current
     val m = Guga.dimens.margin
     val data = rememberLoad("set", set.id) { loadSet(it, set) }
     val d = data.value ?: SetData(set, emptyList())
@@ -103,12 +98,12 @@ fun DesktopSet(set: Title, today: Today) {
             0.70f,
             lands = true,
             caption = "合集主图 · " + if (borrowed != null) "取自《${borrowed.name}》" else "合集剧照",
-            kicker = listOfNotNull("SET · 合集", "共 ${d.count} 部".takeIf { d.count > 0 }, d.runtimeSec?.let { "连看 ${Rules.minutes(it)}" }).joinToString(" · "),
-            ratingNote = if (d.average != null) "成员平均分" else null,
+            kicker = listOfNotNull("SET · 合集", "共 ${d.count} 部".takeIf { d.count > 0 }, d.runtimeSec?.let { "总时长 ${Rules.minutes(it)}" }).joinToString(" · "),
+            ratingNote = if (d.average != null) "平均评分" else null,
             nameOverride = set.name,
             under = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.8f))) {
-                    if (first != null) DButton(if (first.progress > 0f || d.members.firstOrNull()?.id != first.id) "接着看《${first.name}》" else "从第一部看起", { graph.open(first.id) }, Modifier.widthIn(max = Guga.rem(44f)), small = false, tag = "d-cta")
+                    if (first != null) DButton(if (first.progress > 0f || d.members.firstOrNull()?.id != first.id) "续看《${first.name}》" else "从第一部播放", { graph.open(first.id) }, Modifier.widthIn(max = Guga.rem(44f)), small = false, tag = "d-cta")
                     DAction("收藏", toggleFav, tag = "d-fav")
                     SealSlot(fav, size = Guga.rem(3.6f))
                 }
@@ -116,12 +111,12 @@ fun DesktopSet(set: Title, today: Today) {
         )
         Row(Modifier.padding(horizontal = m).padding(top = Guga.rem(3.2f)).fillMaxWidth()) {
             Column(Modifier.weight(4f)) {
-                BasicText("ABOUT · 关于这一套", Modifier.padding(bottom = Guga.rem(1.2f)), style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
-                BasicText(set.overview.ifEmpty { "没有简介" }, style = Guga.song(rsp(1.5f), color = if (set.overview.isEmpty()) colors.dim else colors.dim, lineHeight = rsp(2.85f)), maxLines = 16, overflow = TextOverflow.Ellipsis)
+                BasicText("ABOUT · 合集简介", Modifier.padding(bottom = Guga.rem(1.2f)), style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
+                BasicText(set.overview.ifEmpty { "暂无简介" }, style = Guga.song(rsp(1.5f), color = if (set.overview.isEmpty()) colors.dim else colors.dim, lineHeight = rsp(2.85f)), maxLines = 16, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(Guga.dimens.gutter * 2))
             Column(Modifier.weight(8f).testTag("d-members")) {
-                DSec("成员", trailing = "按上映年份")
+                DSec("影片", trailing = "按上映年份")
                 when {
                     d.members.isNotEmpty() -> d.members.forEachIndexed { i, mem -> MemberRow(i + 1, mem) }
                     data.error != null -> ErrorView(data.error!!, data::retry)
@@ -129,8 +124,8 @@ fun DesktopSet(set: Title, today: Today) {
                     else -> Row(Modifier.padding(vertical = Guga.rem(4f)), verticalAlignment = Alignment.CenterVertically) {
                         MascotPoseNamed("摊手", Guga.rem(9f))
                         Column(Modifier.padding(start = Guga.rem(1.6f))) {
-                            BasicText("没有成员", style = Guga.song(rsp(2f), FontWeight.Black), maxLines = 1)
-                            set.count?.let { BasicText("这套合集共 $it 部。", Modifier.padding(top = Guga.rem(0.4f)), style = Guga.song(rsp(1.3f), color = colors.dim), maxLines = 1) }
+                            BasicText("暂无影片", style = Guga.song(rsp(2f), FontWeight.Black), maxLines = 1)
+                            set.count?.let { BasicText("合集记录共 $it 部", Modifier.padding(top = Guga.rem(0.4f)), style = Guga.song(rsp(1.3f), color = colors.dim), maxLines = 1) }
                         }
                     }
                 }
@@ -180,11 +175,11 @@ private fun MemberRow(no: Int, t: Title) {
 
 
 @Composable
-fun DesktopPerson(id: String, today: Today) {
+fun DesktopPerson(id: String) {
     val data = rememberLoad("person", id) { loadPerson(it, id) }
     val d = data.value
     when {
-        d != null -> PersonBody(d, today)
+        d != null -> PersonBody(d)
         data.error != null -> com.gugaart.ui.desktop.DesktopErrorPage(data.error!!, data::retry)
         else -> DetailMessage { if (data.showSkeleton) LoadingView() }
     }
@@ -214,7 +209,7 @@ fun byDecade(works: List<Work>): List<Pair<String, List<Work>>> {
 
 
 @Composable
-private fun PersonBody(d: PersonData, today: Today) {
+private fun PersonBody(d: PersonData) {
     val graph = LocalGraph.current
     val chrome = LocalChrome.current
     val preset = LocalPreset.current
@@ -238,6 +233,8 @@ private fun PersonBody(d: PersonData, today: Today) {
             Canvas(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.52f).fillMaxHeight()) {
                 val paper = colors.paper
                 drawRect(paper)
+
+                cf.previous?.let { drawCover(it, Framing(0.5f, 0.12f), 1f) }
                 cf.current?.let { drawCover(it, Framing(0.5f, 0.12f), cf.alpha) }
                 drawRect(Brush.horizontalGradient(0f to paper, 0.34f to paper.copy(alpha = 0.3f), 0.6f to Color.Transparent, 1f to Color.Transparent))
                 val h = size.height
@@ -252,13 +249,17 @@ private fun PersonBody(d: PersonData, today: Today) {
                 BasicText(p.name, Modifier.padding(top = Guga.rem(1.6f), bottom = Guga.rem(2.4f)).testTag("d-person-name"), style = Guga.song(rsp(size), FontWeight.Black, lineHeight = rsp(size * 1.1f), letterSpacing = 0.08.em), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val span = d.years
                 val bio = p.overview.ifEmpty {
-                    "服务器上没有这位的简介和生日。下面是从你的片库里数出来的：" + if (one) "目前只收了一部作品。" else listOfNotNull(span?.let { "${it.first} 到 ${it.second} 年，" }, "共 ${works.size} 部", "，身份有${d.roles.replace(" / ", "、")}".takeIf { d.roles.contains("/") }).joinToString("") + "。"
+                    listOfNotNull(
+                        "暂无人物简介。媒体库共收录 ${works.size} 部作品",
+                        span?.takeIf { !one }?.let { (a, b) -> if (a == b) "（$a 年）" else "（$a–$b 年）" },
+                        "，身份包括${d.roles.replace(" / ", "、")}".takeIf { !one && d.roles.contains("/") },
+                    ).joinToString("") + "。"
                 }
                 BasicText(bio, Modifier.widthIn(max = Guga.rem(60f)).testTag(if (p.overview.isEmpty()) "d-person-stats-bio" else "d-person-bio"), style = Guga.song(rsp(1.6f), color = colors.dim, lineHeight = rsp(3.04f)), maxLines = 5, overflow = TextOverflow.Ellipsis)
                 Column(Modifier.padding(vertical = Guga.rem(2.8f)).widthIn(max = Guga.rem(64f))) {
                     Rule(strong = true)
                     Row(Modifier.padding(vertical = Guga.rem(1.8f)), horizontalArrangement = Arrangement.spacedBy(Guga.rem(4f))) {
-                        Stat(works.size.toString(), "片库里的作品")
+                        Stat(works.size.toString(), "媒体库作品")
                         if (!one) {
                             yearSpan(span)?.let { Stat(it, "年份跨度") }
                             averageRating(works)?.let { Stat(it, "平均评分") }
@@ -269,7 +270,7 @@ private fun PersonBody(d: PersonData, today: Today) {
                 }
                 if (one) {
                     val w = works.first().title
-                    DButton("去看《${w.name}》", { graph.open(w.id) }, tag = "d-cta")
+                    DButton("查看《${w.name}》", { graph.open(w.id) }, tag = "d-cta")
                 } else if (works.isNotEmpty()) {
                     BasicText("KNOWN FOR · 评分最高的四部", Modifier.padding(bottom = Guga.rem(1.2f)), style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
                     Row(horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.6f))) {
@@ -287,7 +288,7 @@ private fun PersonBody(d: PersonData, today: Today) {
             val w = works.first()
             val t = w.title
             Column(mark("works").padding(horizontal = m).testTag("d-works")) {
-                DSec("作品", trailing = "片库里只有这一部")
+                DSec("作品", trailing = "媒体库中仅有 1 部")
                 Row(Modifier.fillMaxWidth()) {
                     val press = rememberPressState()
                     Box(Modifier.weight(if (width == DWidth.Xl) 4f else 5f).aspectRatio(16f / 9f).border(1.dp, colors.line).contextClick(t).deskFocusRing(press).pressable(press, label = t.name, onClick = { graph.open(t.id) }).testTag("d-best")) {
@@ -307,11 +308,6 @@ private fun PersonBody(d: PersonData, today: Today) {
                     Column(Modifier.weight(if (width == DWidth.Xl) 8f else 7f)) {
                         if (w.role != null) BasicText(w.role, Modifier.padding(bottom = Guga.rem(1.2f)), style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.spot, letterSpacing = 0.24.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (t.overview.isNotEmpty()) BasicText(Rules.firstSentences(t.overview, 150), style = Guga.song(rsp(1.6f), lineHeight = rsp(3.1f)), maxLines = 6, overflow = TextOverflow.Ellipsis)
-                        Column(Modifier.padding(top = Guga.rem(2.4f))) {
-                            Rule()
-                            EditorNote(MascotLines.pick("person.one", hour = LocalHour.current, seed = p.id.hashCode() + today.day) ?: "片库里暂时只有这一部。", Modifier.padding(vertical = Guga.rem(1.4f)), label = "放映手记", english = "SCREENING NOTES", voice = rememberNoteVoice(), photo = Guga.rem(5.2f))
-                            Rule()
-                        }
                     }
                 }
             }
@@ -333,7 +329,7 @@ private fun PersonBody(d: PersonData, today: Today) {
                         DRow(
                             t.year?.toString() ?: "",
                             t.name,
-                            listOfNotNull(w.role ?: "参演", t.genres.take(2).joinToString(" / ").takeIf { it.isNotEmpty() }, if (t.kind == Kind.Series) t.count?.let { "$it 集" } else t.runtimeSec?.let { Rules.minutes(it) }).joinToString(" · "),
+                            listOfNotNull(w.role ?: "出演", t.genres.take(2).joinToString(" / ").takeIf { it.isNotEmpty() }, if (t.kind == Kind.Series) t.count?.let { "$it 集" } else t.runtimeSec?.let { Rules.minutes(it) }).joinToString(" · "),
                             { graph.open(t.id) },
                             leadWidth = 5.6f,
                             context = t,
@@ -345,7 +341,7 @@ private fun PersonBody(d: PersonData, today: Today) {
                 }
             }
         }
-        DEnd("${p.name} · 片库里 ${works.size} 部", Modifier.padding(horizontal = m))
+        DEnd("${p.name} · 媒体库中 ${works.size} 部", Modifier.padding(horizontal = m))
     }
 }
 

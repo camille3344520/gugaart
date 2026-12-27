@@ -106,11 +106,11 @@ fun TvBoxPhoneLive(today: Today) {
         if (config == null || groups != null || config.lives.isEmpty()) return@LaunchedEffect
         error = null
         groups = try {
-            withTimeoutOrNull(20_000) { TvBoxLives.load(sub.id, index) } ?: run { error = "直播源没有回应"; null }
+            withTimeoutOrNull(20_000) { TvBoxLives.load(sub.id, index) } ?: run { error = "直播源无响应"; null }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = tvboxPlainError(e.message, "直播源打不开")
+            error = tvboxPlainError(e.message, "无法访问直播源")
             null
         }
     }
@@ -126,15 +126,20 @@ fun TvBoxPhoneLive(today: Today) {
             head = {
                 when {
                     config == null -> LoadingView(seed = today.day)
-                    config.lives.isEmpty() -> StateView("tvbox-live-none", "摊手", "这个订阅没有直播源", null)
+                    config.lives.isEmpty() -> StateView("tvbox-live-none", "摊手", "此订阅没有直播源", null)
                     else -> {
                         if (config.lives.size > 1) Row(Modifier.fillMaxWidth().meltingRail().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for ((i, l) in config.lives.withIndex()) Chip(l.name, i == index, { index = i })
                         }
+
+                        val next = nextLiveSource(index, config.lives.size)
+                        val nextWord = NEXT_LIVE_SOURCE.takeIf { next != null }
                         when {
-                            gs == null && error != null -> StateView("tvbox-live-error", "摊手", "直播源没打开", error, action = "再试一次", onAction = { attempt++ })
+                            gs == null && error != null ->
+                                StateView("tvbox-live-error", "摊手", "直播源加载失败", error, action = "重试", onAction = { attempt++ }, second = nextWord, onSecond = { next?.let { index = it } })
                             gs == null -> LoadingView(seed = today.day)
-                            cur == null -> StateView("tvbox-live-empty", "摊手", "这个直播源是空的", null)
+
+                            cur == null -> StateView("tvbox-live-empty", "摊手", "直播源暂无频道", null, action = "重试", onAction = { groups = null; attempt++ }, second = nextWord, onSecond = { next?.let { index = it } })
                             else -> {
                                 PhoneTabs(gs.mapIndexed { i, x -> "${x.name}（${x.channels.size}）" to (x === cur) }) { group = it }
                                 Rule(strong = true)

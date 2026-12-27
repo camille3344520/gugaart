@@ -41,18 +41,21 @@ internal fun macEngines(window: () -> ComposeWindow?, userAgent: String?, log: (
         override suspend fun shutdown() = mpv.shutdown()
         override val pictureInPicture get() = mpv.pictureInPicture
 
-        private val pipBinder = BindOnce<com.gugugaga.app.player.PlayController> { controller ->
+        private val pipBinder = BindOnce<com.gugaart.ui.player.PlaySession> { session ->
+            val controller = session.controller
+
+            fun ui(block: () -> Unit) = javax.swing.SwingUtilities.invokeLater(block)
             mpv.pictureInPicture?.playback = object : PipPlayback {
                 override val paused: Boolean get() = controller.snapshot.value.paused
-                override fun play() = controller.play()
+                override fun play() = ui { session.play() }
                 override fun pause() = controller.pause()
                 override val positionMs: Double get() = controller.clock.value.positionMs
                 override val durationMs: Double? get() = controller.clock.value.durationMs.takeIf { it > 0 }
                 override val rate: Double get() = controller.clock.value.rate
-                override fun seekTo(ms: Double) = controller.seekTo(ms)
+                override fun seekTo(ms: Double) = ui { session.seekTo(ms) }
             }
         }
-        override fun bindPipPlayback(controller: com.gugugaga.app.player.PlayController) = pipBinder.call(controller)
+        override fun bindPipPlayback(play: com.gugaart.ui.player.PlaySession) = pipBinder.call(play)
         override fun pipReport(): Map<String, Any?>? = mpv.pictureInPicture?.report()?.let { r ->
             mapOf(
                 "active" to r.active, "enterMs" to r.enterMs, "frames" to r.frames, "maxGapMs" to r.maxGapMs,

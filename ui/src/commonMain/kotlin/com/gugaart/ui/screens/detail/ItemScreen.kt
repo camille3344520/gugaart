@@ -106,7 +106,7 @@ fun ItemScreen(id: String, day: Int) {
         t.kind == Kind.Person -> PersonScreen(t.id)
         t.kind == Kind.Movie -> MoviePhone(t, day, full = item.value != null)
         t.kind == Kind.BoxSet -> com.gugaart.ui.screens.sets.SetScreen(t, day)
-        else -> DetailShell(t.name, { graph.nav.backOrHome() }) { com.gugaart.ui.components.StateView("state-coming", "摆稿纸", "这一场还在筹备", "这一种条目敬请期待。") }
+        else -> DetailShell(t.name, { graph.nav.backOrHome() }) { com.gugaart.ui.components.StateView("state-coming", "摆稿纸", "无法显示", "暂不支持此类型的内容") }
     }
 }
 
@@ -238,7 +238,7 @@ fun SeriesPhone(head: SeriesHead, day: Int, full: Boolean = true) {
                 Rule(Modifier.padding(top = 18.dp).typeset(6))
                 val note = seriesNote(head, hour, day)
                 if (editorNoteShown(note)) {
-                    EditorNote(note, Modifier.padding(vertical = 14.dp).typeset(7), label = "看点", english = "HIGHLIGHTS", voice = voice, photo = 46.dp)
+                    EditorNote(note, Modifier.padding(vertical = 14.dp).typeset(7), label = "观看进度", english = "PROGRESS", voice = voice, photo = 46.dp)
                     Rule()
                 }
 
@@ -248,7 +248,7 @@ fun SeriesPhone(head: SeriesHead, day: Int, full: Boolean = true) {
                     "分集",
                     "EPISODES",
                     Modifier.padding(top = 26.dp).typeset(8),
-                    trailing = seasonTally(season.takeIf { head.seasons.isNotEmpty() }, slice?.value?.total)?.let { if (many) "$it ▾" else it },
+                    trailing = seasonTally(season.takeIf { head.seasons.isNotEmpty() }, slice?.value?.total, slice?.value?.unaired ?: 0)?.let { if (many) "$it ▾" else it },
                     onTrailing = if (many) ({ volumesOpen = !volumesOpen }) else null,
                 )
 
@@ -292,7 +292,7 @@ fun SeriesPhone(head: SeriesHead, day: Int, full: Boolean = true) {
                         Skeleton(Modifier.padding(vertical = 14.dp).fillMaxWidth().height(58.dp))
                         Rule()
                     }
-                    episodes.isEmpty() -> BasicText(if ((slice?.value?.total ?: 0) > 0) "分集未加载" else "没有分集", Modifier.padding(vertical = 24.dp), style = Guga.song(type.caption, color = colors.dim))
+                    episodes.isEmpty() -> BasicText(if ((slice?.value?.total ?: 0) > 0) "分集未加载" else "暂无分集", Modifier.padding(vertical = 24.dp), style = Guga.song(type.caption, color = colors.dim))
                     else -> for (e in episodes) {
                         val n = e.episodeNo ?: 0
 
@@ -311,7 +311,7 @@ fun SeriesPhone(head: SeriesHead, day: Int, full: Boolean = true) {
                             download = { com.gugaart.ui.download.EpisodeDownloadCell(e) },
                             onTick = {
                                 graph.togglePlayed(chrome, e.id, played)
-                                voice.say(MascotLines.pick(if (played) "played.off" else "played.on", LineFacts(ep = n, next = n + 1), hour, e.id.hashCode() + day))
+                                voice.say(MascotLines.pick(if (played) "played.off" else "played.on", LineFacts(ep = e.episodeNo), hour, e.id.hashCode() + day))
                             },
                         )
                         Rule()
@@ -444,11 +444,14 @@ fun MoviePhone(movie: Title, day: Int, full: Boolean = true) {
 
 
                 TrackPickerGroup(sources, picks, { sheet = it }, Modifier.padding(top = 18.dp).typeset(4))
-                Overview(Rules.fold(movie.overview, PHONE_FOLD_CHARS), Modifier.padding(top = 18.dp).typeset(5, line))
-                Rule(Modifier.padding(top = 18.dp).typeset(8))
+
+                if (movie.overview.isNotEmpty()) {
+                    Overview(Rules.fold(movie.overview, PHONE_FOLD_CHARS), Modifier.padding(top = 18.dp).typeset(5, line))
+                    Rule(Modifier.padding(top = 18.dp).typeset(8))
+                }
                 val note = movieNote(movie, hour, day)
                 if (editorNoteShown(note)) {
-                    EditorNote(note, Modifier.padding(vertical = 14.dp).typeset(9), label = "看点", english = "HIGHLIGHTS", voice = voice, photo = 46.dp)
+                    EditorNote(note, Modifier.padding(vertical = 14.dp).typeset(9), label = "观看进度", english = "PROGRESS", voice = voice, photo = 46.dp)
                     Rule()
                 }
 

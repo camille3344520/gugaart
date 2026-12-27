@@ -69,6 +69,7 @@ import com.gugaart.ui.components.IssueOdometer
 import com.gugaart.ui.components.Kicker
 import com.gugaart.ui.components.Masthead
 import com.gugaart.ui.components.OfflineBar
+import com.gugaart.ui.components.OnNewFront
 import com.gugaart.ui.components.PageDots
 import com.gugaart.ui.components.PosterCard
 import com.gugaart.ui.components.PrimaryButton
@@ -77,6 +78,7 @@ import com.gugaart.ui.components.SealSlot
 import com.gugaart.ui.components.SectionHeader
 import com.gugaart.ui.components.TextLink
 import com.gugaart.ui.components.TitleLogo
+import com.gugaart.ui.components.backToStart
 import com.gugaart.ui.components.rememberCoverFlowState
 import com.gugaart.ui.components.spot
 import com.gugaart.ui.data.Framing
@@ -86,6 +88,7 @@ import com.gugaart.ui.data.Title
 import com.gugaart.ui.mascot.EditorNote
 import com.gugaart.ui.mascot.LocalHour
 import com.gugaart.ui.mascot.MascotLines
+import com.gugaart.ui.mascot.editorNoteShown
 import com.gugaart.ui.mascot.rememberNoteVoice
 import com.gugaart.ui.screens.LocalChrome
 import com.gugaart.ui.screens.ReportScroll
@@ -243,7 +246,7 @@ fun HomePhone(data: HomeData, volume: Int, date: String, day: Int, offline: Bool
                                 })
                                 SealSlot(fav)
                                 Spacer(Modifier.weight(1f))
-                                BasicText(Rules.remaining(issue.progress, issue.runtimeSec)?.takeIf { issue.progress > 0f } ?: Rules.progressLabel(issue.progress, issue.runtimeSec, phone = true), style = Guga.note(type.caption, colors.dim), maxLines = 1)
+                                BasicText(Rules.remaining(issue.progress, issue.runtimeSec)?.takeIf { issue.progress > 0f } ?: Rules.progressLabel(issue.progress, issue.runtimeSec, phone = true, played = issue.played), style = Guga.note(type.caption, colors.dim), maxLines = 1)
                             }
                         }
                     }
@@ -266,6 +269,11 @@ fun HomePhone(data: HomeData, volume: Int, date: String, day: Int, offline: Bool
                     scope.launch { scroll.animateScrollTo((lineupTop[0] - under).coerceAtLeast(0)) }
                 }
             }
+
+
+            val notes = remember(covers, data.arrivals, hour, day) { covers.map { coverNote(it, data.arrivals, hour, day) } }
+            val note = notes.getOrNull(flow.settled)
+            val noteShown = issue != null && editorNoteShown(notes.firstOrNull { it != null })
             for ((n, id) in rows.withIndex()) androidx.compose.runtime.key(id) {
                 val top = if (n == 0) 4.dp else dimens.sectionGap
                 if (id == HomeRows.RESUME) {
@@ -277,7 +285,9 @@ fun HomePhone(data: HomeData, volume: Int, date: String, day: Int, offline: Bool
                         trailing = "全部 ${data.resumeTotal} 条  →",
                         onTrailing = { graph.nav.navigate(Route.History()) },
                     )
-                    Row(Modifier.padding(top = 10.dp).meltingRail().padding(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(HomePhoneSpec.CARD_GAP)) {
+                    val rail = rememberScrollState()
+                    OnNewFront(remember(data.resume) { data.resume.map { it.id } }) { rail.backToStart() }
+                    Row(Modifier.padding(top = 10.dp).meltingRail(rail).padding(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(HomePhoneSpec.CARD_GAP)) {
                         for (t in data.resume) ResumeCard(t, HomePhoneSpec.CARD) { graph.open(t.seriesId ?: t.id) }
                     }
                 }
@@ -290,9 +300,9 @@ fun HomePhone(data: HomeData, volume: Int, date: String, day: Int, offline: Bool
                     }
                 }
 
-                if (n == 0 && issue != null) EditorNote(coverNote(issue, hour, day), Modifier.padding(horizontal = dimens.margin).padding(top = 24.dp), voice = voice)
+                if (n == 0 && noteShown) EditorNote(note, Modifier.padding(horizontal = dimens.margin).padding(top = 24.dp), voice = voice)
             }
-            if (rows.isEmpty() && issue != null) EditorNote(coverNote(issue, hour, day), Modifier.padding(horizontal = dimens.margin).padding(top = 24.dp), voice = voice)
+            if (rows.isEmpty() && noteShown) EditorNote(note, Modifier.padding(horizontal = dimens.margin).padding(top = 24.dp), voice = voice)
             EndOfPage(seed = day)
 
             Spacer(Modifier.height(150.dp + dimens.tabLift))

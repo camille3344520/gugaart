@@ -157,7 +157,7 @@ class IosDownloadHost(dir: String) : DownloadHost {
         if (UIApplication.sharedApplication.applicationState != UIApplicationState.UIApplicationStateActive) return
         val scheduler = BGTaskScheduler.sharedScheduler
         val rows = Downloads.rows.value
-        val (title, subtitle) = notificationText(rows) ?: rows.firstOrNull { it.entry.status == DlStatus.Queued }?.let { it.entry.displayName to "排队" } ?: return
+        val (title, subtitle) = notificationText(rows) ?: rows.firstOrNull { it.entry.status == DlStatus.Queued }?.let { it.entry.displayName to "排队中" } ?: return
         val request = BGContinuedProcessingTaskRequest(CONTINUED_TASK_ID, title, subtitle)
 
         request.strategy = BGContinuedProcessingTaskRequestSubmissionStrategy.BGContinuedProcessingTaskRequestSubmissionStrategyFail

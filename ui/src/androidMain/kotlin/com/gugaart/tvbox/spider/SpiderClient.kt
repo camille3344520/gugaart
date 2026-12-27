@@ -68,7 +68,7 @@ class SpiderClient(context: Context) : TvBoxSpiderTransport {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder) {
             if (!current()) return
             val m = Messenger(binder)
-            runCatching { binder.linkToDeath({ died("爬虫进程退出了") }, 0) }
+            runCatching { binder.linkToDeath({ died("爬虫进程已退出") }, 0) }
             runCatching { m.send(Message.obtain(null, SpiderIpc.MSG_HELLO).apply { replyTo = incoming }) }
             val ws = synchronized(lock) {
                 service = m
@@ -78,9 +78,9 @@ class SpiderClient(context: Context) : TvBoxSpiderTransport {
             Log.i(TAG, "connected to :spider")
         }
 
-        override fun onServiceDisconnected(name: ComponentName?) = died("爬虫进程断开了")
+        override fun onServiceDisconnected(name: ComponentName?) = died("爬虫进程已断开")
 
-        override fun onBindingDied(name: ComponentName?) = died("爬虫进程的绑定失效了")
+        override fun onBindingDied(name: ComponentName?) = died("爬虫进程绑定已失效")
 
         override fun onNullBinding(name: ComponentName?) = died("爬虫进程拒绝绑定")
 
@@ -123,7 +123,7 @@ class SpiderClient(context: Context) : TvBoxSpiderTransport {
                 try {
                     m.send(msg)
                 } catch (e: Exception) {
-                    onDied("发不过去：${e.message}")
+                    onDied("请求发送失败：${e.message}")
                     throw TvBoxSpiderException("爬虫进程已退出", e)
                 }
                 reply.await().also { synchronized(timeoutLock) { timeoutGuard.onSuccess() } }
@@ -142,9 +142,9 @@ class SpiderClient(context: Context) : TvBoxSpiderTransport {
             val shouldKill = synchronized(timeoutLock) { timeoutGuard.onTimeout(call.method) }
             if (shouldKill) {
                 Log.w(TAG, "$KILL_AFTER_TIMEOUTS non-search timeouts without recent success: killing :spider")
-                killAndFail("爬虫进程超时已重置")
+                killAndFail("爬虫进程超时，已重置")
             }
-            throw TvBoxSpiderException("爬虫 ${timeoutMs / 1000} 秒没有回答（${call.spec.siteKey} ${call.method}）")
+            throw TvBoxSpiderException("爬虫 ${timeoutMs / 1000} 秒无响应（${call.spec.siteKey} ${call.method}）")
         } finally {
             pending.remove(id)
         }
@@ -166,7 +166,7 @@ class SpiderClient(context: Context) : TvBoxSpiderTransport {
         if (!ok) {
             connection = null
             runCatching { app.unbindService(c) }
-            throw TvBoxSpiderException("拉不起爬虫进程（bindService 失败）")
+            throw TvBoxSpiderException("无法启动爬虫进程（bindService 失败）")
         }
     }
 
@@ -181,7 +181,7 @@ class SpiderClient(context: Context) : TvBoxSpiderTransport {
                 val data = msg.data
                 val id = data.getLong(SpiderIpc.KEY_ID)
                 val text = data.getString(SpiderIpc.KEY_REPLY) ?: data.getString(SpiderIpc.KEY_FILE)?.let { readSpill(it) }
-                val reply = text?.let { runCatching { SpiderReply.decode(it) }.getOrNull() } ?: SpiderReply.failure("爬虫的回答读不出来")
+                val reply = text?.let { runCatching { SpiderReply.decode(it) }.getOrNull() } ?: SpiderReply.failure("无法解析爬虫返回的数据")
                 if (reply.dialogOpen) setDialogOpen(true)
                 pending[id]?.complete(reply)
             }

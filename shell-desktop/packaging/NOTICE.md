@@ -20,6 +20,12 @@
   - LGPL-2.1+ / GPL-2.0+、ISC、LGPL-2.1+、BSD-2-Clause；
   - 源码见各上游：https://ffmpeg.org/ 、https://github.com/libass/libass 、https://code.videolan.org/videolan/libplacebo 。
 
+同一目录里还有一个不是 mpv 项目的文件，由 mpv 的 Windows 构建附带，原样分发：
+
+| 文件 | 许可证 | 说明 |
+|---|---|---|
+| d3dcompiler_43.dll | 微软可再发行组件（闭源，不属于 GPL 授权范围） | Direct3D 着色器编译器，© Microsoft Corporation，带微软的数字签名；文件属性中的原名为 `d3dcompiler_47.dll`，版本 10.0.18362.1 |
+
 ## macOS：随包的 libmpv（MPVKit 1.0.0，GPL 构建）
 
 macOS 应用在 `Contents/app/resources/libmpv/libmpv.dylib` 带**一个**动态库：把 MPVKit 1.0.0（GPL 构建）各仓库正式发布的静态库链在一起，
@@ -100,20 +106,27 @@ Windows / macOS / 安卓 / iPhone（带播放内核的包）带的是同一份�
 |---|---|
 | Java 运行时（Eclipse Temurin / OpenJDK，jlink 裁剪），在 `runtime/` | GPL-2.0 with the Classpath Exception |
 | macOS：运行时 `Contents/runtime/Contents/Home/lib/` 里随带的图形库（构建机的 OpenJDK 依赖它们）：FreeType、HarfBuzz、GLib、Graphite2、Brotli、gettext 的 libintl、PCRE2、libpng、libjpeg-turbo、Little CMS 2、GIFLIB | FreeType License 或 GPL-2.0；MIT（HarfBuzz、Brotli、Little CMS 2、GIFLIB）；LGPL-2.1-or-later（GLib、libintl、Graphite2 亦可 MPL-2.0 / GPL-2.0）；BSD-3-Clause（PCRE2）；libpng License；IJG / BSD-3-Clause（libjpeg-turbo）。源码见各项目官网 |
-| Kotlin 标准库、kotlinx.coroutines / serialization | Apache-2.0 |
+| Kotlin 标准库、kotlinx.coroutines / serialization / io / atomicfu | Apache-2.0 |
 | Compose Multiplatform、Skiko（Skia 绑定） | Apache-2.0（Skia：BSD-3-Clause） |
+| ICU 数据（Windows 的 `app/icudtl.dat`，随 Skiko 附带；© Unicode, Inc.；<https://www.unicode.org/license.txt>） | Unicode-3.0 |
 | Ktor client、OkHttp、Okio | Apache-2.0 |
+| SLF4J API（Ktor 使用的日志接口；Copyright (c) 2004-2022 QOS.ch Sarl (Switzerland)；<https://www.slf4j.org>） | MIT |
 | JNA | Apache-2.0 或 LGPL-2.1-or-later（双许可） |
-| Coil、Kermit、multiplatform-settings、Kyant backdrop / shapes | Apache-2.0 |
+| JetBrains annotations、JBR API、JSpecify | Apache-2.0 |
+| Kyant backdrop / shapes（<https://github.com/Kyant0/AndroidLiquidGlass>） | Apache-2.0 |
 | 液态玻璃着色器（移植自 liquid_glass_widgets、liquid_glass_renderer：上游 designsystem 的玻璃材质与着色器；Copyright (c) 2024–2026 Sebastian Degenaar；Copyright 2025 Tim Lehmann for whynotmake.it） | MIT |
 | MeiamSubtitles（字幕搜索：迅雷 CID / 射手哈希的算法、两家接口的用法、下载内容的解码与校验，移植成 Kotlin 并有改动；Copyright Meiam；<https://github.com/91270/MeiamSubtitles> 提交 b0427939） | Apache-2.0（原文 `third_party/meiamsub/LICENSE`） |
 | OpenCC 繁简字表（片库搜索：把繁体折成简体再比；取 OpenCC `TSCharacters` 的单字、第一个候选，改写成 Kotlin 常量；<https://github.com/BYVoid/OpenCC>） | Apache-2.0（原文 `third_party/opencc/LICENSE`） |
+| opencc-js 繁简字表（弹幕匹配：上游 `:danmaku` 的 `T2sTable.kt`；1.4.2，只留单字，改写成 Kotlin 常量；Copyright (c) 2020-2021 The nk2028 Project；<https://github.com/nk2028/opencc-js>） | MIT（字表数据来自 OpenCC：Apache-2.0）（原文 `third_party/opencc-js/LICENSE`、`third_party/opencc/LICENSE`） |
 | Unicode CLDR 拼音数据（片库搜索的全拼表：ICU `Han-Latin` 转写的每字主读音，去掉声调；© Unicode, Inc.） | Unicode-3.0（Unicode License V3，原文 `third_party/unicode/LICENSE`） |
+| 二维码生成 QR Code generator（移植成 Kotlin；Copyright (c) Project Nayuki；<https://www.nayuki.io/page/qr-code-generator-library>） | MIT |
 | Lucide 图标（矢量路径） | ISC |
 | 思源宋体子集 Noto Serif SC（界面字体） | SIL Open Font License 1.1（`third_party/fonts/noto-serif-sc/OFL.txt`） |
-| 思源黑体子集 Noto Sans SC（iOS 内嵌字幕字体） | SIL Open Font License 1.1（`third_party/fonts/noto-sans-sc/OFL.txt`） |
+| 思源黑体子集 Noto Sans SC（弹幕字体 Medium；iOS 另有内嵌字幕字体 Regular） | SIL Open Font License 1.1（`third_party/fonts/noto-sans-sc/OFL.txt`） |
+| 霞鹜文楷子集 LXGW WenKai（弹幕字体 Medium 1.530；<https://github.com/lxgw/LxgwWenKai>） | SIL Open Font License 1.1 · Copyright 2021-2026 LXGW；Copyright 2020 The Klee Project Authors |
+| 得意黑子集 Smiley Sans（弹幕字体 2.0.1；<https://github.com/atelier-anchor/smiley-sans>） | SIL Open Font License 1.1 · Copyright (c) 2022-2024 atelierAnchor |
 | 站酷快乐体 ZCOOL KuaiLe（字幕 / 弹幕字体，选用时下载，不随包） | SIL Open Font License 1.1 · Copyright 2018 The ZCOOL KuaiLe Project Authors · 来源 github.com/google/fonts `ofl/zcoolkuaile` |
 
-> 应用里「设置 › 关于 › 开源许可」列的是同一份内容（`ui/…/screens/settings/OpenSourceLicenses.kt`，单测逐行对这里的表）；改一边要改另一边。
+> 应用里「设置 › 系统 › 开源许可」列的是同一份内容（`ui/…/screens/settings/OpenSourceLicenses.kt`，单测逐行对这里的表）；改一边要改另一边。
 
 > 这是善意的声明，不是法律意见。向第三方分发前，请再核对所带 mpv 构建的许可证。

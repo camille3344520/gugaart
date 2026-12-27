@@ -18,7 +18,7 @@ import org.jetbrains.compose.resources.ExperimentalResourceApi
 enum class ShaderPreset(val id: String, val label: String, val note: String?, val files: List<String>) {
     Off("off", "关", null, emptyList()),
     Anime4kA(
-        "anime4k-a", "Anime4K 模式 A", "较吃显卡",
+        "anime4k-a", "Anime4K 模式 A", "GPU 占用较高",
         listOf(
             "Anime4K/Anime4K_Clamp_Highlights.glsl",
             "Anime4K/Anime4K_Restore_CNN_VL.glsl",
@@ -29,7 +29,7 @@ enum class ShaderPreset(val id: String, val label: String, val note: String?, va
         ),
     ),
     Anime4kB(
-        "anime4k-b", "Anime4K 模式 B", "较吃显卡",
+        "anime4k-b", "Anime4K 模式 B", "GPU 占用较高",
         listOf(
             "Anime4K/Anime4K_Clamp_Highlights.glsl",
             "Anime4K/Anime4K_Restore_CNN_Soft_VL.glsl",
@@ -40,7 +40,7 @@ enum class ShaderPreset(val id: String, val label: String, val note: String?, va
         ),
     ),
     Anime4kC(
-        "anime4k-c", "Anime4K 模式 C", "较吃显卡",
+        "anime4k-c", "Anime4K 模式 C", "GPU 占用较高",
         listOf(
             "Anime4K/Anime4K_Clamp_Highlights.glsl",
             "Anime4K/Anime4K_Upscale_Denoise_CNN_x2_VL.glsl",

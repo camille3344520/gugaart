@@ -33,6 +33,7 @@ import com.gugaart.ui.components.SheetHost
 import com.gugaart.ui.components.SlipHeader
 import com.gugaart.ui.components.TextLink
 import com.gugaart.ui.components.progressLine
+import com.gugaart.ui.data.upstreamText
 import com.gugaart.ui.mascot.LocalGugaPrefs
 import com.gugaart.ui.mascot.MascotPoseNamed
 import com.gugaart.ui.theme.Guga
@@ -92,15 +93,15 @@ fun extraView(state: UpdateState, dismissed: Int, ignored: Int = 0): ExtraView? 
 
         if (!forced && phase == ExtraPhase.Offer && ignored != 0 && r.versionCode == ignored) return null
         val meta = listOfNotNull(size?.takeIf { it > 0 }?.let(::megabytes), r.publishedAt.take(10).takeIf { it.length == 10 }, "签名已校验").joinToString(" · ")
-        return ExtraView(r.version, forced, phase, meta, noteLines(releaseNotesText(r.notes), if (forced) 2 else 4), done, total, message)
+        return ExtraView(r.version, forced, phase, meta, noteLines(upstreamText(releaseNotesText(r.notes)), if (forced) 2 else 4), done, total, message)
     }
     return when (state) {
-        is UpdateState.Available -> view(state.release, state.forced, ExtraPhase.Offer, state.asset.size, message = if (state.mobileData) "现在是移动网络，更新会用流量。" else null)
+        is UpdateState.Available -> view(state.release, state.forced, ExtraPhase.Offer, state.asset.size, message = if (state.mobileData) "当前为移动网络，更新将消耗流量" else null)
         is UpdateState.Downloading -> view(state.release, state.forced, ExtraPhase.Downloading, state.total, state.done, state.total)
         is UpdateState.Downloaded -> view(state.release, state.forced, ExtraPhase.Ready, state.asset.size)
         is UpdateState.Installing -> view(state.release, state.forced, ExtraPhase.Installing)
         is UpdateState.NeedsPermission -> view(state.release, state.forced, ExtraPhase.Permission)
-        is UpdateState.Failed -> state.release?.let { view(it, state.forced, ExtraPhase.Failed, message = state.message) }
+        is UpdateState.Failed -> state.release?.let { view(it, state.forced, ExtraPhase.Failed, message = upstreamText(state.message)) }
         else -> null
     }
 }
@@ -183,7 +184,7 @@ fun UpdateExtra() {
 
 
 
-const val DMG_NOTE = "下载的是 .dmg：打开后把「咕咕嘎嘎」拖进「应用程序」替换旧的"
+const val DMG_NOTE = "打开 .dmg，将「咕咕嘎嘎」拖入「应用程序」替换旧版本"
 
 
 fun releasePage(version: String): String = "https://github.com/${com.gugaart.ui.update.GithubUpdate.REPO}/releases/tag/v$version"
@@ -195,7 +196,7 @@ private fun releaseCodeOf(state: UpdateState): Int = when (state) {
 }
 
 
-const val SIDELOAD_HINT = "在 GitHub 发布页下载 .ipa，用自签工具覆盖安装"
+const val SIDELOAD_HINT = "在 GitHub 发布页下载 .ipa，使用自签工具覆盖安装"
 
 
 
@@ -207,22 +208,23 @@ fun ExtraSlip(view: ExtraView, permissionHint: Boolean, onUpdate: () -> Unit, on
     val colors = Guga.colors
     val canDismiss = !view.forced || sideload
     SheetHost(if (canDismiss) onLater else null, tag = "update-extra") {
-        SlipHeader("号外", "EXTRA · ${if (view.forced) "必须更新" else "新版本"}", "No. ${view.version}")
+        SlipHeader("更新", "UPDATE · ${if (view.forced) "必须更新" else "新版本"}", "No. ${view.version}")
         Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 val head = when {
-                    view.phase == ExtraPhase.Ready -> "下好了，\n现在安装？"
-                    view.phase == ExtraPhase.Failed -> "这一版\n没下好"
-                    view.forced -> "这一版\n要先更新"
-                    else -> "${view.version}\n到了"
+                    view.phase == ExtraPhase.Ready -> "下载完成\n是否安装？"
+
+                    view.phase == ExtraPhase.Failed -> "更新\n未完成"
+                    view.forced -> "需要更新\n才能使用"
+                    else -> "新版本\n${view.version}"
                 }
                 BasicText(head, style = Guga.song(34.sp, FontWeight.Black, lineHeight = 42.sp), maxLines = 2)
                 val sub = when {
                     sideload -> listOfNotNull(SIDELOAD_HINT, view.meta.takeIf { it.isNotEmpty() }).joinToString("\n")
                     view.phase == ExtraPhase.Failed -> view.message
-                    permissionHint -> "在系统设置里允许「咕咕嘎嘎」安装应用"
+                    permissionHint -> "请在系统设置中允许「咕咕嘎嘎」安装应用"
                     view.phase == ExtraPhase.Permission -> "需要允许安装更新"
-                    view.forced && view.phase == ExtraPhase.Offer -> if (dmg) "这一版不能再用了。$DMG_NOTE。" else "这一版不能再用了。登录和设置会保留。"
+                    view.forced && view.phase == ExtraPhase.Offer -> if (dmg) "当前版本已停止支持。$DMG_NOTE。" else "当前版本已停止支持。更新后保留登录和设置。"
                     dmg && (view.phase == ExtraPhase.Offer || view.phase == ExtraPhase.Ready) ->
                         listOfNotNull(view.meta.takeIf { it.isNotEmpty() }, DMG_NOTE, view.message).joinToString("\n")
                     else -> listOfNotNull(view.meta.takeIf { it.isNotEmpty() }, view.message).joinToString("\n")
@@ -251,20 +253,20 @@ fun ExtraSlip(view: ExtraView, permissionHint: Boolean, onUpdate: () -> Unit, on
         Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
             val (label, enabled) = if (sideload) "打开发布页" to true else when (view.phase) {
                 ExtraPhase.Offer -> (if (dmg) "下载安装包" else "下载并安装") to true
-                ExtraPhase.Downloading -> "下载中……" to false
-                ExtraPhase.Ready -> (if (dmg) "打开安装包" else "现在安装") to true
-                ExtraPhase.Installing -> (if (dmg) "正在打开……" else "正在安装……") to false
-                ExtraPhase.Permission -> "去允许" to true
-                ExtraPhase.Failed -> "再试一次" to true
+                ExtraPhase.Downloading -> "正在下载…" to false
+                ExtraPhase.Ready -> (if (dmg) "打开安装包" else "立即安装") to true
+                ExtraPhase.Installing -> (if (dmg) "正在打开…" else "正在安装…") to false
+                ExtraPhase.Permission -> "前往设置" to true
+                ExtraPhase.Failed -> "重试" to true
             }
             PrimaryButton(label, onUpdate, Modifier.testTag("update-go"), icon = GuguIcon.Download.takeIf { view.phase == ExtraPhase.Offer && !sideload }, enabled = enabled)
 
             if (canDismiss) {
-                if (view.phase == ExtraPhase.Offer && onIgnore != null) TextLink("忽略这一版", onIgnore, Modifier.testTag("update-ignore"), color = colors.dim)
+                if (view.phase == ExtraPhase.Offer && onIgnore != null) TextLink("忽略此版本", onIgnore, Modifier.testTag("update-ignore"), color = colors.dim)
                 TextLink(
                     if (sideload) "稍后" else when (view.phase) {
-                        ExtraPhase.Downloading -> "放到后台"
-                        ExtraPhase.Ready -> "下次打开再装"
+                        ExtraPhase.Downloading -> "后台下载"
+                        ExtraPhase.Ready -> "下次启动时安装"
                         else -> "稍后"
                     },
                     onLater,

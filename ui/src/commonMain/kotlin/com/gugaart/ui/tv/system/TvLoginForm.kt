@@ -2,8 +2,6 @@ package com.gugaart.ui.tv.system
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,6 +67,8 @@ import com.gugaart.ui.screens.login.userGlyph
 import com.gugaart.ui.components.typingTarget
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.tv.TvFocusKind
+import com.gugaart.ui.tv.TvFocusSpec
+import com.gugaart.ui.tv.TvScrollColumn
 import com.gugaart.ui.tv.detail.LocalTvGroups
 import com.gugaart.ui.tv.detail.TvActionButton
 import com.gugaart.ui.tv.detail.TvBlockFocus
@@ -247,9 +247,9 @@ fun TvLoginForm(model: LoginModel, form: TvFormState) {
 
     TvGroup("form", fields, horizontal = false, default = tvFormDefault(model.step, model.username))
 
-    Column(Modifier.width(if (form.kbd) TvFormSpec.LEFT_W_KBD else TvFormSpec.LEFT_W).verticalScroll(rememberScrollState()).testTag("tv-login-form")) {
+    TvScrollColumn(Modifier.width(if (form.kbd) TvFormSpec.LEFT_W_KBD else TvFormSpec.LEFT_W).testTag("tv-login-form")) {
         if (adding && model.discovered.isNotEmpty()) {
-            TvSecHead("这个网络里的服务器", "ON THIS NETWORK", Modifier.padding(bottom = 8.dp), small = true)
+            TvSecHead("局域网中的服务器", "ON THIS NETWORK", Modifier.padding(bottom = 8.dp), small = true)
             TvGroup("discovered", model.discovered.indices.map { "disc-$it" }, horizontal = false)
             for ((i, s) in model.discovered.withIndex()) {
                 TvBlockFocus(
@@ -318,7 +318,7 @@ fun TvLoginForm(model: LoginModel, form: TvFormState) {
         Spacer(Modifier.height(12.dp))
         TvInputField(
             TvFormKeys.PASS, "密码", model.password, { model.password = it }, form,
-            placeholder = "没有密码就留空",
+            placeholder = "无密码可留空",
             keyboardType = KeyboardType.Password, ime = ImeAction.Done, mask = !form.show,
             error = model.badPassword,
             onIme = { imeNext(TvFormKeys.PASS) }, onLeave = { leave(TvFormKeys.PASS, it) },
@@ -341,7 +341,7 @@ fun TvLoginForm(model: LoginModel, form: TvFormState) {
             }
         }
         TvGroup("form-act", listOf(TvFormKeys.GO, TvFormKeys.SHOW, TvFormKeys.KBD))
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
             TvActionButton(TvFormKeys.GO, if (model.busy || model.probing) "登录中" else "登录", ::submit, icon = GuguIcon.LogIn, primary = true)
             TvActionButton(TvFormKeys.SHOW, if (form.show) "隐藏密码" else "显示密码", { form.show = !form.show })
             TvActionButton(TvFormKeys.KBD, if (form.kbd) "收起键盘" else "遥控器键盘", {
@@ -361,7 +361,7 @@ fun TvLoginForm(model: LoginModel, form: TvFormState) {
         }
         val accounts = model.target?.accounts.orEmpty().takeIf { !adding }.orEmpty()
         if (accounts.isNotEmpty()) {
-            TvSecHead("这台服务器上的账号", "SAVED", Modifier.padding(top = 34.dp), small = true)
+            TvSecHead("此服务器的账号", "SAVED", Modifier.padding(top = 34.dp), small = true)
             TvGroup("accounts", accounts.map { "account-${it.userId}" })
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 for (a in accounts) TvChip("account-${a.userId}", a.userName, a.userName == model.username, { model.target?.stored?.let { s -> model.switchTo(s, a) } })
@@ -418,7 +418,7 @@ fun TvLoginHelp(model: LoginModel) {
     val colors = Guga.colors
     Column(Modifier.fillMaxWidth().padding(top = 10.dp).testTag("tv-login-help")) {
         TvPhoneLogin(model)
-        if (LocalGugaPrefs.current.showMascot) MascotPose(if (model.badPassword) "G15b" else "G15", 240.dp, label = if (model.badPassword) "密码不对" else "递钥匙")
+        if (LocalGugaPrefs.current.showMascot) MascotPose(if (model.badPassword) "G15b" else "G15", 240.dp, label = if (model.badPassword) "密码错误" else "递钥匙")
     }
 }
 
@@ -445,8 +445,8 @@ private fun TvPhoneLogin(model: LoginModel) {
             com.gugaart.ui.qr.QrImage(url, Modifier.fillMaxSize())
         }
         Column(Modifier.padding(start = 28.dp)) {
-            BasicText("用手机扫码填", style = Guga.song(30.sp, FontWeight.Bold), maxLines = 1)
-            BasicText("手机和电视连同一个网络", Modifier.padding(top = 10.dp), style = Guga.song(22.sp, color = colors.dim), maxLines = 1)
+            BasicText("手机扫码输入", style = Guga.song(30.sp, FontWeight.Bold), maxLines = 1)
+            BasicText("手机与电视需连接同一网络", Modifier.padding(top = 10.dp), style = Guga.song(22.sp, color = colors.dim), maxLines = 1)
             BasicText(url.removePrefix("http://").substringBefore('/'), Modifier.padding(top = 6.dp), style = Guga.numeral(20.sp, colors.faint), maxLines = 1)
         }
     }
@@ -454,22 +454,22 @@ private fun TvPhoneLogin(model: LoginModel) {
 
 
 internal suspend fun submitFromPhone(model: LoginModel, f: com.gugaart.ui.tv.phone.PhoneForm): String? {
-    if (f.username.isBlank()) return "用户名没填"
-    if (model.busy || model.probing) return "电视正在登录，稍等再交"
+    if (f.username.isBlank()) return "请输入用户名"
+    if (model.busy || model.probing) return "电视正在登录，请稍后重试"
     val urls = if (model.step == LoginStep.Login) {
         emptyList()
     } else {
-        if (f.address.isBlank()) return "服务器地址没填"
+        if (f.address.isBlank()) return "请输入服务器地址"
         if (model.step != LoginStep.Add) model.openAdd()
         model.editAddress(f.address)
-        addressPlan(f.address)?.urls.orEmpty().ifEmpty { return "服务器地址不对" }
+        addressPlan(f.address)?.urls.orEmpty().ifEmpty { return "服务器地址无效" }
     }
     val before = model.done
     model.username = f.username
     model.password = f.password
     model.submitForm(urls)
     while (model.busy || model.probing) kotlinx.coroutines.delay(100)
-    return if (model.done != before) null else (model.error ?: model.addError ?: "没登上")
+    return if (model.done != before) null else (model.error ?: model.addError ?: "登录失败")
 }
 
 
@@ -568,6 +568,14 @@ internal fun TvEditText(value: String, onChange: (String) -> Unit, mask: Boolean
                         if (down) {
                             val to = (shown.selection.end + if (e.key == Key.DirectionLeft) -1 else 1).coerceIn(0, shown.text.length)
                             tfv = shown.copy(selection = TextRange(to))
+                        }
+                        true
+                    }
+
+                    Key.DirectionCenter -> {
+                        if (down) {
+                            keyboard?.show()
+                            TvLoginProbe.imeShows++
                         }
                         true
                     }

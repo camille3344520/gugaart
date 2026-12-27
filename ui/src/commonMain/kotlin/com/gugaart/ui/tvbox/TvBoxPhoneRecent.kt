@@ -1,6 +1,5 @@
 package com.gugaart.ui.tvbox
 
-import androidx.compose.foundation.lazy.rememberLazyListState
 import com.gugaart.ui.presswork.railMelt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gugaart.ui.components.CoverImage
 import com.gugaart.ui.components.HatchPlate
+import com.gugaart.ui.components.rememberFrontRow
 import com.gugaart.ui.data.Framing
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.data.Title
@@ -61,9 +61,9 @@ private const val HOUR_MS = 3_600_000L
 
 internal fun phoneWatchFacts(w: TvBoxWatch): PhoneWatchFacts {
     val ep = tvboxSeenEpisode(w)
-    if (w.done) return PhoneWatchFacts(ep, "看完了", 1f)
+    if (w.done) return PhoneWatchFacts(ep, "已看完", 1f)
     if (w.positionMs <= SEEN_MIN_MS) return PhoneWatchFacts(ep, null, null)
-    val total = w.durationMs?.takeIf { it > w.positionMs } ?: return PhoneWatchFacts(ep, (if (ep == null) "看到 " else "") + Rules.clock(w.positionMs), null)
+    val total = w.durationMs?.takeIf { it > w.positionMs } ?: return PhoneWatchFacts(ep, (if (ep == null) "已看至 " else "") + Rules.clock(w.positionMs), null)
     val at = Rules.clock(w.positionMs)
     return PhoneWatchFacts(ep, if (ep != null && total >= HOUR_MS) at else at + " / " + Rules.clock(total), (w.positionMs.toFloat() / total).coerceIn(0f, 1f))
 }
@@ -78,9 +78,9 @@ internal fun PhoneRecentRow(recent: List<TvBoxWatch>, busy: String?, modifier: M
 
     val room = LocalWindowDp.current.width - margin * 2
     val width = if (recent.size == 1) room else minOf(TvBoxPhoneSpec.RECENT_CARD, room * 0.72f)
-    val list = rememberLazyListState()
+    val list = rememberFrontRow(recent.map { it.item })
     Column(modifier.fillMaxWidth().testTag("tvbox-recent")) {
-        PhoneHead("接着看", Modifier.padding(horizontal = margin))
+        PhoneHead("继续观看", Modifier.padding(horizontal = margin))
         LazyRow(
             Modifier.fillMaxWidth().padding(top = 12.dp).railMelt(list),
             state = list,
@@ -100,7 +100,7 @@ private fun RecentCard(w: TvBoxWatch, title: Title, width: Dp, busy: Boolean, on
     val facts = phoneWatchFacts(w)
     val small = Guga.note(Guga.type.caption, colors.dim)
     Row(
-        Modifier.width(width).heightIn(min = TvBoxPhoneSpec.RECENT_HEIGHT).pressable(press, label = "接着看 " + listOfNotNull(w.name, facts.episode, facts.time).joinToString("，"), onClick = onClick).testTag("tvbox-recent-card"),
+        Modifier.width(width).heightIn(min = TvBoxPhoneSpec.RECENT_HEIGHT).pressable(press, label = "续看 " + listOfNotNull(w.name, facts.episode, facts.time).joinToString("，"), onClick = onClick).testTag("tvbox-recent-card"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.pressGraphics(press).size(TvBoxPhoneSpec.RECENT_POSTER, TvBoxPhoneSpec.RECENT_HEIGHT)) {
@@ -113,11 +113,11 @@ private fun RecentCard(w: TvBoxWatch, title: Title, width: Dp, busy: Boolean, on
             Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                 Row(Modifier.fillMaxWidth()) {
                     if (busy) {
-                        BasicText("正在读订阅", style = small, maxLines = 1)
+                        BasicText("正在加载订阅", style = small, maxLines = 1)
                     } else {
                         facts.episode?.let { BasicText(it, Modifier.weight(1f, fill = false), style = small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         if (facts.time != null) BasicText((if (facts.episode != null) " · " else "") + facts.time, style = small, maxLines = 1)
-                        if (facts.episode == null && facts.time == null) BasicText("刚打开过", style = small, maxLines = 1)
+                        if (facts.episode == null && facts.time == null) BasicText("最近打开", style = small, maxLines = 1)
                     }
                 }
 

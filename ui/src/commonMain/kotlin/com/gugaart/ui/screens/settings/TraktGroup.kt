@@ -72,7 +72,7 @@ internal fun TraktGroup() {
         TraktState.Disconnected, is TraktState.Expired -> {
             val expired = state as? TraktState.Expired
             SettingRow(
-                if (expired != null) "Trakt 的授权过期了" else "连接 Trakt",
+                if (expired != null) "Trakt 授权已过期" else "连接 Trakt",
                 note = message ?: expired?.user?.let { "@$it" },
                 tag = if (expired != null) "trakt-expired" else "trakt-connect",
             ) {
@@ -92,7 +92,7 @@ internal fun TraktGroup() {
             val isCopied = copied == s.code.userCode
             SettingRow(
                 "在浏览器打开 ${s.code.verificationUrl.removePrefix("https://")}",
-                note = if (isCopied) "码已复制，在 Trakt 网页登录后粘贴" else "在 Trakt 网页登录后输入下面的码",
+                note = if (isCopied) "验证码已复制，登录 Trakt 网页后粘贴" else "登录 Trakt 网页后输入以下验证码",
                 tag = "trakt-waiting",
             ) {
                 ActionWord("取消", { job?.cancel(); job = null })
@@ -110,10 +110,10 @@ internal fun TraktGroup() {
             SettingRow("已连接 Trakt", note = s.user?.let { "@$it" } ?: "已连接", tag = "trakt-connected") {
                 ActionWord("断开", { scope.launch { TraktService.disconnect() } }, danger = true)
             }
-            SettingRow("看的时候记到 Trakt", note = lastMark, tag = "trakt-scrobble") {
+            SettingRow("同步观看进度到 Trakt", note = lastMark, tag = "trakt-scrobble") {
                 OnOff(prefs.scrobble, { TraktService.setPrefs(g.deps.local, prefs.copy(scrobble = it)) })
             }
-            SettingRow("Trakt 看过的同步到 Emby", note = syncMsg ?: "只把未看的标成已看", tag = "trakt-sync") {
+            SettingRow("同步 Trakt 已看记录到 Emby", note = syncMsg ?: "仅将未看条目标记为已看", tag = "trakt-sync") {
                 ActionWord(if (syncMsg == "同步中…") "同步中…" else "同步", {
                     val client = g.session.session.value?.client ?: return@ActionWord
                     scope.launch { TraktService.syncToEmby(client) }

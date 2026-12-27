@@ -127,7 +127,7 @@ fun tocSubtitle(t: Title, phone: Boolean): String {
         t.kind == Kind.Movie -> "电影"
         else -> "剧集"
     }
-    val tail = if (t.progress <= 0f) "未看" else Rules.remaining(t.progress, t.runtimeSec) ?: "${t.pct}%"
+    val tail = if (t.progress <= 0f) (if (t.played) "已看" else "未看") else Rules.remaining(t.progress, t.runtimeSec) ?: "${t.pct}%"
     return "$head · $tail"
 }
 
@@ -139,20 +139,25 @@ fun coverKicker(t: Title): List<String> = when (t.kind) {
 }
 
 
-fun coverNote(t: Title, hour: Int, day: Int): String? {
+
+
+
+fun coverNote(t: Title, arrivals: List<NewArrivals>, hour: Int, day: Int): String? {
     val seed = t.id.hashCode() + day
     val facts = LineFacts(
         title = t.displayName,
         ep = t.episodeNo,
-        remain = t.runtimeSec?.let { Rules.minutes((it * (1f - t.progress)).toLong()) },
+        remain = t.runtimeSec?.let { Rules.minutesOnly((it * (1f - t.progress)).toLong()) },
         pct = t.pct,
         time = t.positionSec?.let { Rules.clock(it * 1000) },
     )
     val key = when {
         t.progress > 0f && t.kind == Kind.Episode -> "home.resume"
         t.progress > 0f -> "home.movie"
+        t.played -> return null
         t.kind == Kind.Episode -> "home.unstarted"
-        else -> "home.fresh"
+        arrivals.any { a -> a.titles.any { it.id == t.id } } -> "home.fresh"
+        else -> return null
     }
     return MascotLines.pick(key, facts, hour, seed)
 }

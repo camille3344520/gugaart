@@ -42,7 +42,7 @@ object SubtitleArchive {
 
 
     fun unzip(b: ByteArray, want: (String) -> Boolean): List<Pair<String, ByteArray>> {
-        if (!isZip(b)) throw ArchiveException("不是 zip")
+        if (!isZip(b)) throw ArchiveException("非 zip 文件")
 
         var eocd = -1
         var i = b.size - 22
@@ -97,14 +97,14 @@ object SubtitleArchive {
 
 
     fun subtitles(b: ByteArray): List<ArchiveSub> {
-        unsupportedKind(b)?.let { throw ArchiveException("$it 压缩包解不开，只认 zip") }
+        unsupportedKind(b)?.let { throw ArchiveException("不支持 $it 压缩包，仅支持 zip") }
         val files = unzip(b) { n -> !SKIP.containsMatchIn(n) && SubFormat.of(n.substringAfterLast('.', "")) != null }
         val subs = files.mapNotNull { (name, bytes) ->
             val format = SubFormat.of(name.substringAfterLast('.')) ?: return@mapNotNull null
             val text = (SubtitleText.decode(bytes, format) as? DecodedSubtitle.Ok)?.text ?: return@mapNotNull null
             ArchiveSub(name.substringAfterLast('/'), text, format)
         }
-        if (subs.isEmpty()) throw ArchiveException("压缩包里没有字幕")
+        if (subs.isEmpty()) throw ArchiveException("压缩包内无字幕")
         return subs
     }
 

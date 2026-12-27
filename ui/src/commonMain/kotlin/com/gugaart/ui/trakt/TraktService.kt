@@ -218,15 +218,15 @@ internal suspend fun followScrobbles(
 internal fun traktMark(item: BaseItemDto, action: String, progress: Double, status: Int?): String? {
     val name = item.seriesName?.let { s -> s + (item.indexNumber?.let { " 第 $it 集" } ?: "") } ?: item.name.orEmpty()
     val what = when {
-        status == null -> "没连上 Trakt"
+        status == null -> "无法连接 Trakt"
         status in 200..299 || status == 409 -> when {
-            action == "start" -> "正在看"
-            action == "stop" && progress >= 80 -> "看过"
-            else -> "看到 ${progress.toInt()}%"
+            action == "start" -> "正在观看"
+            action == "stop" && progress >= 80 -> "已看"
+            else -> "已看 ${progress.toInt()}%"
         }
-        status == 404 -> "Trakt 里没有这部"
+        status == 404 -> "Trakt 未收录此影片"
         status == 422 -> return null
-        else -> "Trakt 没收（$status）"
+        else -> "Trakt 同步失败（$status）"
     }
     return if (name.isEmpty()) what else "$name · $what"
 }
@@ -316,14 +316,14 @@ object TraktService {
 
     suspend fun connect(openPage: (String) -> Unit = {}): String {
         val g = graph ?: return "未就绪"
-        if (!app.configured) return "这一版不支持 Trakt"
+        if (!app.configured) return "此版本不支持 Trakt"
         val code = try {
             client().deviceCode()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             null
-        } ?: return "连不上 Trakt"
+        } ?: return "无法连接 Trakt"
         _state.value = TraktState.Waiting(code)
         openPage(code.verificationUrl)
         try {
@@ -356,7 +356,7 @@ object TraktService {
                 }
             }
             _state.value = TraktState.Disconnected
-            return "码已过期"
+            return "验证码已过期"
         } finally {
             if (_state.value is TraktState.Waiting) _state.value = tokens?.let { TraktState.Connected(it.user) } ?: TraktState.Disconnected
         }

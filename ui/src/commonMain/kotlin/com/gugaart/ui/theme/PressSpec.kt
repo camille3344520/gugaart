@@ -17,6 +17,12 @@ object PressSpec {
     const val TURN_DONE = 0.0016f
 
 
+    const val FRAME_MAX_MS = 34L
+
+
+    const val STALLS_MAX = 4
+
+
     const val PLATE_FROM = 0.34f
     const val PLATE_TO = 0.82f
 
@@ -199,6 +205,10 @@ object PressSpec {
     val HOME_TOP = 212.dp
 
 
+    val HEADED_TOP_SOLID = 56.dp
+    val HEADED_TOP = 190.dp
+
+
     const val SCREEN_FROST_FROM = 0.8f
     const val SCREEN_MELT_FROM = 0.66f
     val SCREEN_TOP = 96.dp
@@ -269,6 +279,16 @@ object PressSpec {
 
 
     const val PICTURE_IN_MS = 420
+
+
+
+
+    const val OSD_IN_MS = 120
+    const val OSD_OUT_MS = 200
+
+
+    const val OSD_FIRST = 0.12f
+    val OSD_SLACK = 24.dp
 
 
     const val ISSUE_LINE = 1.1f

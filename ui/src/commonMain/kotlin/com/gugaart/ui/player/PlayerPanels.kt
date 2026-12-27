@@ -19,10 +19,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gugaart.ui.components.PrimaryButton
-import com.gugaart.ui.components.Thumb
 import com.gugaart.ui.data.Art
 import com.gugaart.ui.data.Rules
-import com.gugaart.ui.data.artOf
 import com.gugaart.ui.screens.detail.specLine
 import com.gugaart.ui.theme.Guga
 import com.gugugaga.app.nav.Route
@@ -82,16 +80,16 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
             val simplifyScope = androidx.compose.runtime.rememberCoroutineScope()
             val hasText = snap.subtitleIndex != null && com.gugaart.ui.subtitle.SubtitleSimplify.available(play, simplifyClient)
             if (hasText) {
-                PanelLink("转成简体") {
+                PanelLink("转换为简体") {
                     simplifyScope.launch { play.flash(com.gugaart.ui.subtitle.SubtitleSimplify.run(play, simplifyClient)) }
                 }
             }
 
             val tj = com.gugaart.ui.subtitle.SubtitleTranslate.current?.takeIf { it.itemId == snap.itemId }
             if (tj != null && tj.running) {
-                PanelLink("停止 AI 翻译 · 已翻 ${tj.done} / ${tj.total} 句") { com.gugaart.ui.subtitle.SubtitleTranslate.stop() }
+                PanelLink("停止 AI 翻译 · 已翻译 ${tj.done} / ${tj.total} 句") { com.gugaart.ui.subtitle.SubtitleTranslate.stop() }
             } else if (hasText && !com.gugaart.ui.subtitle.isAiTranslated(snap.subtitleIndex)) {
-                PanelLink("AI 翻译成中文") { com.gugaart.ui.subtitle.SubtitleTranslate.start(play, simplifyClient, g.deps.secure, false, g.scope) }
+                PanelLink("AI 翻译为中文") { com.gugaart.ui.subtitle.SubtitleTranslate.start(play, simplifyClient, g.deps.secure, false, g.scope) }
                 PanelLink("AI 翻译 · 双语") { com.gugaart.ui.subtitle.SubtitleTranslate.start(play, simplifyClient, g.deps.secure, true, g.scope) }
             }
             tj?.failed?.let { BasicText(it, Modifier.padding(top = 4.dp), style = Guga.song(Guga.player.note, color = colors.faint)) }
@@ -100,7 +98,7 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
 
             val fileHost = com.gugaart.ui.data.LocalFontImport.current
             fileHost?.pickSubtitle?.let { pickSub ->
-                PanelLink("选本地字幕文件…") {
+                PanelLink("选择本地字幕文件…") {
                     simplifyScope.launch {
 
                         val line = try {
@@ -109,7 +107,7 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (e: Throwable) {
-                            "读不了这个文件"
+                            "无法读取此文件"
                         }
                         play.flash(line)
                     }
@@ -123,14 +121,14 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
         }
         PlayerPanel.Audio -> Column(Modifier.fillMaxSize().panelScroll().testTag("panel-audio")) {
             PanelHeader(panel)
-            if (snap.audio.isEmpty()) BasicText("只有一条音轨", Modifier.padding(top = 10.dp), style = Guga.song(Guga.player.body, color = colors.dim))
+            if (snap.audio.isEmpty()) BasicText("仅有一条音轨", Modifier.padding(top = 10.dp), style = Guga.song(Guga.player.body, color = colors.dim))
             for (t in snap.audio) trackLabel(snap, t, "Audio").let { n -> PanelOption(n.text, t.selected, { t.index?.let(controller::selectAudio) }, note = n.tags.joinToString(" · ").ifEmpty { null }) }
 
             val boostRows = rememberAudioBoostRows(play)
             val audioOnly = rememberAudioOnlyAvailable(play)
             if (boostRows != null || audioOnly) PanelSection("声音")
 
-            if (audioOnly) PanelStepper("只听声音", if (AudioOnly.on) "开" else "关", { toggleAudioOnly(play) }, { toggleAudioOnly(play) }, cycle = true)
+            if (audioOnly) PanelStepper("仅音频", if (AudioOnly.on) "开" else "关", { toggleAudioOnly(play) }, { toggleAudioOnly(play) }, cycle = true)
             boostRows?.let { r ->
                 Column(Modifier.testTag("panel-audio-boost")) {
                     if (r.canDialogue) PanelStepper("对白增强", if (r.dialogue) "开" else "关", { r.setDialogue(!r.dialogue) }, { r.setDialogue(!r.dialogue) }, cycle = true)
@@ -147,13 +145,13 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
             val left = rememberSleepLeft(play, snap)
             val on = snap.sleep?.choice ?: com.gugugaga.app.player.SleepChoice.Off
             for (c in com.gugugaga.app.player.SLEEP_CHOICES) {
-                val note = if (c == on && c is com.gugugaga.app.player.SleepChoice.Minutes) left?.let { "剩 $it" } else null
-                PanelOption(com.gugugaga.app.player.sleepChoiceLabel(c), c == on, { controller.setSleepTimer(c) }, note = note)
+                val note = if (c == on && c is com.gugugaga.app.player.SleepChoice.Minutes) left?.let { "剩余 $it" } else null
+                PanelOption(com.gugaart.ui.data.upstreamText(com.gugugaga.app.player.sleepChoiceLabel(c)), c == on, { controller.setSleepTimer(c) }, note = note)
             }
         }
         PlayerPanel.Quality -> Column(Modifier.fillMaxSize().panelScroll().testTag("panel-quality")) {
 
-            if (lines != null) PhoneLinePanel(lines, close) else {
+            if (com.gugaart.ui.tvbox.TvBoxRef.isTvBox(snap.itemId)) TvBoxQualityPanel(lines, close) else {
             PanelHeader(panel)
             for (b in BITRATES) PanelOption(if (b == 0.0) "原画" else "${b.toInt()} Mbps", snap.maxBitrateMbps == b, { controller.setMaxBitrate(b) }, note = if (b == 0.0) specLine(snap.resolved?.mediaSource)?.substringBefore(" · ") else "转码")
 
@@ -204,7 +202,7 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
                 val pref = remember(settingsNow, snap.itemId, PlayerRestart.tick) { filmEnginePref(play, g) }
                 val running = engineShort(snap.engineId)
                 for (o in options) {
-                    PanelOption(o.label, o.pref == shownEnginePref(pref, snap.engineId), { PlayerRestart.switchEngine(play, g, o.pref) }, note = if (o.pref == com.gugugaga.app.player.EnginePref.Auto) "现在 $running" else o.note)
+                    PanelOption(o.label, o.pref == shownEnginePref(pref, snap.engineId), { PlayerRestart.switchEngine(play, g, o.pref) }, note = if (o.pref == com.gugugaga.app.player.EnginePref.Auto) "当前 $running" else o.note)
                 }
 
                 if (pref != global) PanelLink("设为默认") { setEngineDefault(play, g, pref) }
@@ -221,7 +219,7 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
                 PanelHeader(panel)
                 PanelOption("开", s.enabled, { danmaku.updateRender("enabled" to JsonPrimitive(true)) })
                 PanelOption("关", !s.enabled, { danmaku.updateRender("enabled" to JsonPrimitive(false)) })
-                PanelStepper("不透明", pct(s.opacity), { danmaku.updateRender("opacity" to JsonPrimitive(stepped(s.opacity, -0.05, 0.1, 1.0))) }, { danmaku.updateRender("opacity" to JsonPrimitive(stepped(s.opacity, 0.05, 0.1, 1.0))) })
+                PanelStepper("不透明度", pct(s.opacity), { danmaku.updateRender("opacity" to JsonPrimitive(stepped(s.opacity, -0.05, 0.1, 1.0))) }, { danmaku.updateRender("opacity" to JsonPrimitive(stepped(s.opacity, 0.05, 0.1, 1.0))) })
                 PanelStepper("字号", pct(s.fontScale), { danmaku.updateRender("fontScale" to JsonPrimitive(stepped(s.fontScale, -0.1, 0.6, 2.5))) }, { danmaku.updateRender("fontScale" to JsonPrimitive(stepped(s.fontScale, 0.1, 0.6, 2.5))) })
                 PanelStepper("区域", pct(s.area), { danmaku.updateRender("area" to JsonPrimitive(stepped(s.area, -0.1, 0.05, 1.0))) }, { danmaku.updateRender("area" to JsonPrimitive(stepped(s.area, 0.1, 0.05, 1.0))) })
                 PanelStepper("速度", rateLabel(s.speed), { danmaku.updateRender("speed" to JsonPrimitive(stepped(s.speed, -0.25, 0.5, 2.0))) }, { danmaku.updateRender("speed" to JsonPrimitive(stepped(s.speed, 0.25, 0.5, 2.0))) })
@@ -235,7 +233,7 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
                 for (c in rememberDanmakuFontChoices(danmaku, s.font)) PanelOption(c.label, c.selected, c.pick, note = c.note)
                 PanelSection("粗细")
                 for (w in DanmakuWeight.entries) PanelOption(w.label, s.weight == w, { danmaku.updateRender("weight" to JsonPrimitive(w.id)) })
-                PanelSection("弹幕源")
+                PanelSection("弹幕来源")
                 val danmakuConfigured = com.gugaart.ui.danmaku.rememberDanmakuConfigured()
                 val danmakuUnconfigured = (danmaku.state.phase == com.gugugaga.danmaku.match.DanmakuPhase.Unconfigured || !danmakuConfigured) &&
                     LocalDanmakuSlotOverride.current == null &&
@@ -244,11 +242,11 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
                     close()
                     if (danmakuUnconfigured) g.nav.navigate(Route.Settings("danmaku")) else DanmakuPickerBoard.open = true
                 }
-                PanelLink("换弹幕 / 手动搜索") {
+                PanelLink("切换弹幕 / 手动搜索") {
                     close()
                     DanmakuPickerBoard.open = true
                 }
-                if (danmaku.query.hasPeaks) PanelLink("跳到下一个高能点") { danmaku.nextPeak(positionMs())?.let { controller.seekTo(it) } }
+                if (danmaku.query.hasPeaks) PanelLink("跳转到下一个高能点") { danmaku.nextPeak(positionMs())?.let { controller.seekTo(it) } }
             }
         }
         PlayerPanel.Cast -> com.gugaart.ui.cast.CastPanelBody(play)
@@ -256,11 +254,14 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
             val next = snap.next
             PanelHeader(panel, kicker = "NEXT · 片尾")
             if (next != null) {
-                val client = g.session.session.collectAsState().value?.client
                 val t = Guga.player
-                Thumb(client?.artOf(next)?.thumb, Rules.episodeNo(next.indexNumber ?: 0), 160.dp * t.k)
-                BasicText(next.indexNumber?.let { episodeWord(it, next.name) } ?: "下一集", Modifier.padding(top = 8.dp), style = Guga.note(t.option, colors.spot), maxLines = 1)
-                BasicText(next.name, style = Guga.song(t.option * 1.08f, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+
+                val face = com.gugaart.ui.tv.player.rememberPlayedArt(snap, art)
+                NextPicturePlate(rememberNextPicture(snap, face, emptySet()), 160.dp * t.k, 90.dp * t.k, hold = true)
+
+                val said = episodeLines(next.indexNumber, next.name)
+                BasicText(said.number ?: "下一集", Modifier.padding(top = 8.dp), style = Guga.note(t.option, colors.spot), maxLines = 1)
+                if (said.title.isNotEmpty()) BasicText(said.title, Modifier.testTag("next-name"), style = Guga.song(t.option * 1.08f, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Rules.ticksToSec(next.runTimeTicks)?.let { BasicText(Rules.minutes(it), Modifier.padding(top = 2.dp), style = Guga.song(t.note, color = colors.dim), maxLines = 1) }
 
                 val left = rememberNextCountdown(play, snap, positionMs, snap.resolved?.durationMs?.toDouble() ?: 0.0)

@@ -56,7 +56,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val LIVE_SITE = "live:"
 
+
+internal const val NEXT_LIVE_SOURCE = "切换到下一个直播源"
+
+
+internal fun nextLiveSource(index: Int, count: Int): Int? = if (count > 1) (index + 1) % count else null
+
 object TvBoxLives {
+
+    fun isChannel(itemId: String?): Boolean = itemId?.let(TvBoxRef::parse)?.site?.startsWith(LIVE_SITE) == true
+
     private val cache = HashMap<String, List<TvLiveGroup>>()
 
     fun key(sub: String, index: Int) = "$sub|$index"
@@ -65,13 +74,14 @@ object TvBoxLives {
 
     suspend fun load(sub: String, index: Int): List<TvLiveGroup> {
         cached(sub, index)?.let { return it }
-        val config = TvBoxHub.config(sub) ?: throw fail("订阅还没读好")
-        val src = config.lives.getOrNull(index) ?: throw fail("没有这个直播源")
+        val config = TvBoxHub.config(sub) ?: throw fail("订阅尚未加载")
+        val src = config.lives.getOrNull(index) ?: throw fail("直播源不存在")
         val headers = src.ua?.let { mapOf("User-Agent" to it) }.orEmpty()
         val r = TvBoxHub.http.get(src.url, headers)
-        if (r.status !in 200..299) throw fail("直播源打不开（${r.status}）")
+        if (r.status !in 200..299) throw fail("无法访问直播源（${r.status}）")
         val groups = TvBoxLiveParser.parse(decodeText(r.body, r.headers["content-type"]))
-        cache[key(sub, index)] = groups
+
+        if (groups.isNotEmpty()) cache[key(sub, index)] = groups
         return groups
     }
 
@@ -192,11 +202,11 @@ fun TvBoxDesktopLive(today: Today) {
         if (config == null || groups != null || config.lives.isEmpty()) return@LaunchedEffect
         error = null
         groups = try {
-            withTimeoutOrNull(20_000) { TvBoxLives.load(sub.id, index) } ?: run { error = "直播源没有回应"; null }
+            withTimeoutOrNull(20_000) { TvBoxLives.load(sub.id, index) } ?: run { error = "直播源无响应"; null }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = tvboxPlainError(e.message, "直播源打不开")
+            error = tvboxPlainError(e.message, "无法访问直播源")
             null
         }
     }
@@ -205,7 +215,7 @@ fun TvBoxDesktopLive(today: Today) {
         DeskPageHead("直播", "LIVE", count = total?.toString(), unit = if (total != null) "个频道" else null, note = config?.lives?.getOrNull(index)?.name)
         when {
             config == null -> LoadingView(seed = today.day)
-            config.lives.isEmpty() -> StateView("tvbox-live-none", "摊手", "这个订阅没有直播源", null)
+            config.lives.isEmpty() -> StateView("tvbox-live-none", "摊手", "此订阅没有直播源", null)
             else -> {
                 if (config.lives.size > 1) {
                     LazyRow(Modifier.fillMaxWidth().padding(top = Guga.rem(2f)), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(Guga.rem(1f))) {
@@ -213,10 +223,14 @@ fun TvBoxDesktopLive(today: Today) {
                     }
                 }
                 val gs = groups
+                val next = nextLiveSource(index, config.lives.size)
+                val nextWord = NEXT_LIVE_SOURCE.takeIf { next != null }
                 when {
-                    gs == null && error != null -> StateView("tvbox-live-error", "摊手", "直播源没打开", error, action = "再试一次", onAction = { attempt++ })
+                    gs == null && error != null ->
+                        StateView("tvbox-live-error", "摊手", "直播源加载失败", error, action = "重试", onAction = { attempt++ }, second = nextWord, onSecond = { next?.let { index = it } })
                     gs == null -> LoadingView(seed = today.day)
-                    gs.isEmpty() -> StateView("tvbox-live-empty", "摊手", "这个直播源是空的", null)
+
+                    gs.isEmpty() -> StateView("tvbox-live-empty", "摊手", "直播源暂无频道", null, action = "重试", onAction = { groups = null; attempt++ }, second = nextWord, onSecond = { next?.let { index = it } })
                     else -> {
                         val g = gs.getOrNull(group) ?: gs.first()
                         LazyRow(Modifier.fillMaxWidth().padding(top = Guga.rem(2.4f), bottom = Guga.rem(1.6f)), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(Guga.rem(2.2f))) {
@@ -227,7 +241,7 @@ fun TvBoxDesktopLive(today: Today) {
                                 DeskChip(ch.name, {
                                     val ref = TvBoxRef(sub.id, LIVE_SITE + index, ch.name, line = 0, episode = 0)
                                     graph.nav.navigate(Route.Play(ref.routeId))
-                                }, note = ch.urls.size.takeIf { it > 1 }?.let { "$it 线" }, tag = "tvbox-channel")
+                                }, note = ch.urls.size.takeIf { it > 1 }?.let { "$it 条线路" }, tag = "tvbox-channel")
                             }
                         }
                         Spacer(Modifier.height(Guga.rem(2f)))

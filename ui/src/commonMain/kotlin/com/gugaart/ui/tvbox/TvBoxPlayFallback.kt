@@ -205,13 +205,13 @@ object TvBoxLineHealth {
             unpick(ref, r)
             if (left != null) {
                 r.back = left
-                r.note = "「${r.name(picked)}」放不了，接着放「${r.name(left)}」"
+                r.note = "「${r.name(picked)}」无法播放，继续播放「${r.name(left)}」"
             }
         }
         return left != null
     }
 
-    private fun Round.name(k: TvBoxLineKey): String = names[TvBoxTries.key(k)] ?: "这条线路"
+    private fun Round.name(k: TvBoxLineKey): String = names[TvBoxTries.key(k)] ?: "此线路"
 
     private fun unpick(ref: TvBoxRef, r: Round) {
         if (r.picked == null) return
@@ -258,7 +258,7 @@ object TvBoxLineHealth {
         unpick(ref, r)
         r.left = null
         if (left == null) return false
-        r.note = "「${r.name(picked)}」$why，接着放「${r.name(left)}」"
+        r.note = "「${r.name(picked)}」$why，继续播放「${r.name(left)}」"
         return true
     }
 
@@ -696,7 +696,7 @@ private class AutoSwitch(private val itemId: String) {
 
             TvBoxPlaying.set(itemId, before)
             works(before)
-            TvBoxPlayNotice.say(TvBoxRef.parse(itemId)?.let { TvBoxLineHealth.takeNote(it, before.episodeNo) } ?: "没有换成，还放原来这条")
+            TvBoxPlayNotice.say(TvBoxRef.parse(itemId)?.let { TvBoxLineHealth.takeNote(it, before.episodeNo) } ?: "切换失败，继续播放原线路")
         }
         TvBoxTries.done(itemId, TvBoxPlaying.of(itemId)?.let { TvBoxTries.key(it.source, it.line) })
     }

@@ -59,7 +59,7 @@ object MacMenuModel {
     fun serverItems(servers: List<ServerEntry>): List<MacMenuItem> {
         val repeated = servers.groupingBy { it.serverId }.eachCount().filterValues { it > 1 }.keys
         return servers.map { e ->
-            val name = serverTitle(e) + (if (e.serverId in repeated) " · ${e.userName}" else "") + (if (e.ping == PingState.Offline) "（连不上）" else "")
+            val name = serverTitle(e) + (if (e.serverId in repeated) " · ${e.userName}" else "") + (if (e.ping == PingState.Offline) "（无法连接）" else "")
             MacMenuItem(name, action = SERVER_ACTION + e.key, checked = e.isCurrent)
         } + MacMenuItem("添加服务器…", action = "add-server")
     }
@@ -74,7 +74,7 @@ object MacMenuModel {
             MacMenu(
                 "文件",
                 listOf(
-                    MacMenuItem("付印新刊", cmd = DesktopCommand.Reprint, enabled = reprint),
+                    MacMenuItem("刷新首页", cmd = DesktopCommand.Reprint, enabled = reprint),
                     MacMenuItem("切换账号 / 服务器…", action = "switch-server"),
                     MacMenuItem("退出登录", action = "logout"),
 
@@ -83,7 +83,7 @@ object MacMenuModel {
             ),
             MacMenu(
                 "编辑",
-                listOf(MacMenuItem("搜索片库…", cmd = DesktopCommand.Search)),
+                listOf(MacMenuItem("搜索媒体库…", cmd = DesktopCommand.Search)),
             ),
             MacMenu(
                 "显示",
@@ -99,9 +99,9 @@ object MacMenuModel {
             ),
 
             MacMenu(
-                "片库",
+                "服务器",
                 listOf(
-                    MacMenuItem("换服务器", submenu = serverItems(servers), enabled = !play),
+                    MacMenuItem("切换服务器", submenu = serverItems(servers), enabled = !play),
                     MacMenuItem("服务器列表…", cmd = DesktopCommand.Servers, enabled = DesktopCommands.enabled(DesktopCommand.Servers, route, tab)),
                 ),
             ),
@@ -119,7 +119,7 @@ object MacMenuModel {
                     MacMenuItem("倍速 +", playerCmd = PlayerKeyCommand.Rate(1), enabled = play),
                     MacMenuItem("倍速 −", playerCmd = PlayerKeyCommand.Rate(-1), enabled = play),
                     MacMenuItem("弹幕开 / 关", playerCmd = PlayerKeyCommand.Danmaku, enabled = play),
-                    MacMenuItem("收藏 · 盖章", cmd = DesktopCommand.Favorite, enabled = play),
+                    MacMenuItem("收藏", cmd = DesktopCommand.Favorite, enabled = play),
                     MacMenuItem("标记已看", cmd = DesktopCommand.Played, enabled = play),
                 ) + listOfNotNull(
 
@@ -140,7 +140,7 @@ object MacMenuModel {
                 "帮助",
                 listOf(
                     MacMenuItem("咕咕嘎嘎帮助", action = "help"),
-                    MacMenuItem("快捷键一览", action = "shortcuts"),
+                    MacMenuItem("快捷键", action = "shortcuts"),
                     MacMenuItem("检查更新…", action = "check-update"),
                     MacMenuItem("开源许可", action = "licenses"),
                 ),

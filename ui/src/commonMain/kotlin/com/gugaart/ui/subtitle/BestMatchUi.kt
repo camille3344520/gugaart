@@ -81,7 +81,7 @@ fun bestCardText(best: ScoredHit, inPlayer: Boolean, withDestination: Boolean = 
     val h = best.hit
     val source = if (h.source == SubSource.Server) h.provider?.let { "服务器 · $it" } ?: h.source.label else h.source.label
     return BestCardText(
-        kicker = "最合适",
+        kicker = "最佳匹配",
         exact = best.score.isExactHash,
         name = h.name,
         reasons = best.score.reasons.take(2).joinToString(" · "),
@@ -131,7 +131,7 @@ fun autoBestHintOf(state: AutoBestState, stateItem: String?, playing: String, ap
                 else -> AutoBestHint(
                     "found:${state.hit.key}", head, "$head · 下键 › 字幕 › 确定",
 
-                    "$head：${state.hit.name}", HintAction.Use, if (state.hit.toEmby) "保存到服务器" else "用上", exact, persistent = true,
+                    "$head：${state.hit.name}", HintAction.Use, if (state.hit.toEmby) "保存到服务器" else "使用", exact, persistent = true,
                 )
             }
         }
@@ -139,12 +139,12 @@ fun autoBestHintOf(state: AutoBestState, stateItem: String?, playing: String, ap
             "loaded:${state.hit.key}", "已自动加载：${state.hit.name}", "已自动加载：${state.hit.name}",
             state.note, HintAction.Undo, "撤销", state.score.isExactHash, persistent = false,
         ) else AutoBestHint(
-            "loaded:${state.hit.key}", "已存进 Emby，处理中", "已存进 Emby，处理中", state.note, HintAction.None, null, state.score.isExactHash, persistent = false,
+            "loaded:${state.hit.key}", "已保存到服务器，处理中", "已保存到服务器，处理中", state.note, HintAction.None, null, state.score.isExactHash, persistent = false,
         )
         is AutoBestState.Burned -> AutoBestHint(
-            "burned:${state.hit.key}", "画面里自带字幕，找来的已关掉", "画面里自带字幕，找来的已关掉", "画面里自带字幕，找来的已关掉", HintAction.None, null, exact = false, persistent = false,
+            "burned:${state.hit.key}", "画面已含字幕，外部字幕已关闭", "画面已含字幕，外部字幕已关闭", "画面已含字幕，外部字幕已关闭", HintAction.None, null, exact = false, persistent = false,
         )
-        is AutoBestState.NoChinese -> (if (state.better) "没找到中文字幕，「线路」里有带中字的" else "没找到中文字幕").let {
+        is AutoBestState.NoChinese -> (if (state.better) "未找到中文字幕，部分线路含中文字幕" else "未找到中文字幕").let {
             AutoBestHint("nochinese:$stateItem", it, it, it, HintAction.None, null, exact = false, persistent = false)
         }
         else -> null
@@ -201,7 +201,7 @@ object AutoBestBoard {
 
     internal fun select(play: PlaySession, itemId: String, index: Int) {
         undoTo = itemId to play.controller.value.subtitleIndex
-        SubtitleSearchBoard.select(play, itemId, index, "自动加载对得上的字幕")
+        SubtitleSearchBoard.select(play, itemId, index, "匹配字幕")
         play.subtitleWhy = "自动加载"
     }
 
@@ -221,7 +221,7 @@ private suspend fun dropIfBurned(play: PlaySession, g: com.gugugaga.app.AppGraph
     if (now.itemId != itemId || now.subtitleIndex != index || play.hasUserChosenSubtitle(itemId, source?.id ?: return)) return
     BurnedIn.remember(item, source)
     play.controller.selectSubtitle(null)
-    play.subtitleWhy = "画面自带"
+    play.subtitleWhy = "画面内嵌"
     SubtitleAutoBest.burned()
 }
 
@@ -396,10 +396,12 @@ fun AutoBestFlash(play: PlaySession, controls: Boolean, scale: Float, modifier: 
     }
     val visible = hint != null && (flashing == hint.key || (controls && hint.persistent))
     val scope = rememberCoroutineScope()
+
+    val kept = com.gugaart.ui.components.rememberLast(hint)
     AnimatedVisibility(visible, modifier, enter = fadeIn(tween(260)), exit = fadeOut(tween(600))) {
-        val h = hint ?: return@AnimatedVisibility
+        val h = kept ?: return@AnimatedVisibility
         AutoBestChip(h, scale, tv, maxWidth) {
-            when (h.action) {
+            if (h == hint) when (h.action) {
                 HintAction.Use -> AutoBestBoard.use(play, g, scope)
                 HintAction.Undo -> AutoBestBoard.undo(play)
                 HintAction.None -> {}
@@ -451,7 +453,7 @@ fun AutoBestPanelLine(play: PlaySession) {
         BasicText(if (h.exact) "智能匹配 · 精确" else "智能匹配", style = Guga.song(t.section, color = colors.spot, letterSpacing = 0.3.em), maxLines = 1)
         BasicText(h.detail, Modifier.padding(top = 2.dp * t.k, bottom = 2.dp * t.k), style = Guga.song(t.note, color = colors.ink, lineHeight = t.note * 1.5f), maxLines = 3, overflow = TextOverflow.Ellipsis)
         when (h.action) {
-            HintAction.Use -> PanelLink(h.actionLabel ?: "用上") { AutoBestBoard.use(play, g, scope) }
+            HintAction.Use -> PanelLink(h.actionLabel ?: "使用") { AutoBestBoard.use(play, g, scope) }
             HintAction.Undo -> PanelLink("撤销") { AutoBestBoard.undo(play) }
             HintAction.None -> Spacer(Modifier.padding(top = 2.dp))
         }
@@ -479,7 +481,7 @@ fun BestCard(best: ScoredHit, apply: ApplyState?, inPlayer: Boolean, actions: Li
         val single = actions.singleOrNull()
         if (single != null) PrimaryButton(
 
-            if (best.hit.toEmby) "保存到服务器" else "用上",
+            if (best.hit.toEmby) "保存到服务器" else "使用",
             { onUse(single) },
             Modifier.padding(top = 10.dp).fillMaxWidth().testTag("sub-best-use"),
             icon = null,

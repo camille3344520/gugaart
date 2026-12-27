@@ -3,6 +3,7 @@ package com.gugaart.ui.screens.settings
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.gugaart.ui.data.GugaPrefs
 import com.gugaart.ui.data.GugaSettingsStore
+import com.gugaart.ui.data.upstreamText
 import com.gugugaga.app.settings.AUDIO_LANGS
 import com.gugugaga.app.settings.bitrateLabel
 import com.gugugaga.app.settings.SettingsSection
@@ -92,7 +93,7 @@ fun sectionSummary(section: GugaSection, f: SummaryFacts): String {
     val p = f.settings.playbackPrefs
     return when (section) {
         GugaSection.Account -> f.source?.let { (name, sites) -> listOfNotNull(name, sites?.let { "$it 个站点" }).joinToString(" · ") } ?: settingsSubtitle(SettingsSection.Account, ctx)
-        GugaSection.Playback -> (if (p.autoPlayNext) "自动下一集" else "不自动下一集") + " · 步长 ${p.seekStepSec} 秒"
+        GugaSection.Playback -> (if (p.autoPlayNext) "自动下一集" else "自动下一集已关闭") + " · 步长 ${p.seekStepSec} 秒"
 
         GugaSection.Picture -> {
             val engine = engineSummaryLabel(p.engine)
@@ -100,11 +101,11 @@ fun sectionSummary(section: GugaSection, f: SummaryFacts): String {
             listOfNotNull("内核" + (if (engine.first() < '\u0080') " " else "") + engine, audio?.let { "音轨$it" }).joinToString(" · ")
         }
 
-        GugaSection.Subs -> "开播字幕 " + f.prefs.subtitleDefault.label
+        GugaSection.Subs -> "默认字幕 " + f.prefs.subtitleDefault.label
         GugaSection.Danmaku -> if (!f.danmakuConfigured) "未配置" else settingsSubtitle(SettingsSection.Danmaku, ctx)
         GugaSection.Appearance -> if (f.prefs.spotColorFollowsCover) "主题色跟随海报" else "主题色固定朱红"
-        GugaSection.Network -> listOfNotNull(bitrateLabel(p.maxBitrateMbps).substringBefore('（'), f.cache).joinToString(" · ")
-        GugaSection.System -> listOf(f.appVersion, f.update.substringBefore('（')).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "更新 · 应用锁 · 备份" }
+        GugaSection.Network -> listOfNotNull("画质上限 " + bitrateLabel(p.maxBitrateMbps).substringBefore('（'), f.cache).joinToString(" · ")
+        GugaSection.System -> listOf(f.appVersion, upstreamText(f.update).substringBefore('（')).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "更新 · 应用锁 · 备份" }
     }
 }
 

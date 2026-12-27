@@ -88,8 +88,8 @@ fun BoxScope.AudioOnlyCover(art: com.gugaart.ui.data.Art, caption: Boolean = tru
     ) {
         androidx.compose.animation.AnimatedVisibility(caption, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
             Column(Modifier.background(hintPlate()).padding(horizontal = 24.dp, vertical = 14.dp).testTag("player-audio-only-note"), horizontalAlignment = Alignment.CenterHorizontally) {
-                BasicText("只听声音", style = Guga.song(22.sp, FontWeight.Bold))
-                BasicText("锁屏、切走都接着放 · 音轨里打开画面", Modifier.padding(top = 8.dp), style = Guga.song(13.sp))
+                BasicText("仅音频", style = Guga.song(22.sp, FontWeight.Bold))
+                BasicText("后台继续播放 · 可在「音轨」中恢复画面", Modifier.padding(top = 8.dp), style = Guga.song(13.sp))
             }
         }
     }
@@ -98,5 +98,5 @@ fun BoxScope.AudioOnlyCover(art: com.gugaart.ui.data.Art, caption: Boolean = tru
 
 fun toggleAudioOnly(play: PlaySession) {
     AudioOnly.set(!AudioOnly.on)
-    play.flash(if (AudioOnly.on) "只听声音 · 锁屏也接着放" else "画面已打开")
+    play.flash(if (AudioOnly.on) "仅音频 · 锁屏后继续播放" else "画面已恢复")
 }

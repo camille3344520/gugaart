@@ -63,8 +63,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -88,6 +91,7 @@ import com.gugaart.ui.screens.LocalPreset
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.tv.TvClock
 import com.gugaart.ui.tv.TvFocusKind
+import com.gugaart.ui.tv.TvFocusSpec
 import com.gugaart.ui.tv.TvFocusable
 import com.gugaart.ui.tv.TvSpec
 import com.gugaart.ui.tv.openRail
@@ -107,6 +111,8 @@ object TvDetailSpec {
     val LEAD_LINE = 43.dp
 
     val HERO_WIDTH = 1080.dp
+
+    val SIDE_HEAD_AIR = 16.dp
     val HERO_BOTTOM = 112.dp
 
     val LOGO_W = 620.dp
@@ -135,6 +141,22 @@ object TvDetailSpec {
     const val DEEP_ALPHA = 0.13f
 
     val SIDE_LEFT = 1280.dp
+
+    val CTA_WIDTH = SIDE_LEFT - TvSpec.LEFT
+
+    val CHIP_PAD = 22.dp
+    val CHIP_AIR = 10.dp
+    val CHIP_GAP = 14.dp
+    val COSTAR_FACE = 60.dp
+    val PERSON_W = 1000.dp
+
+    val BTN_H = 76.dp
+    val BTN_PAD = 24.dp
+    val BTN_GAP = 14.dp
+    val BTN_ICON = 30.dp
+    val BTN_SLOT = 42.dp
+    val BTN_TEXT = 30.sp
+    val BTN_NOTE = 23.sp
 
 
 
@@ -181,7 +203,7 @@ fun TvBackdrop(art: Art, deep: Boolean, modifier: Modifier = Modifier, heavy: Bo
     val work = LocalIssueLayer.current?.page?.work
     val onTop = LocalOnTop.current
     val playing = (graph.nav.route as? Route.Play)?.id
-    val from = tv.pageArt?.takeIf { work == null && playing != null && tvSameWork(it.work, RemoteRef.plain(playing), under = tv.stage?.top?.page?.work) { id -> graph.queries.cachedItem(id)?.seriesId } }
+    val from = tv.pageArt?.takeIf { work == null && playing != null && tvSameWork(it.work, RemoteRef.plain(playing), under = tv.stage?.top?.page?.work, card = tv.playedCard) { id -> graph.queries.cachedItem(id)?.seriesId } }
     val show = from?.art ?: art
 
     val posterFirst = remember(show.poster) { show.backdrop == null && show.poster != null }
@@ -548,21 +570,73 @@ fun TvActionButton(
         onLongClick = onLongClick,
     ) { focused ->
         val ink = if (focused) colors.onInk else colors.ink
-        Row(Modifier.height(76.dp).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (icon != null) Icon(icon, if (focused) colors.onInk else if (primary) colors.spot else colors.ink, 30.dp, filled = icon == GuguIcon.Play)
-            BasicText(text, style = Guga.song(30.sp, FontWeight.Bold, ink, letterSpacing = 0.06.em), maxLines = 1)
+        Row(Modifier.height(TvDetailSpec.BTN_H).padding(horizontal = TvDetailSpec.BTN_PAD), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvDetailSpec.BTN_GAP)) {
+            if (icon != null) Icon(icon, if (focused) colors.onInk else if (primary) colors.spot else colors.ink, TvDetailSpec.BTN_ICON, filled = icon == GuguIcon.Play)
+            BasicText(text, style = buttonText(ink), maxLines = 1)
 
-            if (sub != null) BasicText(sub, Modifier.weight(1f, fill = false), style = Guga.note(23.sp, if (focused) colors.onInk.copy(alpha = 0.66f) else colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub != null) BasicText(sub, Modifier.weight(1f, fill = false), style = buttonNote(if (focused) colors.onInk.copy(alpha = 0.66f) else colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
             slot?.invoke(focused)
         }
     }
 }
 
+@Composable
+private fun buttonText(color: Color) = Guga.song(TvDetailSpec.BTN_TEXT, FontWeight.Bold, color, letterSpacing = 0.06.em)
+
+@Composable
+private fun buttonNote(color: Color) = Guga.note(TvDetailSpec.BTN_NOTE, color)
+
+
+data class TvCta(val text: String, val notes: List<String> = emptyList(), val slot: Boolean = false)
+
+
+
+
+
+@Composable
+fun rememberCtaNotes(buttons: List<TvCta?>, room: Dp = TvDetailSpec.CTA_WIDTH): List<String?> {
+    val measurer = rememberTextMeasurer()
+    val name = buttonText(Color.Unspecified)
+    val note = buttonNote(Color.Unspecified)
+    val density = LocalDensity.current
+    return remember(buttons, room, name, note, density) {
+        with(density) {
+            val gap = TvDetailSpec.BTN_GAP.roundToPx()
+            fun width(text: String, style: TextStyle) = measurer.measure(text, style, maxLines = 1, softWrap = false).size.width
+            val shown = buttons.filterNotNull()
+            val bare = shown.sumOf { b ->
+                2 * TvDetailSpec.BTN_PAD.roundToPx() + TvDetailSpec.BTN_ICON.roundToPx() + gap + width(b.text, name) + if (b.slot) gap + TvDetailSpec.BTN_SLOT.roundToPx() else 0
+            } + (shown.size - 1) * TvFocusSpec.BUTTON_GAP.roundToPx()
+            val picks = notesThatFit(buttons.map { b -> b?.notes.orEmpty().map { gap + width(it, note) } }, room.roundToPx() - bare)
+            buttons.mapIndexed { i, b -> picks[i]?.let { b?.notes?.get(it) } }
+        }
+    }
+}
+
+
+
+
+
+internal fun notesThatFit(notes: List<List<Int>>, room: Int): List<Int?> {
+    var left = room
+    val picks = notes.map { w -> w.indices.lastOrNull { w[it] <= left }?.also { left -= w[it] } }.toMutableList()
+    for ((i, w) in notes.withIndex()) {
+        val short = picks[i] ?: continue
+        val best = w.indices.first { w[it] <= left + w[short] }
+        left += w[short] - w[best]
+        picks[i] = best
+    }
+    return picks
+}
+
 
 @Composable
 fun TvSealSlot(sealed: Boolean, focused: Boolean) {
-    com.gugaart.ui.components.SealSlot(sealed, size = 42.dp)
+    com.gugaart.ui.components.SealSlot(sealed, size = TvDetailSpec.BTN_SLOT)
 }
+
+@Composable
+internal fun chipText(color: Color) = Guga.song(25.sp, FontWeight.SemiBold, color)
 
 
 @Composable
@@ -576,10 +650,10 @@ fun TvChip(key: String, text: String, selected: Boolean, onClick: () -> Unit, mo
         TvFocusKind.Block, key, false, text,
     ) { focused ->
         val ink = if (focused) colors.onInk else if (selected) colors.spot else colors.ink
-        Row(Modifier.height(height).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.height(height).padding(horizontal = TvDetailSpec.CHIP_PAD), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvDetailSpec.CHIP_AIR)) {
             leading?.invoke()
             if (selected) Box(Modifier.size(10.dp).background(if (focused) com.gugaart.ui.theme.GugaColors.SEAL_ON_INK else colors.spot))
-            BasicText(text, style = if (numeral) Guga.numeral(25.sp, ink) else Guga.song(25.sp, FontWeight.SemiBold, ink), maxLines = 1)
+            BasicText(text, style = if (numeral) Guga.numeral(25.sp, ink) else chipText(ink), maxLines = 1)
             if (count != null) BasicText(count, style = Guga.numeral(21.sp, ink.copy(alpha = 0.7f)), maxLines = 1)
         }
     }

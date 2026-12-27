@@ -97,10 +97,10 @@ fun parseTraktTokens(o: JsonObject, user: String?, nowMs: Long): TraktTokens? {
 fun traktPollOf(status: Int): TraktPoll? = when (status) {
     400 -> TraktPoll.Pending
     429 -> TraktPoll.SlowDown
-    404 -> TraktPoll.Failed("码无效")
-    409 -> TraktPoll.Failed("码已使用")
-    410 -> TraktPoll.Failed("码已过期")
-    418 -> TraktPoll.Failed("已在 Trakt 拒绝")
+    404 -> TraktPoll.Failed("验证码无效")
+    409 -> TraktPoll.Failed("验证码已使用")
+    410 -> TraktPoll.Failed("验证码已过期")
+    418 -> TraktPoll.Failed("授权已被拒绝")
     else -> null
 }
 

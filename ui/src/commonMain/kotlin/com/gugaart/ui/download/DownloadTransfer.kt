@@ -95,9 +95,9 @@ fun decideOpen(status: Int, have: Long, contentLength: Long?, contentRange: Stri
 
 
 fun refusalReason(status: Int): String = when (status) {
-    401 -> "登录过期"
+    401 -> "登录已失效"
     403 -> "没有下载权限"
-    404, 410 -> "服务器上没有这个文件"
+    404, 410 -> "服务器文件不存在"
     else -> "服务器拒绝（$status）"
 }
 
@@ -147,10 +147,10 @@ suspend fun runTransfer(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Attempt.Retry("网络断了", progressed = false)
+            Attempt.Retry("网络中断", progressed = false)
         }
         when (attempt) {
-            Attempt.Complete -> return if (storage.rename(part, finalName)) TransferResult.Done(total) else TransferResult.Failed("存不下来")
+            Attempt.Complete -> return if (storage.rename(part, finalName)) TransferResult.Done(total) else TransferResult.Failed("保存失败")
             is Attempt.Fatal -> return TransferResult.Failed(attempt.reason, attempt.status)
             is Attempt.Retry -> {
                 failures = if (attempt.progressed) 0 else failures + 1
@@ -182,7 +182,7 @@ private suspend fun attemptBody(
             storage.delete(part)
             Attempt.Retry("文件不完整", progressed = false)
         }
-        is Opened.Refused -> return if (d.retriable) Attempt.Retry("服务器忙（${d.status}）", progressed = false) else Attempt.Fatal(refusalReason(d.status), d.status)
+        is Opened.Refused -> return if (d.retriable) Attempt.Retry("服务器繁忙（${d.status}）", progressed = false) else Attempt.Fatal(refusalReason(d.status), d.status)
         is Opened.Append -> {
             start = have
             total = d.total?.takeIf { it > 0 } ?: knownTotal
@@ -195,14 +195,14 @@ private suspend fun attemptBody(
     if (total > 0) {
         setTotal(total)
         val free = storage.freeBytes()
-        if (free != null && free < total - start) return Attempt.Fatal("空间不够", null)
+        if (free != null && free < total - start) return Attempt.Fatal("存储空间不足", null)
     }
     val sink = storage.open(part, append = d is Opened.Append)
     var written = start
     try {
         val buf = ByteArray(64 * 1024)
         while (true) {
-            val n = withTimeoutOrNull(stallMs) { r.read(buf) } ?: return Attempt.Retry("网络断了", written - start >= PROGRESS_RESETS_RETRIES)
+            val n = withTimeoutOrNull(stallMs) { r.read(buf) } ?: return Attempt.Retry("网络中断", written - start >= PROGRESS_RESETS_RETRIES)
             if (n < 0) break
             if (n == 0) continue
             sink.write(buf, 0, n)
@@ -214,7 +214,7 @@ private suspend fun attemptBody(
     }
     val progressed = written - start >= PROGRESS_RESETS_RETRIES
     return when {
-        total > 0 && written < total -> Attempt.Retry("网络断了", progressed)
+        total > 0 && written < total -> Attempt.Retry("网络中断", progressed)
         total > 0 && written > total -> {
             storage.delete(part)
             Attempt.Retry("文件不完整", progressed = false)

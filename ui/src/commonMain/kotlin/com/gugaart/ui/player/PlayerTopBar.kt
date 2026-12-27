@@ -31,6 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -56,6 +58,9 @@ import com.gugugaga.ds.physics.pressGraphics
 import com.gugugaga.ds.physics.pressable
 import com.gugugaga.ds.physics.rememberPressState
 import com.gugugaga.ds.theme.LocalWindowDp
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.pow
 
 
 
@@ -67,6 +72,9 @@ internal object PhoneTopBarSpec {
     val EDGE = 12.dp
     val TOP = 8.dp
     val ROW = 48.dp
+
+
+    val SPILL = 4.dp
 
 
     val SECOND_ROW = 52.dp
@@ -82,9 +90,6 @@ internal object PhoneTopBarSpec {
 
 
     val SEAT_WORDS_FROM = 780.dp
-
-
-    val SCRIM_TAIL = 40.dp
 }
 
 
@@ -95,27 +100,51 @@ internal fun phoneTopBarBottom(portrait: Boolean, topInset: Dp): Dp =
 
 
 
+internal class EdgeFade(private val deep: Float, private val middle: Float, private val soft: Float, private val skew: Float, val end: Float) {
+    private fun s(out: Float): Float = (1f + exp((out - middle) / soft)).pow(-skew)
+
+
+    fun alpha(out: Float): Float = deep * (s(out) - s(end)).coerceAtLeast(0f)
+
+
+    fun stops(inside: Float): List<Pair<Float, Float>> {
+        val length = inside + end
+        val n = ceil(length / STEP).toInt()
+        return List(n + 1) { i -> (i.toFloat() / n).let { it to alpha(it * length - inside) } }
+    }
+
+    private companion object {
+        const val STEP = 4f
+    }
+}
+
+
+
+
+
+internal object PhoneScrim {
+
+    val TOP = EdgeFade(deep = 0.72f, middle = 3.2f, soft = 7f, skew = 0.8f, end = 44f)
+
+
+
+
+
+    val FOOT = EdgeFade(deep = 0.866f, middle = -1.5f, soft = 15.3f, skew = 1.76f, end = 44f)
+}
+
+
 @Composable
-internal fun PhoneEdgeScrim(bar: Dp, modifier: Modifier) {
+internal fun PhoneEdgeScrim(bar: Dp, strip: Dp, modifier: Modifier, ink: () -> Float = { 1f }) {
     val paper = Guga.colors.paper
+    val top = remember(bar, paper) { PhoneScrim.TOP.stops(bar.value).map { (at, alpha) -> at to paper.copy(alpha = alpha) }.toTypedArray() }
+    val foot = remember(strip, paper) { PhoneScrim.FOOT.stops(strip.value).map { (at, alpha) -> 1f - at to paper.copy(alpha = alpha) }.reversed().toTypedArray() }
     Canvas(modifier) {
-        val top = (bar + PhoneTopBarSpec.SCRIM_TAIL).toPx()
-        fun at(y: Dp) = y.toPx() / top
-        drawRect(
-            Brush.verticalGradient(
-                0f to paper.copy(alpha = 0.74f),
-                at(bar * 0.45f) to paper.copy(alpha = 0.70f),
-                at(bar - 13.dp) to paper.copy(alpha = 0.52f),
-                at(bar + 6.dp) to paper.copy(alpha = 0.29f),
-                at(bar + 22.dp) to paper.copy(alpha = 0.11f),
-                1f to paper.copy(alpha = 0f),
-                startY = 0f,
-                endY = top,
-            ),
-            size = Size(size.width, top),
-        )
-        val bottom = 150.dp.toPx()
-        drawRect(Brush.verticalGradient(listOf(paper.copy(alpha = 0f), paper.copy(alpha = 0.86f)), size.height - bottom, size.height), Offset(0f, size.height - bottom), Size(size.width, bottom))
+        val down = bar.toPx() + PhoneScrim.TOP.end.dp.toPx()
+        val a = ink()
+        drawRect(Brush.verticalGradient(*top, startY = 0f, endY = down), size = Size(size.width, down), alpha = a)
+        val up = strip.toPx() + PhoneScrim.FOOT.end.dp.toPx()
+        drawRect(Brush.verticalGradient(*foot, startY = size.height - up, endY = size.height), Offset(0f, size.height - up), Size(size.width, up), alpha = a)
     }
 }
 
@@ -197,6 +226,13 @@ private fun Buttons(
 private fun RowScope.share(): Modifier = Modifier.weight(1f, fill = false)
 
 
+private fun Modifier.spill(): Modifier = layout { text, c ->
+    val p = text.measure(c.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+    val h = p.height.coerceAtMost(c.maxHeight)
+    layout(p.width, h) { p.place(0, ((h - p.height) / 2).coerceAtLeast(-PhoneTopBarSpec.SPILL.roundToPx())) }
+}
+
+
 @Composable
 private fun TitleBlock(play: PlaySession, snap: PlayerSnapshot, art: Art, speed: State<String?>, casting: Boolean, modifier: Modifier) {
     val textOnly = LocalPreset.current.textTitles
@@ -204,7 +240,7 @@ private fun TitleBlock(play: PlaySession, snap: PlayerSnapshot, art: Art, speed:
     val hasLogo = art.logo != null && !textOnly && !rememberBlankLogo(art.logo)
 
     val first = series ?: snap.title.takeIf { hasLogo }
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.spill(), verticalAlignment = Alignment.CenterVertically) {
         if (first != null) TitleLogo(first, art.logo, if (hasLogo) PhoneTopBarSpec.LOGO else seriesNameWidth(first), PhoneTopBarSpec.LOGO_HEIGHT, textOnly = textOnly, baseSize = NAME_SP.sp)
         Column(Modifier.weight(1f, fill = false).padding(start = if (first != null) 14.dp else 0.dp)) {
             BasicText(
@@ -232,7 +268,8 @@ private fun Facts(play: PlaySession, snap: PlayerSnapshot, speed: State<String?>
     val local = snap.resolved?.url?.startsWith("file:") == true
     val sleep = rememberSleepLeft(play, snap)?.let(::sleepBadgeText)
     val colors = Guga.colors
-    val style = Guga.note(10.5.sp, colors.dim)
+
+    val style = Guga.note(10.5.sp, colors.ink.copy(alpha = PlayerSpec.SOFT_INK))
     val measurer = rememberTextMeasurer()
     fun width(text: String) = measurer.measure(text, style, softWrap = false, maxLines = 1).size.width
     val gap = 10.dp
@@ -249,7 +286,8 @@ private fun Facts(play: PlaySession, snap: PlayerSnapshot, speed: State<String?>
                 },
                 Modifier.testTag("player-spec"), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            sleep?.let { BasicText(it, Modifier.weight(1f, fill = false).padding(start = gap).testTag("player-sleep"), style = style.copy(color = colors.spot), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+
+            sleep?.let { BasicText(it, Modifier.weight(1f, fill = false).padding(start = gap).testTag("player-sleep"), style = style.copy(color = colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
@@ -313,7 +351,7 @@ fun PauseSeat(paused: Boolean, positionMs: () -> Double, compact: Boolean = fals
     }
     Row(Modifier.padding(end = 6.dp).height(40.dp).background(colors.inkWell).padding(horizontal = 8.dp).testTag("pause-seat"), verticalAlignment = Alignment.CenterVertically) {
         if (mascot) Byline(34.dp, Modifier.padding(end = 8.dp), live = false)
-        BasicText("暂停 · 停在 ${Rules.clock(positionMs().toLong())}", style = Guga.song(12.sp, color = colors.ink), maxLines = 1)
+        BasicText("暂停 · ${Rules.clock(positionMs().toLong())}", style = Guga.song(12.sp, color = colors.ink), maxLines = 1)
     }
 }
 
@@ -322,7 +360,7 @@ fun PauseSeat(paused: Boolean, positionMs: () -> Double, compact: Boolean = fals
 private fun PipBoxButton(active: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = Guga.colors
     val press = rememberPressState()
-    Box(modifier.size(48.dp).pressable(press, label = if (active) "收回画中画" else "画中画", onClick = onClick).testTag("player-pip"), contentAlignment = Alignment.Center) {
+    Box(modifier.size(48.dp).pressable(press, label = if (active) "退出画中画" else "画中画", onClick = onClick).testTag("player-pip"), contentAlignment = Alignment.Center) {
         Box(Modifier.pressGraphics(press).size(40.dp).background(colors.inkWell).border(1.dp, colors.ink.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
             com.gugaart.ui.desktop.PipGlyph(if (active) colors.seal else colors.ink, 20.dp)
         }

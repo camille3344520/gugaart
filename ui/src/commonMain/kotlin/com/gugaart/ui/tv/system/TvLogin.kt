@@ -40,7 +40,10 @@ import com.gugaart.ui.mascot.LocalGugaPrefs
 import com.gugaart.ui.mascot.MascotPose
 import com.gugaart.ui.screens.login.LoginModel
 import com.gugaart.ui.screens.login.LoginStep
+import com.gugaart.ui.screens.login.SAVED_WAIT_MS
+import com.gugaart.ui.screens.login.SavedList
 import com.gugaart.ui.screens.login.rememberLoginFlow
+import com.gugaart.ui.screens.login.rememberSavedList
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.tv.TvFocusKind
 import com.gugaart.ui.tv.TvPageHeader
@@ -51,6 +54,9 @@ import com.gugaart.ui.tv.detail.TvGroup
 import com.gugaart.ui.tv.detail.TvGroups
 import com.gugaart.ui.tv.detail.TvGroupsRoot
 import com.gugaart.ui.tv.detail.enterWhenReady
+import com.gugaart.ui.tv.tv
+import com.gugaart.ui.wide.LocalOnTop
+import com.gugaart.ui.wide.LocalWideNav
 import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.core.StoredServer
 import com.gugugaga.ds.focus.LocalBackDispatcher
@@ -68,7 +74,7 @@ object TvLoginSpec {
     val SIDE_GAP = 74.dp
     val SIDE_ROW = 76.dp
 
-    const val LIST_WAIT_MS = 1_000L
+    const val LIST_WAIT_MS = SAVED_WAIT_MS
 
     val MARK_ON_INK = com.gugaart.ui.theme.GugaColors.SEAL_ON_INK
 }
@@ -114,14 +120,20 @@ fun TvLogin(today: Today) {
 
 
 
-    var listLate by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(TvLoginSpec.LIST_WAIT_MS)
-        listLate = true
-    }
-    val listReady = servers != null || listLate
+
+    val saved = rememberSavedList(model)
+    val listReady = saved != SavedList.Waiting
 
     var pressesAtFallback by remember { mutableStateOf<Long?>(null) }
+    val shell = LocalWideNav.current.tv
+
+    val onTop = LocalOnTop.current
+    LaunchedEffect(shell.addsServer, onTop) {
+        if (onTop && shell.addsServer) {
+            shell.addsServer = false
+            model.openAdd()
+        }
+    }
     LaunchedEffect(model.step, listReady, servers?.size) {
         if (model.step != LoginStep.List) {
             groups.enterWhenReady("form", g.focus)
@@ -201,10 +213,16 @@ fun TvLogin(today: Today) {
 
                         if (com.gugaart.ui.wide.LocalWideNav.current.sessionExpired && session == null) {
                             Row(Modifier.padding(bottom = 14.dp).testTag("tv-login-expired"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                if (LocalGugaPrefs.current.showMascot) MascotPose("G10", 96.dp, label = "观影卡过期")
-                                BasicText("这张观影卡已失效；收藏和进度都还在服务器上", style = Guga.song(26.sp, FontWeight.SemiBold, colors.seal, lineHeight = 40.sp), maxLines = 2)
+                                if (LocalGugaPrefs.current.showMascot) MascotPose("G10", 96.dp, label = "登录已失效")
+                                BasicText("登录已失效，收藏和进度仍保存在服务器上", style = Guga.song(26.sp, FontWeight.SemiBold, colors.seal, lineHeight = 40.sp), maxLines = 2)
                             }
                         }
+
+                        if (saved.unknown) BasicText(
+                            if (saved == SavedList.Failed) "已保存的服务器加载失败" else "正在加载已保存的服务器…",
+                            Modifier.padding(start = 30.dp, bottom = 26.dp).testTag("login-saved-state"),
+                            style = Guga.song(26.sp, color = if (saved == SavedList.Failed) colors.seal else colors.dim, lineHeight = 40.sp), maxLines = 1,
+                        )
                         for ((i, s) in list.withIndex()) key(s.id) {
                             val ms = model.latency[s.id]
                             val current = session?.let { it.serverId == s.id || it.serverId == s.serverId } == true
@@ -213,21 +231,22 @@ fun TvLogin(today: Today) {
                                     model.entering == s.id -> "连接中…"
                                     current -> "已连接"
                                     ms == null -> "已保存"
-                                    ms < 0 -> "连不上"
+                                    ms < 0 -> "无法连接"
                                     else -> "$ms ms"
                                 },
-                                s.accounts.joinToString("、") { it.userName }.takeIf { it.isNotEmpty() } ?: "没有账号",
+                                s.accounts.joinToString("、") { it.userName }.takeIf { it.isNotEmpty() } ?: "暂无账号",
                             ).joinToString(" · ")
 
                             val marked = groups.currentGroup == "srv-ops" && groups.current?.let { groups.groupOf(it) } == "srv-ops" && (side ?: list.first().id) == s.id
                             TvServerRow("server-${s.id}", s.remark?.takeIf { it.isNotBlank() } ?: s.name, note, number = if (i < 9) "0${i + 1}" else "${i + 1}", default = i == 0, marked = marked) { model.enter(s) }
                         }
-                        TvServerRow("server-add", if (list.isEmpty()) "Emby 服务器" else "添加服务器", "地址、账号、密码", icon = GuguIcon.Plus, default = list.isEmpty(), small = list.isNotEmpty()) { model.openAdd() }
+                        TvServerRow("server-add", if (saved == SavedList.None) "Emby 服务器" else "添加服务器", "地址、账号、密码", icon = GuguIcon.Plus, default = list.isEmpty(), small = saved != SavedList.None) { model.openAdd() }
                         model.error?.let { BasicText(it, Modifier.padding(top = 24.dp), style = Guga.song(26.sp, color = colors.seal), maxLines = 2) }
 
                         if (com.gugaart.tvbox.TvBoxFeature.enabled) {
-                            if (list.isNotEmpty() || com.gugaart.ui.tvbox.TvBoxHub.subs.isNotEmpty()) Spacer(Modifier.height(30.dp))
-                            com.gugaart.ui.tvbox.TvBoxTvSubs(onEnter = {})
+                            if (saved != SavedList.None || com.gugaart.ui.tvbox.TvBoxHub.subs.isNotEmpty()) Spacer(Modifier.height(30.dp))
+                            var typing by remember { mutableStateOf(false) }
+                            com.gugaart.ui.tvbox.TvBoxTvSubs(typing, { typing = it }, big = true, onEnter = {})
                         }
                     }
                     Spacer(Modifier.width(TvLoginSpec.SIDE_GAP))
@@ -325,18 +344,18 @@ private fun TvServerSide(s: StoredServer, model: LoginModel, current: Boolean, c
                 model.entering == s.id -> "连接中…"
                 current -> "已连接"
                 ms == null -> "测速中…"
-                ms < 0 -> "连不上"
+                ms < 0 -> "无法连接"
                 else -> "可连接 · $ms ms"
             },
         )
         TvSideFact("地址", "已保存")
-        TvSideHead("这台服务器上的账号", "ACCOUNTS", Modifier.padding(top = 34.dp))
+        TvSideHead("此服务器的账号", "ACCOUNTS", Modifier.padding(top = 34.dp))
         for (a in s.accounts) key(a.userId) {
             val on = current && a.userId == currentUser
-            TvSideRow("acct-${a.userId}", a.userName, if (on) "当前" else "用它进", mark = if (on) 2 else 1) { model.switchTo(s, a) }
+            TvSideRow("acct-${a.userId}", a.userName, if (on) "使用中" else "登录", mark = if (on) 2 else 1) { model.switchTo(s, a) }
         }
-        TvSideRow("srv-login", "登录其他账号", null, icon = GuguIcon.Plus, chevron = true) { model.openLogin(model.targetOf(s), "") }
-        TvSideRow("srv-forget", if (forgetting) "再按一次确定：移除" else "从这台电视上移除", if (forgetting) "账号一并移除" else null, icon = GuguIcon.X, danger = forgetting, onClick = onForget)
+        TvSideRow("srv-login", "使用其他账号登录", null, icon = GuguIcon.Plus, chevron = true) { model.openLogin(model.targetOf(s), "") }
+        TvSideRow("srv-forget", if (forgetting) "再按一次确定：移除" else "移除此服务器", if (forgetting) "账号一并移除" else null, icon = GuguIcon.X, danger = forgetting, onClick = onForget)
     }
 }
 

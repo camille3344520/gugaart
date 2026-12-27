@@ -9,10 +9,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.gugaart.ui.data.upstreamText
 import com.gugaart.ui.tvbox.TvBoxPlaying
 import com.gugaart.ui.tvbox.TvBoxTries
 import com.gugugaga.app.player.PlayController
 import com.gugugaga.app.player.PlayPhase
+import com.gugugaga.app.player.PlayRequest
 import com.gugugaga.app.player.PlayerSnapshot
 import com.gugugaga.app.player.PlayerTime
 import com.gugugaga.core.BaseItemDto
@@ -91,8 +93,8 @@ object WaitSpec {
 
 
 private val EPISODE_WHYS = setOf("切换剧集", "正在播放下一集")
-private val OTHER_SERVER = Regex("^换到「(.+)」$")
-private const val BACK_HOME = "切回本台"
+private val OTHER_SERVER = Regex("^(?:已)?切换到「(.+)」$")
+private const val BACK_HOME = "切回原服务器"
 
 
 
@@ -125,9 +127,10 @@ private fun targetOf(snap: PlayerSnapshot, why: String, trying: String?): String
     OTHER_SERVER.matchEntire(why)?.let { return it.groupValues[1] }
     return when {
         why == "切换画质" -> if (snap.maxBitrateMbps <= 0.0) "原画" else "${snap.maxBitrateMbps.toInt()} Mbps"
-        why == "切换线路" -> trying ?: "换线路"
-        changingItem(snap) -> itemWord(snap) ?: "换一集"
-        else -> why.replaceFirst("切换", "换")
+        why == "切换线路" -> trying ?: "切换线路"
+        changingItem(snap) -> itemWord(snap) ?: "切换剧集"
+
+        else -> upstreamText(why)
     }
 }
 
@@ -174,7 +177,7 @@ fun waitOf(
 
 fun waitSpeed(label: String?, zeroMs: Long): String? {
     val v = label?.substringAfterLast(" · ")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    return if (v == "0 KB/s" && zeroMs >= WaitSpec.NO_DATA_MS) "没有数据" else v
+    return if (v == "0 KB/s" && zeroMs >= WaitSpec.NO_DATA_MS) "无数据" else v
 }
 
 
@@ -197,6 +200,15 @@ fun resumeOf(item: BaseItemDto?, startMs: Long?): Long {
     val dur = ticksToMs(item?.runTimeTicks)
     val at = startMs ?: ticksToMs(item?.userData?.playbackPositionTicks).takeIf { it > 1_000 } ?: 0
     return if (dur > 0 && at >= dur - PlayController.RESUME_END_GUARD_MS) 0 else at.coerceAtLeast(0)
+}
+
+
+
+
+
+fun askedStart(snap: PlayerSnapshot, asked: PlayRequest?): Long? {
+    val waited = if (snap.phase == PlayPhase.Ended && snap.switching != null) snap.next?.id else snap.itemId
+    return asked?.takeIf { it.itemId == waited }?.startMs
 }
 
 

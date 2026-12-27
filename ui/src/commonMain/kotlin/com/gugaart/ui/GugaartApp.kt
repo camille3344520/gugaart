@@ -547,7 +547,7 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
 
                 LaunchedEffect(graph) {
                     graph.session.events.collect { e ->
-                        if (e is com.gugugaga.app.session.SessionEvent.FailedOver) com.gugaart.ui.components.AppTip.show("已换到线路：" + e.remark.ifEmpty { "备用" })
+                        if (e is com.gugugaga.app.session.SessionEvent.FailedOver) com.gugaart.ui.components.AppTip.show("已切换到线路：" + e.remark.ifEmpty { "备用" })
                     }
                 }
 
@@ -598,14 +598,14 @@ private fun PhonePage(page: IssuePage, today: Today, tvboxIn: Boolean, emby: Boo
             else -> HistoryScreen()
         }
 
-        is Route.Browse -> if (r.kind == com.gugugaga.app.nav.BrowseKind.Favorites) FavsScreen() else ComingPage(today, "这一页")
+        is Route.Browse -> if (r.kind == com.gugugaga.app.nav.BrowseKind.Favorites) FavsScreen() else ComingPage(today, "此页面")
         is Route.Settings -> if (tvboxIn && r.section == com.gugaart.ui.screens.settings.SETTINGS_SITES) {
             val graph = LocalGraph.current
             com.gugaart.ui.tvbox.TvBoxPhoneSites(today, onBack = { graph.nav.backOrHome() })
         } else SettingsScreen(r.section)
         Route.Discover -> DiscoverScreen(today)
         Route.Servers, is Route.Login -> LoginScreen(today)
-        else -> ComingPage(today, "这一页")
+        else -> ComingPage(today, "此页面")
     }
 }
 
@@ -615,7 +615,7 @@ private fun ComingPage(today: Today, name: String) {
     Column(Modifier.fillMaxSize().padding(horizontal = Guga.dimens.margin)) {
         Spacer(Modifier.height(Guga.dimens.statusBar + 8.dp))
         Masthead(volume = "VOL. ${today.volume}", date = today.date, title = name.takeIf { it.length <= 4 })
-        StateView("state-coming", "摆稿纸", "这一场还在筹备", "「$name」敬请期待。")
+        StateView("state-coming", "摆稿纸", "功能开发中", "「$name」暂未开放")
     }
 }
 

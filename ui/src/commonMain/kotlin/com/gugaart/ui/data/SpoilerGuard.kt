@@ -9,7 +9,7 @@ import androidx.compose.runtime.getValue
 
 
 
-const val SPOILER_NOTE = "没看过 · 简介已隐藏"
+const val SPOILER_NOTE = "未看 · 简介已隐藏"
 private val MAX_WIDTH = Regex("""([?&])maxWidth=\d+""")
 private const val BLUR_W = 24
 

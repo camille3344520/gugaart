@@ -44,6 +44,8 @@ fun StateView(
     modifier: Modifier = Modifier,
     action: String? = null,
     onAction: (() -> Unit)? = null,
+    second: String? = null,
+    onSecond: (() -> Unit)? = null,
 ) {
     val colors = Guga.colors
     val type = Guga.type
@@ -57,37 +59,38 @@ fun StateView(
         if (action != null && onAction != null) {
             PrimaryButton(action, onAction, Modifier.padding(top = 24.dp), icon = null)
         }
+        if (second != null && onSecond != null) TextLink(second, onSecond, Modifier.padding(top = 12.dp).testTag("$tag-second"))
     }
 }
 
 
 @Composable
 fun LoadingView(modifier: Modifier = Modifier, seed: Int = 0) {
-    StateView("state-loading", "摆稿纸", "正在排片", MascotLines.pick("wall.loading", hour = LocalHour.current, seed = seed), modifier)
+    StateView("state-loading", "摆稿纸", "正在加载", MascotLines.pick("wall.loading", hour = LocalHour.current, seed = seed), modifier)
 }
 
 
 @Composable
 fun SearchNoneView(query: String, onClear: () -> Unit, modifier: Modifier = Modifier) {
-    StateView("state-search-none", "摊手", "没有找到「$query」", MascotLines.pick("search.none", hour = LocalHour.current, seed = query.hashCode()), modifier, "换个词", onClear)
+    StateView("state-search-none", "摊手", "未找到「$query」", MascotLines.pick("search.none", hour = LocalHour.current, seed = query.hashCode()), modifier, "清空", onClear)
 }
 
 
 @Composable
 fun SearchIdleView(modifier: Modifier = Modifier, seed: Int = 0) {
-    StateView("state-search-idle", "举笔", "找哪一部", MascotLines.pick("search.idle", hour = LocalHour.current, seed = seed), modifier)
+    StateView("state-search-idle", "举笔", "搜索影片", MascotLines.pick("search.idle", hour = LocalHour.current, seed = seed), modifier)
 }
 
 
 @Composable
 fun FilterNoneView(conditions: Int, onClear: () -> Unit, modifier: Modifier = Modifier) {
-    StateView("state-filter-none", "摊手", "筛空了", MascotLines.pick("wall.none", hour = LocalHour.current, seed = conditions), modifier, "清掉 $conditions 个筛选条件", onClear)
+    StateView("state-filter-none", "摊手", "无匹配结果", MascotLines.pick("wall.none", hour = LocalHour.current, seed = conditions), modifier, "清除 $conditions 个筛选条件", onClear)
 }
 
 
 @Composable
 fun EmptyLibraryView(modifier: Modifier = Modifier) {
-    StateView("state-empty-library", "捧白纸", "这里还没有内容", "片架上是空的。往服务器里放几部片子，再回来。", modifier)
+    StateView("state-empty-library", "捧白纸", "暂无内容", "请先在 Emby 服务器中添加影片", modifier)
 }
 
 
@@ -95,7 +98,7 @@ fun EmptyLibraryView(modifier: Modifier = Modifier) {
 fun ErrorView(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     val offline = message.contains("网络")
 
-    val expired = message.contains("登录失效")
+    val expired = message.contains("登录已失效")
 
     val server = errorKindOf(message) == ErrorKind.Server
     val serverName = if (server) currentServerTitle() else null
@@ -109,7 +112,7 @@ fun ErrorView(message: String, onRetry: () -> Unit, modifier: Modifier = Modifie
             else -> null
         },
         modifier,
-        "再试一次",
+        "重试",
         onRetry,
     )
 }
@@ -123,8 +126,8 @@ fun ErrorView(message: String, onRetry: () -> Unit, modifier: Modifier = Modifie
 fun OfflineBar(modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null, cachedList: Boolean = true) {
     val colors = Guga.colors
     Row(modifier.fillMaxWidth().padding(horizontal = Guga.dimens.margin).padding(bottom = 10.dp).testTag("offline-bar"), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        BasicText(if (cachedList) "断线" else "离线", Modifier.background(colors.seal).padding(horizontal = 6.dp, vertical = 2.dp), style = Guga.song(Guga.type.kicker, FontWeight.Black, colors.ink, letterSpacing = 0.2.em), maxLines = 1)
-        if (cachedList) BasicText("连不上服务器，显示缓存的片单", Modifier.weight(1f), style = Guga.song(Guga.type.caption, color = colors.dim), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        BasicText("离线", Modifier.background(colors.seal).padding(horizontal = 6.dp, vertical = 2.dp), style = Guga.song(Guga.type.kicker, FontWeight.Black, colors.ink, letterSpacing = 0.2.em), maxLines = 1)
+        if (cachedList) BasicText("无法连接服务器，显示缓存内容", Modifier.weight(1f), style = Guga.song(Guga.type.caption, color = colors.dim), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         else Spacer(Modifier.weight(1f))
         if (onRetry != null) TextLink("重试", onRetry)
     }

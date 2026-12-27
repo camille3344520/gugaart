@@ -170,7 +170,7 @@ internal object TvBoxElsewhere {
 
 
 internal fun tvboxSeeking(itemId: String): String? =
-    TvBoxRef.parse(itemId)?.let(TvBoxElsewhere::progress)?.let { "正在别的站找 · 问了 ${it.done} / ${it.total} 个" }
+    TvBoxRef.parse(itemId)?.let(TvBoxElsewhere::progress)?.let { "正在查找其他站点 · ${it.done} / ${it.total}" }
 
 
 

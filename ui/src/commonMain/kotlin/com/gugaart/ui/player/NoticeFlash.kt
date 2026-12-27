@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.gugaart.ui.data.OtherServerHealth
 import com.gugaart.ui.data.OtherServers
+import com.gugaart.ui.data.upstreamText
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.tvbox.TvBoxPlayNotice
 import com.gugaart.ui.tvbox.TvBoxTries
@@ -57,8 +58,8 @@ const val NOTICE_FLASH_MS = 4_000L
 
 fun switchFailedLine(n: Notice?): String? {
     if (n == null || n.tone != NoticeTone.Warning) return null
-    Regex("^换到「(.+)」失败$").matchEntire(n.title.trim())?.let { return "换到「${it.groupValues[1]}」失败" }
-    if (n.title.trim() == "切回本台失败") return "切回本台失败"
+    Regex("^切换到「(.+)」失败$").matchEntire(n.title.trim())?.let { return "切换到「${it.groupValues[1]}」失败" }
+    if (n.title.trim() == "切回原服务器失败") return "切回原服务器失败"
     return null
 }
 
@@ -69,13 +70,13 @@ private val PRESS_FAILED = setOf("收藏失败", "取消收藏失败", "无法�
 fun pressFailedLine(n: Notice?): String? = n?.takeIf { it.tone == NoticeTone.Warning || it.tone == NoticeTone.Danger }?.title?.trim()?.takeIf { it in PRESS_FAILED }
 
 
-const val SLEEP_ENDED_LINE = "定时关闭 · 这一集放完了"
+const val SLEEP_ENDED_LINE = "定时关闭 · 本集播放完毕"
 
 
 fun sleepTimerLine(n: Notice?): String? =
-    n?.takeIf { it.title == "定时关闭" }?.let { listOfNotNull(it.title, it.description?.takeIf { d -> d.isNotBlank() }).joinToString(" · ") }
+    n?.takeIf { it.title == "定时关闭" }?.let { listOfNotNull(it.title, it.description?.takeIf { d -> d.isNotBlank() }?.let(::upstreamText)).joinToString(" · ") }
 
-private val JUST_CHANGED = Regex("^换到「(.+)」$")
+private val JUST_CHANGED = Regex("^(?:已)?切换到「(.+)」$")
 private val NAMED = Regex("「([^「」]*)」")
 
 
@@ -88,10 +89,10 @@ internal fun lineChangeLine(text: String, tries: List<TvBoxTries.Line>): String?
         val before = tries.filterIndexed { i, _ -> i != now }.lastOrNull()?.state
         if (before == TvBoxTries.State.Skipped || before == TvBoxTries.State.Playing) return null
     }
-    return NAMED.replace(text.trim()) { m -> "「" + plainWords(m.groupValues[1]).ifEmpty { "这条线路" } + "」" }
+    return NAMED.replace(text.trim()) { m -> "「" + plainWords(m.groupValues[1]).ifEmpty { "未命名线路" } + "」" }
 }
 
-private val PLAIN_CHANGE = Regex("^(?:.*放不了，)?换到「.+」$")
+private val PLAIN_CHANGE = Regex("^(?:.*无法播放，)?(?:已)?切换到「.+」$")
 
 
 
@@ -122,7 +123,7 @@ fun PlayerNoticeFlash(play: PlaySession, scale: Float, modifier: Modifier = Modi
         val n = play.notice
         val line = switchFailedLine(n) ?: pressFailedLine(n) ?: sleepTimerLine(n) ?: n?.title?.takeIf { it == play.flashText } ?: return@LaunchedEffect
 
-        if (n?.title?.startsWith("换到「") == true) RemotePlay.lastTried?.let { id ->
+        if (n?.title?.startsWith("切换到「") == true) RemotePlay.lastTried?.let { id ->
             val pool = OtherServers.poolFor(g)
             if (pool.health.value[id] != OtherServerHealth.NeedsLogin) pool.report(id, null)
         }
@@ -148,8 +149,11 @@ fun PlayerNoticeFlash(play: PlaySession, scale: Float, modifier: Modifier = Modi
         }
     }
     val show = on && !(opening && flash?.line == true)
-    LaunchedEffect(flash, show) {
-        val mine = flash
+
+
+    val lit = flash
+    LaunchedEffect(lit, show) {
+        val mine = lit
         if (mine == null || !show) return@LaunchedEffect
         try {
             delay(NOTICE_FLASH_MS)

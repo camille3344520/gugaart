@@ -94,6 +94,7 @@ import com.gugaart.ui.components.SealSlot
 import com.gugaart.ui.components.Skeleton
 import com.gugaart.ui.components.spot
 import com.gugaart.ui.data.Framing
+import com.gugaart.ui.data.LocalPageVisit
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.data.Season
 import com.gugaart.ui.data.Title
@@ -105,7 +106,9 @@ import com.gugaart.ui.desktop.DesktopPage
 import com.gugaart.ui.mascot.EditorNote
 import com.gugaart.ui.mascot.LocalHour
 import com.gugaart.ui.mascot.MascotLines
+import com.gugaart.ui.mascot.editorNoteShown
 import com.gugaart.ui.mascot.rememberNoteVoice
+import com.gugaart.ui.player.episodeLines
 import com.gugaart.ui.screens.LocalChrome
 import com.gugaart.ui.screens.LocalPreset
 import com.gugaart.ui.screens.detail.Overview
@@ -117,6 +120,7 @@ import com.gugaart.ui.screens.detail.loadSeriesHead
 import com.gugaart.ui.screens.detail.mediaRows
 import com.gugaart.ui.screens.detail.pagesOf
 import com.gugaart.ui.screens.detail.resumeLabel
+import com.gugaart.ui.screens.detail.seasonTally
 import com.gugaart.ui.screens.detail.seriesNote
 import com.gugaart.ui.screens.detail.EPISODE_PAGE
 import com.gugaart.ui.screens.open
@@ -294,9 +298,12 @@ private fun SeriesBody(head: SeriesHead, today: Today, selected: Title?) {
         graph.toggleFavorite(chrome, series.id, fav)
         voice.say(MascotLines.pick(if (fav) "fav.off" else "fav.on", hour = hour, seed = series.id.hashCode() + today.day))
     }
+
+
+    var marked by remember(series.id, sel, LocalPageVisit.current) { mutableStateOf<Title?>(null) }
     DesktopItemActions.Offer(
         toggleFav,
-        { (chosen ?: head.upNext)?.let { e -> graph.togglePlayed(chrome, e.id, chrome.isPlayed(e.id, e.played && e.progress <= 0f)) } ?: graph.togglePlayed(chrome, series.id, allSeen) },
+        { (chosen ?: marked ?: head.upNext)?.also { marked = it }?.let { e -> graph.togglePlayed(chrome, e.id, chrome.isPlayed(e.id, e.played && e.progress <= 0f)) } ?: graph.togglePlayed(chrome, series.id, allSeen) },
         { playNow() },
         previousSeason = if (multi) ({ step(-1) }) else null,
         nextSeason = if (multi) ({ step(1) }) else null,
@@ -323,7 +330,7 @@ private fun SeriesBody(head: SeriesHead, today: Today, selected: Title?) {
         Row(Modifier.padding(horizontal = m).padding(top = Guga.rem(2.4f)).fillMaxWidth()) {
             Column(Modifier.weight(if (width == DWidth.Xl) 7f else 8f)) {
                 val (label, time) = if (chosen != null) {
-                    "播放 第 ${chosen.episodeNo ?: 0} 集 · ${chosen.name}" to (chosen.runtimeSec ?: series.runtimeSec)?.let { Rules.minutes(it) }
+                    "播放 " + episodeLines(chosen.episodeNo ?: 0, chosen.name).line to (chosen.runtimeSec ?: series.runtimeSec)?.let { Rules.minutes(it) }
                 } else resumeLabel(head.upNext)
                 Row(Modifier.arrives(1), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(2f))) {
                     DButton(label, { playNow() }, Modifier.weight(1f, fill = false), trailing = time, progress = if (chosen != null) chosen.progress else head.upNext?.progress ?: 0f, tag = "d-cta")
@@ -338,9 +345,10 @@ private fun SeriesBody(head: SeriesHead, today: Today, selected: Title?) {
                     DAction("更多", { DesktopContextMenu.open(series, at) }, Modifier.onGloballyPositioned { at = it.positionInWindow() }, tag = "d-more") { Icon(GuguIcon.Ellipsis, colors.ink, Guga.rem(1.8f)) }
                 }
                 DOverview(series.overview, Modifier.typeset(1).padding(top = Guga.rem(3.6f)))
-                Column(Modifier.padding(top = Guga.rem(3.2f))) {
+                val note = seriesNote(head, hour, today.day)
+                if (editorNoteShown(note)) Column(Modifier.padding(top = Guga.rem(3.2f))) {
                     Rule()
-                    EditorNote(seriesNote(head, hour, today.day), Modifier.padding(vertical = Guga.rem(1.4f)), label = "看点", english = "HIGHLIGHTS", voice = voice, photo = Guga.rem(5.2f))
+                    EditorNote(note, Modifier.padding(vertical = Guga.rem(1.4f)), label = "观看进度", english = "PROGRESS", voice = voice, photo = Guga.rem(5.2f))
                     Rule()
                 }
             }
@@ -364,7 +372,7 @@ private fun SeriesBody(head: SeriesHead, today: Today, selected: Title?) {
                         }
                     }
                 }
-                if (seen != null) DFact("进度", "已看 $seen 集" + (head.upNext?.takeIf { it.progress > 0f }?.episodeNo?.let { " · 停在第 $it 集" } ?: ""))
+                if (seen != null) DFact("进度", "已看 $seen 集" + (head.upNext?.takeIf { it.progress > 0f }?.episodeNo?.let { " · 当前第 $it 集" } ?: ""))
                 DFact("首播", cnDate(series.premiere) ?: series.year?.toString())
                 DFact("状态", series.status)
                 DFact("出品", series.studios.take(2).joinToString(" / "))
@@ -373,7 +381,7 @@ private fun SeriesBody(head: SeriesHead, today: Today, selected: Title?) {
             if (width == DWidth.Xl) {
                 Spacer(Modifier.width(gut * 2))
                 Column(Modifier.weight(3.4f)) {
-                    DSec("接下来")
+                    DSec("后续分集")
                     val cur = head.upNext?.episodeNo
                     val next = episodes.orEmpty().filter { cur == null || (it.episodeNo ?: 0) > cur }.take(4)
                     for (e in next) {
@@ -394,16 +402,16 @@ private fun SeriesBody(head: SeriesHead, today: Today, selected: Title?) {
                 val count = slice.value?.total ?: season?.episodes
                 DBox(if (multi) ({ open = !open }) else null, open = open, label = "选季", tag = "d-season-dd") {
                     BasicText(name, style = Guga.song(rsp(1.35f), FontWeight.SemiBold), maxLines = 1)
-                    if (count != null) BasicText("$count 集", style = Guga.song(rsp(1.2f), color = colors.dim), maxLines = 1)
+                    seasonTally(null, count, slice.value?.unaired ?: 0)?.let { BasicText(it, style = Guga.song(rsp(1.2f), color = colors.dim), maxLines = 1) }
                     if (multi) Icon(GuguIcon.ChevronDown, colors.ink, Guga.rem(1.4f))
                 }
                 if (multi) {
                     SeasonRuler(seasons, season, head.upNext?.seasonNo, ::pick, Modifier.weight(1f))
-                    DKbd("[ ] 换季", Modifier.padding(bottom = Guga.rem(0.8f)))
+                    DKbd("[ ] 切换季", Modifier.padding(bottom = Guga.rem(0.8f)))
                 } else Spacer(Modifier.weight(1f))
-                DBox({ if (season != null) markSeason = true }, label = "本季全部标为已看", tag = "d-season-seen") {
+                DBox({ if (season != null) markSeason = true }, label = "标记本季已看", tag = "d-season-seen") {
                     ProofTick(seasonSeen, size = Guga.rem(1.4f))
-                    BasicText("本季全部标为已看", style = Guga.song(rsp(1.35f), FontWeight.SemiBold), maxLines = 1)
+                    BasicText("标记本季已看", style = Guga.song(rsp(1.35f), FontWeight.SemiBold), maxLines = 1)
                 }
             }
 
@@ -450,7 +458,7 @@ private fun SeriesBody(head: SeriesHead, today: Today, selected: Title?) {
             when {
                 episodes == null && slice.error != null -> ErrorView(slice.error!!, slice::retry)
                 episodes == null -> DGrid(List(4) { it }, 4, gapY = Guga.rem(2.8f)) { Skeleton(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) }
-                episodes.isEmpty() && expected <= 0 -> BasicText("没有分集", Modifier.padding(vertical = Guga.rem(4f)), style = Guga.song(rsp(1.3f), color = colors.dim), maxLines = 1)
+                episodes.isEmpty() && expected <= 0 -> BasicText("暂无分集", Modifier.padding(vertical = Guga.rem(4f)), style = Guga.song(rsp(1.3f), color = colors.dim), maxLines = 1)
                 else -> {
 
                     val rows = episodes.none { it.art.still != null }
@@ -477,7 +485,7 @@ private fun SeriesBody(head: SeriesHead, today: Today, selected: Title?) {
                             } else EpisodeCard(e, series, e.id == (sel ?: head.upNext?.id), { look(e.id) }, fallback = com.gugaart.ui.screens.detail.episodeStillFallback(e.episodeNo, seriesStills, series.art.backdrop))
                         }
                     }
-                    if (missing > 0) BasicText("还有 $missing 集未加载", Modifier.padding(top = Guga.rem(2f)).testTag("d-ep-missing"), style = Guga.song(rsp(1.2f), color = colors.dim), maxLines = 1)
+                    if (missing > 0) BasicText("$missing 集未加载", Modifier.padding(top = Guga.rem(2f)).testTag("d-ep-missing"), style = Guga.song(rsp(1.2f), color = colors.dim), maxLines = 1)
                 }
             }
         }
@@ -588,25 +596,25 @@ private fun EpisodeJump(modifier: Modifier = Modifier, onJump: (Int) -> Boolean)
     var text by remember { mutableStateOf("") }
     var miss by remember { mutableStateOf(false) }
     Row(modifier.height(Guga.rem(3f)).border(1.dp, if (miss) colors.seal else colors.faint).padding(horizontal = Guga.rem(1.2f)), verticalAlignment = Alignment.CenterVertically) {
-        BasicText("跳到第", style = Guga.song(rsp(1.2f), color = colors.dim), maxLines = 1)
+        BasicText("跳转到第", style = Guga.song(rsp(1.2f), color = colors.dim), maxLines = 1)
         BasicTextField(
             text,
             { s -> text = s.filter { it in '0'..'9' }.take(4); miss = false },
-            Modifier.padding(horizontal = Guga.rem(0.4f)).width(Guga.rem(4f)).testTag("d-ep-jump").typingTarget().semantics { contentDescription = "跳到第几集" },
+            Modifier.padding(horizontal = Guga.rem(0.4f)).width(Guga.rem(4f)).testTag("d-ep-jump").typingTarget().semantics { contentDescription = "跳转到指定集" },
             textStyle = Guga.numeral(rsp(1.5f), colors.ink).copy(textAlign = TextAlign.Center),
             singleLine = true,
             cursorBrush = SolidColor(colors.spot),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onAny = { text.toIntOrNull()?.let { n -> if (onJump(n)) text = "" else miss = true } }),
         )
-        BasicText(if (miss) "集 · 没有" else "集", style = Guga.song(rsp(1.2f), color = if (miss) colors.seal else colors.dim), maxLines = 1)
+        BasicText(if (miss) "集 · 不存在" else "集", style = Guga.song(rsp(1.2f), color = if (miss) colors.seal else colors.dim), maxLines = 1)
     }
 }
 
 private fun subOf(e: Title, series: Title, current: Boolean): String = listOfNotNull(
     (e.runtimeSec ?: series.runtimeSec)?.let { Rules.minutes(it) },
     cnDate(e.premiere)?.substringAfter("年 "),
-    if (e.progress > 0f && e.positionSec != null) "看到 ${Rules.clock(e.positionSec * 1000)}" else null,
+    if (e.progress > 0f && e.positionSec != null) "已看至 ${Rules.clock(e.positionSec * 1000)}" else null,
 ).joinToString(" · ")
 
 
@@ -699,7 +707,7 @@ private fun EpisodeLine(e: Title, series: Title, current: Boolean, onClick: () -
 @Composable
 internal fun TickButton(checked: Boolean, what: String, onClick: () -> Unit) {
     val press = rememberPressState()
-    Box(Modifier.deskFocusRing(press).pressable(press, label = if (checked) "$what 改成未看" else "$what 标记已看", onClick = onClick).testTag("d-tick")) { ProofTick(checked, size = Guga.rem(1.4f)) }
+    Box(Modifier.deskFocusRing(press).pressable(press, label = if (checked) "$what 标记未看" else "$what 标记已看", onClick = onClick).testTag("d-tick")) { ProofTick(checked, size = Guga.rem(1.4f)) }
 }
 
 
@@ -713,6 +721,8 @@ private fun EpisodePanel(e: Title, series: Title, season: Season?, resuming: Boo
     val colors = Guga.colors
     val seen = chrome.isPlayed(e.id, e.played && e.progress <= 0f)
     val no = e.episodeNo ?: 0
+
+    val said = episodeLines(no, e.name)
 
     val full = rememberLoad("episode-full", e.id) { c -> c.titleOf(c.getItemShared(e.id)) }
     val tech = mediaRows(full.value?.sources?.firstOrNull())
@@ -728,11 +738,11 @@ private fun EpisodePanel(e: Title, series: Title, season: Season?, resuming: Boo
                 Row(verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f)) {
                         BasicText(
-                            listOfNotNull(season?.let { s -> if (s.number != null) "第 ${s.number} 季" else s.name }, "第 $no 集", "已看".takeIf { seen }).joinToString(" · "),
+                            listOfNotNull(season?.let { s -> if (s.number != null) "第 ${s.number} 季" else s.name }, said.number, "已看".takeIf { seen }).joinToString(" · "),
                             style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.spot, letterSpacing = 0.24.em),
                             maxLines = 1,
                         )
-                        BasicText(e.name.ifEmpty { "第 $no 集" }, Modifier.padding(top = Guga.rem(0.8f), bottom = Guga.rem(0.6f)), style = Guga.song(rsp(3f), FontWeight.Black, lineHeight = rsp(3.9f)), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        BasicText(said.title, Modifier.padding(top = Guga.rem(0.8f), bottom = Guga.rem(0.6f)), style = Guga.song(rsp(3f), FontWeight.Black, lineHeight = rsp(3.9f)), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     val press = rememberPressState()
                     Box(Modifier.deskFocusRing(press).pressable(press, label = "收起单集详情", onClick = onClose).padding(Guga.rem(0.4f)).testTag("d-ep-close")) { Icon(GuguIcon.X, colors.dim, Guga.rem(2f)) }
@@ -741,16 +751,16 @@ private fun EpisodePanel(e: Title, series: Title, season: Season?, resuming: Boo
                     listOfNotNull(
                         (e.runtimeSec ?: series.runtimeSec)?.let { Rules.minutes(it) },
                         cnDate(e.premiere)?.let { "$it 首播" },
-                        if (e.progress > 0f && e.positionSec != null) "看到 ${Rules.clock(e.positionSec * 1000)}（${e.pct ?: 0}%）" else null,
+                        if (e.progress > 0f && e.positionSec != null) "已看至 ${Rules.clock(e.positionSec * 1000)}（${e.pct ?: 0}%）" else null,
                     ).joinToString(" · "),
                     style = Guga.note(rsp(1.3f), colors.dim),
                     maxLines = 1,
                 )
-                BasicText(e.overview.ifEmpty { "没有简介" }, Modifier.padding(top = Guga.rem(1.4f), bottom = Guga.rem(2f)), style = Guga.song(rsp(1.5f), color = if (e.overview.isEmpty()) colors.dim else colors.dim, lineHeight = rsp(2.8f)), maxLines = 5, overflow = TextOverflow.Ellipsis)
+                BasicText(e.overview.ifEmpty { "暂无简介" }, Modifier.padding(top = Guga.rem(1.4f), bottom = Guga.rem(2f)), style = Guga.song(rsp(1.5f), color = if (e.overview.isEmpty()) colors.dim else colors.dim, lineHeight = rsp(2.8f)), maxLines = 5, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(2f))) {
-                    DButton(if (e.progress > 0f) "续看" else "播放这一集", { graph.play(e.id, e.positionSec?.takeIf { e.progress > 0f }?.times(1000)) }, small = true, tag = "d-ep-play")
+                    DButton(if (e.progress > 0f) "续看" else "播放本集", { graph.play(e.id, e.positionSec?.takeIf { e.progress > 0f }?.times(1000)) }, small = true, tag = "d-ep-play")
                     if (e.progress > 0f || resuming) DButton("从头播放", { graph.play(e.id, 0L) }, small = true, line = true, icon = GuguIcon.RotateCcw, tag = "d-ep-restart")
-                    DAction(if (seen) "改成未看" else "标记已看", { graph.togglePlayed(chrome, e.id, seen) }, tag = "d-ep-seen") { ProofTick(seen, size = Guga.rem(1.4f)) }
+                    DAction(if (seen) "标记未看" else "标记已看", { graph.togglePlayed(chrome, e.id, seen) }, tag = "d-ep-seen") { ProofTick(seen, size = Guga.rem(1.4f)) }
                 }
                 if (tech.isNotEmpty()) {
                     Rule(Modifier.padding(top = Guga.rem(1.6f)))
@@ -771,7 +781,7 @@ internal fun DOverview(text: String, modifier: Modifier = Modifier) {
     val colors = Guga.colors
     val box = modifier.widthIn(max = Guga.rem(86f))
     when {
-        text.isEmpty() -> BasicText("没有简介", box.testTag("d-overview-none"), style = Guga.song(rsp(2.2f), color = colors.faint, lineHeight = rsp(3.96f)), maxLines = 2)
+        text.isEmpty() -> BasicText("暂无简介", box.testTag("d-overview-none"), style = Guga.song(rsp(2.2f), color = colors.faint, lineHeight = rsp(3.96f)), maxLines = 2)
         text.length < DetailSpec.SHORT -> {
             val cap = dropCapLength(text)
             Row(box.testTag("d-overview-short"), verticalAlignment = Alignment.CenterVertically) {

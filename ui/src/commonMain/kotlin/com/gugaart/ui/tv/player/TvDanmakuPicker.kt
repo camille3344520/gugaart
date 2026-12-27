@@ -37,6 +37,7 @@ import com.gugaart.ui.player.hitsSeasonFirst
 import com.gugaart.ui.player.seasonAltQueries
 import com.gugaart.ui.player.candidateMeta
 import com.gugaart.ui.player.pickerHead
+import com.gugaart.ui.player.pickerPhase
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.tv.TvFocusKind
 import com.gugaart.ui.tv.detail.LocalTvGroups
@@ -99,7 +100,7 @@ fun BoxScope.TvDanmakuPicker(d: PlayerDanmaku, search: DanmakuSearch, itemId: St
                 BasicText("DANMAKU", Modifier.padding(start = 16.dp, bottom = 8.dp), style = Guga.numeral(20.sp, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
             }
             Box(Modifier.padding(top = 14.dp).fillMaxWidth().height(3.dp).background(colors.ink))
-            BasicText(pickerHead(st.phase), Modifier.padding(top = 16.dp, bottom = 14.dp), style = Guga.song(26.sp, FontWeight.Bold, if (st.phase == DanmakuPhase.Ambiguous) colors.spot else colors.dim), maxLines = 2)
+            BasicText(pickerHead(pickerPhase(d, itemId, st.phase)), Modifier.padding(top = 16.dp, bottom = 14.dp), style = Guga.song(26.sp, FontWeight.Bold, if (st.phase == DanmakuPhase.Ambiguous) colors.spot else colors.dim), maxLines = 2)
             TvGroup("dmp", keys, horizontal = false, default = keys.firstOrNull { it.startsWith("dmp-c-") } ?: keys.first())
             if (st.phase == DanmakuPhase.Unconfigured) {
                 TvAction("dmp-settings", "设置弹幕服务器") {
@@ -108,8 +109,8 @@ fun BoxScope.TvDanmakuPicker(d: PlayerDanmaku, search: DanmakuSearch, itemId: St
                 }
             }
             if (st.phase == DanmakuPhase.Failed || st.phase == DanmakuPhase.Unrecognized) {
-                st.error?.let { BasicText(it, Modifier.padding(bottom = 8.dp), style = Guga.song(22.sp, color = colors.seal), maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                TvAction("dmp-retry", "重试") { d.run() }
+                st.error?.let { BasicText(com.gugaart.ui.data.upstreamText(it), Modifier.padding(bottom = 8.dp), style = Guga.song(22.sp, color = colors.seal), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                TvAction("dmp-retry", "重试") { com.gugaart.ui.player.DanmakuPickerBoard.retry(d) }
             }
             shown.forEachIndexed { i, c ->
                 val current = c.animeId == inUse
@@ -124,7 +125,7 @@ fun BoxScope.TvDanmakuPicker(d: PlayerDanmaku, search: DanmakuSearch, itemId: St
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 BasicText(c.base.ifBlank { c.title }, Modifier.weight(1f, fill = false), style = Guga.song(30.sp, FontWeight.Black, ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                val tag = if (current) "正在用" else if (i == 0) "推荐" else null
+                                val tag = if (current) "使用中" else if (i == 0) "推荐" else null
                                 if (tag != null) BasicText(tag, Modifier.padding(start = 12.dp).background(colors.seal).padding(horizontal = 8.dp, vertical = 2.dp), style = Guga.song(18.sp, FontWeight.Bold, androidx.compose.ui.graphics.Color.White), maxLines = 1)
                             }
                             BasicText(candidateMeta(c, season = i == 0), Modifier.padding(top = 4.dp), style = Guga.song(21.sp, color = if (focused) colors.onInk.copy(alpha = 0.7f) else colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -164,7 +165,7 @@ fun BoxScope.TvDanmakuPicker(d: PlayerDanmaku, search: DanmakuSearch, itemId: St
                     }
                 }
                 TvAction("dmp-repick", "重新自动匹配") { com.gugaart.ui.player.DanmakuPickerBoard.repickByHand(d) }
-                if (search.hits?.isEmpty() == true) BasicText("没有结果", Modifier.padding(top = 10.dp), style = Guga.song(22.sp, color = colors.dim), maxLines = 1)
+                if (search.hits?.isEmpty() == true) BasicText("无结果", Modifier.padding(top = 10.dp), style = Guga.song(22.sp, color = colors.dim), maxLines = 1)
                 hits.forEachIndexed { i, a ->
                     TvBlockFocus("dmp-h-$i", {
                         com.gugaart.ui.player.DanmakuSeasonGuard.userChose = com.gugaart.ui.player.DanmakuPickerBoard.currentItem

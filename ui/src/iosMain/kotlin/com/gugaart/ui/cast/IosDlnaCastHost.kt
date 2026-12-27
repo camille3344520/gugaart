@@ -81,8 +81,8 @@ class IosDlnaCastHost : CastHost {
             if (sent == 0) {
                 problem = when (lastErr) {
                     EHOSTUNREACH, ENETUNREACH, EPERM, EACCES ->
-                        " · 组播包发不出：自签包可能没有组播权限，或本地网络权限未开"
-                    else -> " · 组播包发不出：错误 $lastErr"
+                        " · 无法发送组播：可能缺少组播权限，或未开启本地网络权限"
+                    else -> " · 无法发送组播：错误 $lastErr"
                 }
                 return locations
             }

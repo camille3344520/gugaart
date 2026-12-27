@@ -29,7 +29,8 @@
 |---|---|---|---|
 | ML Kit 人像分割 16.0.0-beta6，及其依赖的 Google Play 服务组件 | 安卓安装包 | ML Kit 服务条款；Android SDK 许可协议。**闭源组件，不属于 GPL 授权范围** | 用于「弹幕避开人物」，默认关闭 |
 | NextLib 1.11.1-0.18.0 | 安卓安装包 | GPL-3.0 | <https://github.com/anilbeesetti/nextlib>。构建时把其中 4 个 FFmpeg 库改名为 `libnl*.so`，以便和 libmpv 的 FFmpeg 共存；步骤在 `native/player-android/build.gradle.kts` |
-| libmpv-android 1.0.0 | 安卓安装包 | 封装 MIT，所含 FFmpeg 为 GPL-3.0-or-later | <https://github.com/jarnedemeulemeester/libmpv-android> |
+| libmpv-android 1.0.0 | 安卓安装包 | 封装 MIT，所附 FFmpeg 为 GPL-3.0-or-later | <https://github.com/jarnedemeulemeester/libmpv-android>。FFmpeg n8.1 是 `libmpv.so` 调用的 7 个独立动态库（`libavcodec.so` 等） |
+| LLVM libc++（`libc++_shared.so`） | 安卓安装包 | Apache-2.0 WITH LLVM-exception | 随 Android NDK 的 C++ 运行库，由 `libmpv.so`、`libvlc.so` 等调用。<https://libcxx.llvm.org> |
 | Gson 2.11.0 | 安卓 TVBox 版 | Apache-2.0 | <https://github.com/google/gson> |
 | mpv（`mpv.exe`） | Windows 安装包 | 按 GPL 分发 | 源码 <https://github.com/mpv-player/mpv>，构建脚本 <https://github.com/shinchiro/mpv-winbuild-cmake> |
 | `d3dcompiler_43.dll` | Windows 安装包 | 微软可再发行组件，闭源 | 随 mpv 构建附带 |

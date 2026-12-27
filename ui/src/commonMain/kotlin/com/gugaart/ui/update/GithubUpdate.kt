@@ -6,6 +6,9 @@ import com.gugugaga.app.update.RangeSource
 import com.gugugaga.app.update.ReleaseAsset
 import com.gugugaga.app.update.UpdateConfig
 import com.gugugaga.app.update.UpdateHost
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 
 
@@ -53,14 +56,20 @@ object GithubUpdate {
 
 
 
-    fun wrap(host: UpdateHost): UpdateHost = object : UpdateHost by host {
+
+
+
+    fun wrap(host: UpdateHost, assetKey: String = host.assetKey): UpdateHost = object : UpdateHost by host {
+        override val assetKey: String = assetKey
+
+        private val lines = DownloadLines()
+
 
         override val rangeSource: RangeSource = RangeSource { url, from, to ->
-            val primary = rewrite(url)
-            UpdateMirrors.firstOk(listOf(primary) + UpdateMirrors.alternates(primary), UpdateMirrors.DOWNLOAD_ATTEMPT_MS, { it.ok }) { u ->
-                host.rangeSource.get(u, from, to)
-            }
+            lines.get(rewrite(url), from, to) { u -> host.rangeSource.get(u, from, to) }
         }
+
+        override suspend fun createTarget(asset: ReleaseAsset): DownloadTarget? = OneDownload.take(host, asset)
 
         override fun setInstallListener(listener: ((InstallOutcome) -> Unit)?) {
             UpdateStall.listen(listener)
@@ -69,9 +78,38 @@ object GithubUpdate {
 
         override suspend fun install(asset: ReleaseAsset, target: DownloadTarget): InstallOutcome {
             UpdateStall.answered()
-            val r = host.install(asset, target)
+            val r = host.install(asset, OneDownload.plain(target))
             if (r is InstallOutcome.Started) UpdateStall.handedOver(com.gugaart.ui.screens.update.UpdateNudge.nowMs())
             return r
+        }
+    }
+}
+
+
+
+
+
+
+
+internal object OneDownload {
+    private val lock = Mutex()
+    private var turn = 0
+
+    suspend fun take(host: UpdateHost, asset: ReleaseAsset): DownloadTarget? = lock.withLock {
+        host.createTarget(asset)?.let { Mine(it, ++turn) }
+    }
+
+
+    fun plain(target: DownloadTarget): DownloadTarget = (target as? Mine)?.inner ?: target
+
+    private class Mine(val inner: DownloadTarget, private val at: Int) : DownloadTarget by inner {
+        override suspend fun append(bytes: ByteArray) = write { inner.append(bytes) }
+
+        override suspend fun truncate(size: Long) = write { inner.truncate(size) }
+
+        private suspend fun write(block: suspend () -> Unit) = lock.withLock {
+            if (at != turn) throw CancellationException("another download writes this file now")
+            block()
         }
     }
 }

@@ -33,7 +33,7 @@ import com.gugaart.ui.tv.detail.tvMember
 fun tvboxRailLabel(key: String, label: String): String = when (key) {
     "discover" -> "直播"
     "libs" -> "站点"
-    "history" -> "看过"
+    "history" -> "记录"
     else -> label
 }
 

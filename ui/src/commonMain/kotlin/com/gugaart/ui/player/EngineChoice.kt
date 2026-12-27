@@ -51,7 +51,7 @@ fun coreOptions(available: List<EngineId>, android: Boolean): List<CoreOption> =
 
 
 fun coreOptions(available: List<EngineId>, order: List<EngineId>): List<CoreOption> = buildList {
-    add(CoreOption(EnginePref.Auto, "自动", "放不了自动换"))
+    add(CoreOption(EnginePref.Auto, "自动", "失败时自动切换"))
     for (e in order) if (e in available) add(
         when (e) {
             EngineId.Exoplayer -> CoreOption(EnginePref.Exoplayer, "EXO", "硬解 · 省电")

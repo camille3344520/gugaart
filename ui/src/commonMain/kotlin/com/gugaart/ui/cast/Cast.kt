@@ -54,7 +54,7 @@ object Cast {
         } finally {
             searching = false
         }
-        if (devices.isEmpty()) message = "没找到电视" + (runCatching { h.emptyHint() }.getOrNull() ?: "")
+        if (devices.isEmpty()) message = "未找到电视" + (runCatching { h.emptyHint() }.getOrNull() ?: "")
     }
 
 
@@ -74,12 +74,12 @@ object Cast {
         active = device
         status = null
         lastPosSec = startSec
-        message = "正在投到「${device.name}」…"
+        message = "正在投屏到「${device.name}」…"
         poller = scope.launch {
             val loaded = h.action(device, "SetAVTransportURI", inst + listOf("CurrentURI" to url, "CurrentURIMetaData" to didl(title, url, mimeOf(source.container)))) != null
             val playing = loaded && h.action(device, "Play", inst + ("Speed" to "1")) != null
             if (!playing) {
-                message = "「${device.name}」拒绝了这个片源"
+                message = "「${device.name}」拒绝播放此片源"
                 active = null
                 return@launch
             }
@@ -90,7 +90,7 @@ object Cast {
             while (isActive) {
                 polls++
 
-                if (!sawPlaying && polls == 5) message = "正在投到「${device.name}」… 电视上如有提示，选「允许」"
+                if (!sawPlaying && polls == 5) message = "正在投屏到「${device.name}」… 如电视上出现提示，请选择「允许」"
                 val st = statusOf(h, device)
                 if (st != null) {
                     status = st
@@ -100,10 +100,10 @@ object Cast {
                         h.action(device, "Seek", inst + listOf("Unit" to "REL_TIME", "Target" to hms(startSec)))
                         sought = true
                     }
-                    if (sawPlaying && message?.startsWith("正在投到") == true) message = null
+                    if (sawPlaying && message?.startsWith("正在投屏到") == true) message = null
 
                     if (sawPlaying && sought && st.stopped) {
-                        message = "电视已停止"
+                        message = "电视已停止播放"
                         active = null
                         status = null
                         c.seekTo(lastPosSec * 1000.0)

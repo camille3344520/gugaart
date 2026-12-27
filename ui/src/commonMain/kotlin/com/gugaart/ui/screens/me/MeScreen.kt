@@ -128,7 +128,7 @@ suspend fun loadMe(client: EmbyClient): MeData {
 fun subscriberNo(volume: Int): String = volume.coerceAtLeast(0).toString().padStart(6, '0')
 
 
-fun othersLabel(total: Int, unit: String): String = if (total > 1) "另有 ${total - 1} $unit · 切换" else "只有这一$unit"
+fun othersLabel(total: Int, unit: String): String = if (total > 1) "另有 ${total - 1} $unit · 切换" else "仅 1 $unit"
 
 
 
@@ -150,7 +150,16 @@ fun MeScreen(today: Today, onOpenFavs: (() -> Unit)? = null, onOpenSets: (() -> 
     val load: Load<MeData> = rememberLoad("me", s.userId) { loadMe(it) }
     val data = load.value
     var servers by remember { mutableStateOf<List<StoredServer>>(emptyList()) }
-    LaunchedEffect(revision, s.userId) { servers = graph.session.saved().servers }
+    LaunchedEffect(revision, s.userId) {
+
+        servers = try {
+            graph.session.saved().servers
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return@LaunchedEffect
+        }
+    }
     val current = servers.firstOrNull { it.id == s.serverId || it.serverId == s.serverId || apiBaseOf(it.address) == s.serverUrl }
     val accounts = current?.accounts.orEmpty()
     val startPanel = LocalMePanel.current
@@ -207,9 +216,9 @@ fun MeScreen(today: Today, onOpenFavs: (() -> Unit)? = null, onOpenSets: (() -> 
             Stats(data)
             Rule()
 
-            SectionHeader("常去", "SHORTCUTS", Modifier.padding(top = 26.dp))
+            SectionHeader("常用", "SHORTCUTS", Modifier.padding(top = 26.dp))
             var n = 0
-            PageRow(++n, "记录", data?.let { if (it.watching > 0) "继续观看 ${it.watching} 部" else "还没有" }) { graph.nav.navigate(Route.History()) }
+            PageRow(++n, "记录", data?.let { if (it.watching > 0) "继续观看 ${it.watching} 部" else "暂无" }) { graph.nav.navigate(Route.History()) }
             val resume = data?.resume.orEmpty()
             if (resume.isNotEmpty()) {
 
@@ -224,7 +233,7 @@ fun MeScreen(today: Today, onOpenFavs: (() -> Unit)? = null, onOpenSets: (() -> 
                 }
             }
             Rule()
-            PageRow(++n, "收藏", data?.favorites?.let { if (it > 0) "$it 部收藏" else "还没有收藏" }) { (onOpenFavs ?: { graph.nav.navigate(Route.History("favorites")) })() }
+            PageRow(++n, "收藏", data?.favorites?.let { if (it > 0) "$it 部收藏" else "暂无收藏" }) { (onOpenFavs ?: { graph.nav.navigate(Route.History("favorites")) })() }
             Rule()
 
             com.gugaart.ui.download.rememberDownloads()?.takeIf { it.allowed || it.mine.isNotEmpty() }?.let { dl ->
@@ -257,9 +266,9 @@ fun MeScreen(today: Today, onOpenFavs: (() -> Unit)? = null, onOpenSets: (() -> 
                         PanelOption(
                             title = a.userName,
                             sub = when {
-                                isCurrent -> "正在使用"
-                                busy == current?.id + "|" + a.userId -> "正在切换……"
-                                else -> "已保存在这台设备上"
+                                isCurrent -> "使用中"
+                                busy == current?.id + "|" + a.userId -> "切换中…"
+                                else -> "已保存在本设备"
                             },
                             selected = isCurrent,
                         ) {
@@ -273,12 +282,12 @@ fun MeScreen(today: Today, onOpenFavs: (() -> Unit)? = null, onOpenSets: (() -> 
                     val press = rememberPressState()
                     Column(Modifier.fillMaxWidth().pressGraphics(press).pressable(press, label = "退出登录") { leaving = true }.padding(vertical = 14.dp).testTag("me-sign-out")) {
                         BasicText("退出登录", style = Guga.song(Guga.type.row, FontWeight.Black, colors.seal), maxLines = 1)
-                        BasicText("从这台设备上移除「${s.userName}」", Modifier.padding(top = 4.dp), style = Guga.note(Guga.type.caption, colors.faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        BasicText("从本设备移除「${s.userName}」", Modifier.padding(top = 4.dp), style = Guga.note(Guga.type.caption, colors.faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
             Rule()
-            problem?.let { BasicText("没换成：$it", Modifier.padding(top = 10.dp), style = Guga.note(Guga.type.caption, colors.seal), maxLines = 2) }
+            problem?.let { BasicText("切换失败：$it", Modifier.padding(top = 10.dp), style = Guga.note(Guga.type.caption, colors.seal), maxLines = 2) }
             Spacer(Modifier.height(26.dp))
             if (onOpenSets != null) {
                 PageRow(++n, "合集", null, onOpenSets)
@@ -288,7 +297,7 @@ fun MeScreen(today: Today, onOpenFavs: (() -> Unit)? = null, onOpenSets: (() -> 
             Rule()
             PageRow(++n, "关于", graph.deps.appVersion) { graph.nav.navigate(Route.Settings("about")) }
             Rule()
-            BasicText("咕咕嘎嘎 · 用你的片库自动排片", Modifier.fillMaxWidth().padding(top = 30.dp), style = Guga.song(Guga.type.caption, color = colors.faint, letterSpacing = 0.2.em).copy(textAlign = TextAlign.Center), maxLines = 1)
+            BasicText("咕咕嘎嘎 · 第三方 Emby 客户端", Modifier.fillMaxWidth().padding(top = 30.dp), style = Guga.song(Guga.type.caption, color = colors.faint, letterSpacing = 0.2.em).copy(textAlign = TextAlign.Center), maxLines = 1)
 
             Spacer(Modifier.height(150.dp + dimens.tabLift))
         }
@@ -323,9 +332,9 @@ private fun ReaderCard(s: AppSession, today: Today, played: Int?, modifier: Modi
         }
         Column(Modifier.weight(1f)) {
             BasicText("MEMBER · No. ${subscriberNo(today.volume)}", style = Guga.note(Guga.type.kicker, colors.spot, letterSpacing = 0.2.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicText("观影卡", Modifier.padding(top = 4.dp), style = Guga.song(Guga.type.section, FontWeight.Black, letterSpacing = 0.14.em), maxLines = 1)
+            BasicText("账号", Modifier.padding(top = 4.dp), style = Guga.song(Guga.type.section, FontWeight.Black, letterSpacing = 0.14.em), maxLines = 1)
             BasicText(s.userName, Modifier.padding(top = 8.dp), style = Guga.song(Guga.type.row, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicText("陪你看片第 ${today.volume} 天 · 咕咕嘎嘎为你排片", Modifier.padding(top = 5.dp), style = Guga.song(Guga.type.caption, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText("已使用 ${today.volume} 天", Modifier.padding(top = 5.dp), style = Guga.song(Guga.type.caption, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (played != null) RankLine(played, Modifier.padding(top = 10.dp))
         }
     }
@@ -342,7 +351,7 @@ private fun RankLine(played: Int, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RankBadge(level, 34.dp)
-        BasicText(Ranks.of(level)?.title ?: "还没有称号", Modifier.padding(start = 8.dp), style = Guga.song(Guga.type.row, FontWeight.Black), maxLines = 1)
+        BasicText(Ranks.of(level)?.title ?: "暂无称号", Modifier.padding(start = 8.dp), style = Guga.song(Guga.type.row, FontWeight.Black), maxLines = 1)
         BasicText(Ranks.nextLine(played), Modifier.padding(start = 10.dp).weight(1f), style = Guga.song(Guga.type.fine, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

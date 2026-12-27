@@ -115,17 +115,17 @@ fun PersonPhone(data: PersonData) {
             Column(Modifier.padding(horizontal = dimens.margin)) {
                 Rule(Modifier.padding(top = 14.dp), strong = true)
                 Row(Modifier.fillMaxWidth().heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Stat("片库里", "${data.works.size} 部")
+                    Stat("作品", "${data.works.size} 部")
                     Spacer(Modifier.weight(1f))
-                    data.years?.let { (a, b) -> Stat("跨度", if (a == b) "$a" else "$a — $b") }
+                    data.years?.let { (a, b) -> Stat("年份", if (a == b) "$a" else "$a — $b") }
                     Spacer(Modifier.weight(1f))
-                    data.best?.let { Stat("最高", it) }
+                    data.best?.let { Stat("最高分", it) }
                 }
                 Rule()
 
                 if (p.overview.isEmpty()) {
                     BasicText(
-                        "没有小传，只列片库里的作品",
+                        "暂无简介，以下为媒体库中的作品",
                         Modifier.padding(top = 14.dp),
                         style = Guga.song(type.lead * 0.96f, color = colors.faint, lineHeight = type.leadLine * 0.92f).copy(fontStyle = FontStyle.Italic),
                     )
@@ -133,7 +133,7 @@ fun PersonPhone(data: PersonData) {
                     Overview(Rules.fold(p.overview, PHONE_FOLD_CHARS), Modifier.padding(top = 16.dp))
                 }
 
-                SectionHeader("作品", "IN YOUR LIBRARY", Modifier.padding(top = 30.dp), trailing = "${data.works.size} 部")
+                SectionHeader("作品", "IN LIBRARY", Modifier.padding(top = 30.dp), trailing = "${data.works.size} 部")
                 if (data.works.size == 1) {
 
                     val w = data.works.first()
@@ -144,7 +144,7 @@ fun PersonPhone(data: PersonData) {
                             TitleLogo(w.title.name, w.title.art.logo, 180.dp, 60.dp, Modifier.align(Alignment.BottomStart).padding(12.dp))
                         }
                         BasicText(listOfNotNull(w.role, w.title.year?.toString(), w.title.rating?.let { "$it 分" }).joinToString(" · "), Modifier.padding(top = 10.dp), style = Guga.song(type.caption * 1.1f, color = colors.dim))
-                        BasicText("片库里只有这一部", Modifier.padding(top = 6.dp), style = Guga.song(type.caption, color = colors.faint).copy(fontStyle = FontStyle.Italic))
+                        BasicText("媒体库中仅有 1 部作品", Modifier.padding(top = 6.dp), style = Guga.song(type.caption, color = colors.faint).copy(fontStyle = FontStyle.Italic))
                     }
                 } else {
                     val acting = data.works.count { !it.behind }

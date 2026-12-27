@@ -89,13 +89,13 @@ internal fun BoxScope.PhoneWaitBlock(wait: PlayWait, speed: State<String?>, cent
             val press = rememberPressState()
             val colors = Guga.colors
             Row(
-                Modifier.padding(top = s.SKIP_GAP).pressGraphics(press).heightIn(min = 48.dp).background(colors.ink).pressable(press, label = "换下一条", onClick = onSkip)
+                Modifier.padding(top = s.SKIP_GAP).pressGraphics(press).heightIn(min = 48.dp).background(colors.ink).pressable(press, label = "下一条线路", onClick = onSkip)
                     .padding(horizontal = 20.dp).testTag("player-wait-skip"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(GuguIcon.SkipForward, colors.onInk, 14.dp, filled = true)
-                BasicText("换下一条", style = Guga.song(15.sp, FontWeight.Bold, colors.onInk, letterSpacing = 0.06.em), maxLines = 1)
+                BasicText("下一条线路", style = Guga.song(15.sp, FontWeight.Bold, colors.onInk, letterSpacing = 0.06.em), maxLines = 1)
             }
         }
     }

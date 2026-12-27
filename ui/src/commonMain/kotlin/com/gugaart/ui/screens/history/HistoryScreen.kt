@@ -97,7 +97,7 @@ fun groupEntries(entries: List<HistoryEntry>, now: Long, zone: (Long) -> Long): 
 fun historyLine(t: Title): String {
     val ep = if (t.kind == Kind.Episode) t.episodeNo?.let { "第 $it 集" } else null
     val state = when {
-        t.progress > 0f -> listOfNotNull("看到 ${t.pct ?: 0}%", t.runtimeSec?.let { "余 ${Rules.minutesOnly((it * (1f - t.progress)).toLong())}" }).joinToString(" · ")
+        t.progress > 0f -> Rules.remaining(t.progress, t.runtimeSec)?.let { "$it · ${t.pct ?: 0}%" } ?: "已看 ${t.pct ?: 0}%"
         t.played -> "已看"
         else -> "未看"
     }
@@ -132,11 +132,11 @@ fun HistoryScreen() {
                         Rule()
                     }
                 }
-                all.isEmpty() -> StateView("state-history-empty", "捧白纸", "还没有观看记录", null, action = "去片库", onAction = { graph.nav.reset(Route.Home) })
+                all.isEmpty() -> StateView("state-history-empty", "捧白纸", "暂无观看记录", null, action = "返回首页", onAction = { graph.nav.reset(Route.Home) })
                 else -> {
                     val shown = all.filter { filter.accepts(it.title) }
                     if (shown.isEmpty()) {
-                        BasicText("没有记录", Modifier.padding(vertical = 28.dp), style = Guga.song(Guga.type.caption, color = colors.dim))
+                        BasicText("暂无记录", Modifier.padding(vertical = 28.dp), style = Guga.song(Guga.type.caption, color = colors.dim))
                     }
                     val now = remember { currentTimeMillis() }
                     groupEntries(shown, now) { com.gugugaga.app.platform.localUtcOffsetMs(it) }.forEachIndexed { i, (group, list) ->
@@ -167,7 +167,7 @@ private fun HistoryRow(t: Title, onClick: () -> Unit) {
         }
         Column(Modifier.weight(1f).padding(start = 34.dp, end = 12.dp)) {
             BasicText(t.displayName, style = Guga.song(type.row * 1.06f, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            BasicText(historyLine(t), Modifier.padding(top = 5.dp), style = Guga.song(type.caption, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(historyLine(t), Modifier.padding(top = 5.dp), style = Guga.song(type.caption, color = colors.dim), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Thumb(t.art.thumb ?: t.art.backdrop, Rules.monogram(t.displayName, person = false), 104.dp, Modifier.issueSlot(remember(t) { IssueCover(t.id, t) }), progress = t.progress)
     }

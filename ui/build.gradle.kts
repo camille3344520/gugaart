@@ -139,6 +139,8 @@ tasks.withType<Test>().configureEach {
     }
 
     providers.gradleProperty("tvbox.pan.live").orNull?.let { systemProperty("tvbox.pan.live", it) }
+
+    systemProperty("gugaart.nativeDir", (gradle.extra["gugaartNativeDir"] as File).path)
     maxHeapSize = "2g"
 
 

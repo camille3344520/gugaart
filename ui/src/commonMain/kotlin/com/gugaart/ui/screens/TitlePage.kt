@@ -178,7 +178,7 @@ fun TabsRow(
 
 @Composable
 fun PageEnd(name: String, modifier: Modifier = Modifier) {
-    BasicText("—  $name 完  —", modifier.fillMaxWidth().padding(top = 40.dp), style = Guga.note(Guga.type.caption, Guga.colors.faint, letterSpacing = 0.2.em).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 1)
+    BasicText("—  $name · 完  —", modifier.fillMaxWidth().padding(top = 40.dp), style = Guga.note(Guga.type.caption, Guga.colors.faint, letterSpacing = 0.2.em).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 1)
 }
 
 

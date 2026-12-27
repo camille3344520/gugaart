@@ -136,20 +136,20 @@ fun serverSubtitle(e: ServerEntry, withPort: Boolean = false): String =
 fun pingText(p: PingState): String? = when (p) {
     is PingState.Online -> if (p.ms < 1000) "${p.ms} ms" else "${(p.ms / 100) / 10.0} s"
     PingState.Checking -> "…"
-    PingState.Offline -> "连不上"
+    PingState.Offline -> "无法连接"
     PingState.Unknown -> null
 }
 
 
 object ServerSwitchCopy {
-    const val OFFLINE = "连不上，未切换"
+    const val OFFLINE = "无法连接，未切换"
     fun failed(reason: String) = "未切换：$reason"
-    const val NEEDS_LOGIN = "要重新登录"
-    const val CURRENT_CANNOT_DELETE = "正在用，不能删除"
-    const val SEARCH_HINT = "名字、备注、地址"
-    const val NO_MATCH = "没有结果"
+    const val NEEDS_LOGIN = "需重新登录"
+    const val CURRENT_CANNOT_DELETE = "使用中，无法移除"
+    const val SEARCH_HINT = "名称、备注、地址"
+    const val NO_MATCH = "无结果"
     const val ADD = "添加服务器"
-    fun deleteTitle() = "移除这台服务器？"
+    fun deleteTitle() = "移除此服务器？"
 }
 
 
@@ -518,17 +518,17 @@ private fun ManageStrip(state: ServerListState, e: ServerEntry, look: ServerList
     ) {
         when (state.stage) {
             ManageStage.Menu -> {
-                ManageRow(GuguIcon.Pencil, "改备注", spec, look, tag = "server-manage-rename") {
+                ManageRow(GuguIcon.Pencil, "编辑备注", spec, look, tag = "server-manage-rename") {
                     state.draft = e.note.orEmpty()
                     state.stage = ManageStage.Rename
                 }
-                ManageRow(GuguIcon.LogIn, "用别的账号登录", spec, look, tag = "server-manage-login") { state.loginOther(e) }
-                ManageRow(GuguIcon.Trash, "删除这台服务器", spec, look, enabled = !e.isCurrent, danger = true, hint = if (e.isCurrent) ServerSwitchCopy.CURRENT_CANNOT_DELETE else null, tag = "server-manage-delete") {
+                ManageRow(GuguIcon.LogIn, "使用其他账号登录", spec, look, tag = "server-manage-login") { state.loginOther(e) }
+                ManageRow(GuguIcon.Trash, "移除此服务器", spec, look, enabled = !e.isCurrent, danger = true, hint = if (e.isCurrent) ServerSwitchCopy.CURRENT_CANNOT_DELETE else null, tag = "server-manage-delete") {
                     state.stage = ManageStage.Delete
                 }
             }
             ManageStage.Rename -> {
-                BasicText("备注 · 留空 = 「${e.name}」", Modifier.padding(top = spec.rowPad * 0.6f), style = Guga.song(spec.sub, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText("备注 · 留空则显示「${e.name}」", Modifier.padding(top = spec.rowPad * 0.6f), style = Guga.song(spec.sub, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 InputLine(state.draft, { state.draft = it }, e.name, Modifier.padding(top = spec.rowPad * 0.4f), tag = "server-note-input")
                 ManageButtons(look, "保存", { state.saveNote(e) }, danger = false) { state.closeManage() }
             }

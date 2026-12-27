@@ -34,22 +34,22 @@ data class Rank(val level: Int, val title: String, val at: Int, val line: String
 
 object Ranks {
     val ALL: List<Rank> = listOf(
-        Rank(1, "入场观众", 1, "检过票、坐下了，第一部看完。"),
-        Rank(2, "爆米花党", 5, "爆米花还没见底，又看完一部。"),
-        Rank(3, "周末影迷", 15, "周末不出门，片单排得满满的。"),
-        Rank(4, "夜场常客", 30, "最后一场，总有你的位置。"),
-        Rank(5, "追片达人", 60, "新片一到，你总是第一个看。"),
-        Rank(6, "资深影迷", 120, "片单已经比谁都长了。"),
-        Rank(7, "阅片无数", 200, "开头三分钟，就猜得到结局。"),
-        Rank(8, "片库行家", 350, "哪个导演拍过什么，张口就来。"),
-        Rank(9, "骨灰影迷", 600, "冷门片也翻得出来，还看得津津有味。"),
-        Rank(10, "观影宗师", 1000, "一千部，放映机都认得你了。"),
+        Rank(1, "入场观众", 1, "累计看完 1 部影片"),
+        Rank(2, "爆米花党", 5, "累计看完 5 部影片"),
+        Rank(3, "周末影迷", 15, "累计看完 15 部影片"),
+        Rank(4, "夜场常客", 30, "累计看完 30 部影片"),
+        Rank(5, "追片达人", 60, "累计看完 60 部影片"),
+        Rank(6, "资深影迷", 120, "累计看完 120 部影片"),
+        Rank(7, "阅片无数", 200, "累计看完 200 部影片"),
+        Rank(8, "片库行家", 350, "累计看完 350 部影片"),
+        Rank(9, "骨灰影迷", 600, "累计看完 600 部影片"),
+        Rank(10, "观影宗师", 1000, "累计看完 1000 部影片"),
     )
 
     val MAX: Int get() = ALL.size
 
 
-    const val RULE = "电影一部算一部；剧集一季算一部（看完过其中一集就算）。"
+    const val RULE = "电影按部计数，剧集按季计数（看完任意一集即计入）"
 
 
     fun levelOf(count: Int): Int = ALL.count { count >= it.at }
@@ -67,10 +67,10 @@ object Ranks {
     }
 
 
-    fun nextLine(count: Int): String = next(count)?.let { "再看 ${it.at - count} 部升「${it.title}」" } ?: "称号到顶了"
+    fun nextLine(count: Int): String = next(count)?.let { "距「${it.title}」还需 ${it.at - count} 部" } ?: "已达最高称号"
 
 
-    fun badge(count: Int): String = of(levelOf(count))?.let { "第 ${it.level} 级 · ${it.title}" } ?: "还没有称号"
+    fun badge(count: Int): String = of(levelOf(count))?.let { "第 ${it.level} 级 · ${it.title}" } ?: "暂无称号"
 }
 
 

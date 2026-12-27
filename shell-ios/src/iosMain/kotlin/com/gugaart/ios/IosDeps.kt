@@ -127,7 +127,7 @@ internal class IosUpdateHost : UpdateHost {
     companion object {
 
         const val ASSET_KEY = "ios-ipa"
-        const val NO_INSTALL = "在 GitHub 发布页下载 .ipa，用自签工具覆盖安装"
+        const val NO_INSTALL = "在 GitHub 发布页下载 .ipa，使用自签工具覆盖安装"
     }
 }
 

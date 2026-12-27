@@ -217,7 +217,7 @@ internal class MacSession private constructor(val options: MacOptions) {
                     graph.update.state.collect { st ->
                         if (st is com.gugugaga.app.update.UpdateState.Available && awtWindow?.isActive == false && st.release.version != lastNotified) {
                             lastNotified = st.release.version
-                            runCatching { ProcessBuilder(notificationCommand("咕咕嘎嘎", "号外：有新版本 ${st.release.version}")).start() }
+                            runCatching { ProcessBuilder(notificationCommand("咕咕嘎嘎", "有新版本 ${st.release.version}")).start() }
                         }
                     }
                 }
@@ -316,11 +316,11 @@ internal class MacSession private constructor(val options: MacOptions) {
                     LocalBackupFiles provides backupFileHost(),
 
                     com.gugaart.ui.player.LocalPlaySessionSink provides {
-                        nowPlaying.attach(it.controller)
+                        nowPlaying.attach(it.controller, it::play, it::togglePlay, it::seekTo)
                         accept?.onController(it.controller)
                         perfController = it.controller
 
-                        engines?.bindPipPlayback(it.controller)
+                        engines?.bindPipPlayback(it)
                     },
 
                     com.gugaart.ui.screens.settings.LocalGugaSettingsSink provides { s -> accept?.onSettingsStore(s); perfSettings = s },

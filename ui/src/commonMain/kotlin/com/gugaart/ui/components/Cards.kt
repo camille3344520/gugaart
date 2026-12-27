@@ -238,16 +238,15 @@ fun EpisodeRow(
             }
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 BasicText(name, style = Guga.song(type.row, FontWeight.Bold, if (current) colors.spot else colors.ink), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (!subtitle.isNullOrEmpty()) BasicText(subtitle, Modifier.padding(top = 5.dp), style = Guga.song(type.caption, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (unaired) OutlineTag("未播出", type.fine, 1.dp, colors.dim, Modifier.padding(top = 6.dp))
+                else if (!subtitle.isNullOrEmpty()) BasicText(subtitle, Modifier.padding(top = 5.dp), style = Guga.song(type.caption, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Thumb(thumbUrl, Rules.episodeNo(number), 104.dp, progress = if (current) progress else 0f)
         }
-        if (unaired) {
-            OutlineTag("未播出", type.fine, 1.dp, colors.dim, Modifier.padding(start = 6.dp))
-        } else {
-            download?.invoke()
+        download?.invoke()
+        if (unaired) Spacer(Modifier.width(38.dp)) else {
             val tick = rememberPressState()
-            Box(Modifier.width(38.dp).height(48.dp).pressable(tick, label = if (played) "改成未看" else "标记已看", onClick = onTick), contentAlignment = Alignment.CenterEnd) {
+            Box(Modifier.width(38.dp).height(48.dp).pressable(tick, label = if (played) "标记未看" else "标记已看", onClick = onTick), contentAlignment = Alignment.CenterEnd) {
                 ProofTick(played)
             }
         }

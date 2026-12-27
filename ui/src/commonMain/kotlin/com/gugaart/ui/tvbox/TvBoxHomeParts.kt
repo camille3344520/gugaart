@@ -159,9 +159,9 @@ internal data class TvBoxSpot(val at: String, val of: String?, val done: Float?)
 internal fun tvboxWatchSpot(w: TvBoxWatch): TvBoxSpot {
     val all = w.durationMs?.takeIf { it > 0 }
     return when {
-        w.done -> TvBoxSpot("看完了", null, null)
-        w.positionMs <= START_MS -> TvBoxSpot("还没看", null, null)
-        all == null || w.positionMs > all -> TvBoxSpot("看到 ${Rules.clock(w.positionMs)}", null, null)
+        w.done -> TvBoxSpot("已看完", null, null)
+        w.positionMs <= START_MS -> TvBoxSpot("未看", null, null)
+        all == null || w.positionMs > all -> TvBoxSpot("已看至 ${Rules.clock(w.positionMs)}", null, null)
         else -> TvBoxSpot(Rules.clock(w.positionMs), Rules.clock(all), w.positionMs.toFloat() / all)
     }
 }

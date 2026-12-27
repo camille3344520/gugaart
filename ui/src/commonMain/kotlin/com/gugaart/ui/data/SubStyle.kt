@@ -28,7 +28,7 @@ enum class SubOutline(val id: String, val label: String, val factor: Double) {
 
 
 enum class SubPosition(val id: String, val label: String, val marginY: Double?) {
-    Bottom("bottom", "贴底", 0.02), Default("default", "默认", null), Raised("raised", "抬高", 0.08), High("high", "更高", 0.15);
+    Bottom("bottom", "底部", 0.02), Default("default", "默认", null), Raised("raised", "较高", 0.08), High("high", "最高", 0.15);
 
     companion object {
         fun of(id: String?): SubPosition = entries.firstOrNull { it.id == id } ?: Default

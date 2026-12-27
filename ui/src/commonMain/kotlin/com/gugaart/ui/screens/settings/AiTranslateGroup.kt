@@ -31,9 +31,9 @@ import kotlinx.coroutines.launch
 
 suspend fun testAiConfig(c: AiConfig): String = try {
     val got = AiTranslator.translate(SubtitleTranslate.netFactory(), c, listOf("Where have you been all this time?"), null, emptyList())
-    got.firstOrNull()?.let { "能用：$it" } ?: "接口回了，但没有译文"
+    got.firstOrNull()?.let { "测试成功：$it" } ?: "接口未返回译文"
 } catch (e: AiTranslateException) {
-    e.message ?: "出错了"
+    e.message ?: "测试失败"
 }
 
 
@@ -50,7 +50,7 @@ internal fun AiTranslateGroup() {
     var msg by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val dirty = url != saved.url || key != saved.key || model != saved.model
-    SettingRow("AI 翻译", note = "OpenAI 兼容接口；播放器字幕面板里用", tag = "set-ai")
+    SettingRow("AI 翻译", note = "OpenAI 兼容接口，在播放器字幕面板中使用", tag = "set-ai")
     InputLine(url, { url = it }, "https://api.openai.com/v1", Modifier.fillMaxWidth().padding(start = 20.dp), tag = "set-ai-url")
     InputLine(key, { key = it }, "密钥", Modifier.fillMaxWidth().padding(start = 20.dp), secret = true, tag = "set-ai-key")
     InputLine(model, { model = it }, "模型，如 gpt-4o-mini", Modifier.fillMaxWidth().padding(start = 20.dp), tag = "set-ai-model")

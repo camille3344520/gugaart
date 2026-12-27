@@ -76,7 +76,7 @@ object SpiderRuntime {
         val call = try {
             SpiderCall.decode(text)
         } catch (e: Exception) {
-            return SpiderReply.failure("信封坏了：${e.message}")
+            return SpiderReply.failure("请求解析失败：${e.message}")
         }
         val started = System.currentTimeMillis()
         return try {
@@ -133,7 +133,7 @@ object SpiderRuntime {
             }
             SpiderMethod.PLAYER -> spider.playerContent(a.string("flag"), a.string("id"), a.strings("vipFlags"))
             SpiderMethod.ACTION -> spider.action(a.string("action"))
-            else -> throw IllegalArgumentException("不认识的方法：${call.method}")
+            else -> throw IllegalArgumentException("不支持的方法：${call.method}")
         }
     }
 
@@ -148,10 +148,10 @@ object SpiderRuntime {
         val clz = try {
             jar.loader.loadClass(className)
         } catch (e: ClassNotFoundException) {
-            throw IllegalStateException("spider 包里没有 ${spec.api}", e)
+            throw IllegalStateException("spider 包中未找到 ${spec.api}", e)
         }
         val instance = clz.getDeclaredConstructor().newInstance() as? Spider
-            ?: throw IllegalStateException("${spec.api} 不是 Spider（宿主基类对不上）")
+            ?: throw IllegalStateException("${spec.api} 不是 Spider（宿主基类不匹配）")
         instance.siteKey = spec.siteKey
         try {
             instance.init(app, spec.ext ?: "")
@@ -194,7 +194,7 @@ object SpiderRuntime {
             when {
                 ref.url.startsWith("http://", true) || ref.url.startsWith("https://", true) -> download(ref.url)
                 ref.url.startsWith("file://", true) -> File(ref.url.removePrefix("file://")).readBytes()
-                else -> throw IllegalArgumentException("spider 地址不认识：${ref.url.take(40)}")
+                else -> throw IllegalArgumentException("不支持的 spider 地址：${ref.url.take(40)}")
             }
         } catch (e: Exception) {
 
@@ -205,10 +205,10 @@ object SpiderRuntime {
             throw e
         }
         if (!SpiderJarFiles.md5Matches(raw, ref.md5)) {
-            throw IllegalStateException("spider 包的 md5 对不上（要 ${ref.md5}，下到 ${SpiderJarFiles.md5Hex(raw)}）")
+            throw IllegalStateException("spider 包 md5 校验失败（应为 ${ref.md5}，实际 ${SpiderJarFiles.md5Hex(raw)}）")
         }
         if (ref.md5 == null) Log.w(TAG, "spider 包没有 md5，不核对")
-        val jarBytes = SpiderJarFiles.extractJar(raw) ?: throw IllegalStateException("下到的不是 jar（${raw.size} 字节）")
+        val jarBytes = SpiderJarFiles.extractJar(raw) ?: throw IllegalStateException("下载的文件不是 jar（${raw.size} 字节）")
 
         if (file.exists()) {
             file.setWritable(true)
@@ -217,7 +217,7 @@ object SpiderRuntime {
         val tmp = File(dir, file.name + ".tmp")
         tmp.writeBytes(jarBytes)
         tmp.setReadOnly()
-        if (!tmp.renameTo(file)) throw IllegalStateException("写不进缓存：${file.name}")
+        if (!tmp.renameTo(file)) throw IllegalStateException("无法写入缓存：${file.name}")
         return file
     }
 
@@ -233,7 +233,7 @@ object SpiderRuntime {
             try {
                 val code = conn.responseCode
                 if (code in 300..399) {
-                    val loc = conn.getHeaderField("Location") ?: throw IllegalStateException("跳转没有 Location")
+                    val loc = conn.getHeaderField("Location") ?: throw IllegalStateException("重定向缺少 Location")
                     current = URL(URL(current), loc).toString()
                     return@repeat
                 }
@@ -245,7 +245,7 @@ object SpiderRuntime {
                         val n = input.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
-                        if (out.size() > MAX_JAR_BYTES) throw IllegalStateException("spider 包太大（> ${MAX_JAR_BYTES / 1024 / 1024} MB）")
+                        if (out.size() > MAX_JAR_BYTES) throw IllegalStateException("spider 包过大（> ${MAX_JAR_BYTES / 1024 / 1024} MB）")
                     }
                     out.toByteArray()
                 }
@@ -253,7 +253,7 @@ object SpiderRuntime {
                 conn.disconnect()
             }
         }
-        throw IllegalStateException("跳转太多次")
+        throw IllegalStateException("跳转次数过多")
     }
 
     private const val MAX_JAR_BYTES = 32 * 1024 * 1024

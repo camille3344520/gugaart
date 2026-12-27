@@ -104,6 +104,8 @@ import com.gugaart.ui.screens.play
 import com.gugaart.ui.screens.toggleFavorite
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.theme.GugaFonts
+import com.gugaart.ui.tv.detail.TvCta
+import com.gugaart.ui.tv.detail.rememberCtaNotes
 import com.gugaart.ui.wide.FrostPlates
 import com.gugaart.ui.wide.LocalWideNav
 import com.gugaart.ui.wide.withCover
@@ -148,6 +150,8 @@ object TvHomeSpec {
     val LOGO_H = 140.dp
     val TEXT_W = 700.dp
     val LEAD_W = 590.dp
+
+    val CTA_W = 896.dp
 
     val PV_KICKER_Y = 128.dp
     val PV_KICKER_W = 760.dp
@@ -225,11 +229,11 @@ fun TvHomeScreen(today: Today) {
         }
         load.error != null -> Column(Modifier.fillMaxSize()) {
             Box(Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = TvSpec.TOP)) { TvMasthead(today) }
-            TvStateView("tv-home-error", "摊手", load.error!!, null, action = "再试一次", onAction = load::retry)
+            TvStateView("tv-home-error", "摊手", load.error!!, null, action = "重试", onAction = load::retry)
         }
         else -> Column(Modifier.fillMaxSize()) {
             Box(Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = TvSpec.TOP)) { TvMasthead(today) }
-            if (load.showSkeleton) TvStateView("tv-home-loading", "摆稿纸", "正在排片", MascotLines.pick("wall.loading", hour = LocalHour.current, seed = today.day))
+            if (load.showSkeleton) TvStateView("tv-home-loading", "摆稿纸", "正在加载", MascotLines.pick("wall.loading", hour = LocalHour.current, seed = today.day))
         }
     }
 }
@@ -315,13 +319,13 @@ private fun TvHome(data: HomeData, today: Today, offline: Boolean, onRefresh: ()
                 modifier = Modifier.align(Alignment.CenterStart).focusRequester(volFocus).focusProperties { down = flowFocus },
                 kind = TvFocusKind.Row,
                 key = "home-vol",
-                label = "换一批片单",
+                label = "刷新首页",
                 frame = false,
             ) { focused ->
                 if (focused) {
                     Row(Modifier.offset(x = (-12).dp).background(colors.ink).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         BasicText("VOL. ${today.volume + reprints}", style = Guga.numeral(Guga.type.kicker, colors.onInk, letterSpacing = 0.14.em), maxLines = 1)
-                        BasicText("　换一批片单", style = Guga.song(23.sp, FontWeight.Bold, colors.onInk, letterSpacing = 0.1.em), maxLines = 1)
+                        BasicText("　刷新首页", style = Guga.song(23.sp, FontWeight.Bold, colors.onInk, letterSpacing = 0.1.em), maxLines = 1)
                     }
                 } else {
 
@@ -345,6 +349,7 @@ private fun TvHome(data: HomeData, today: Today, offline: Boolean, onRefresh: ()
                     flowFocus = flowFocus,
                     playFocus = playFocus,
                     volFocus = volFocus,
+                    firstRow = firstRow,
                     offline = offline,
                     onRetry = onRefresh,
                     today = today,
@@ -374,7 +379,7 @@ private fun TvHome(data: HomeData, today: Today, offline: Boolean, onRefresh: ()
             turn = turn,
             aside = {
                 TvHomeAside(
-                    line = covers.getOrNull(flow.settled)?.let { coverNote(it, LocalHour.current, today.day) },
+                    line = covers.getOrNull(flow.settled)?.let { coverNote(it, data.arrivals, LocalHour.current, today.day) },
                     voice = voice,
                     pressing = pressing,
                     first = tocHint.show,
@@ -483,6 +488,7 @@ private fun TvHomeCoverBody(
     flowFocus: FocusRequester,
     playFocus: FocusRequester,
     volFocus: FocusRequester,
+    firstRow: TvRowState,
     offline: Boolean,
     onRetry: () -> Unit,
     today: Today,
@@ -578,17 +584,23 @@ private fun TvHomeCoverBody(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Row(Modifier.padding(top = 28.dp).focusGroup().testTag("tv-home-cta"), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+
+        val down = Modifier.onKeyEvent { e -> e.type == KeyEventType.KeyDown && remoteKeyOf(e.key) == RemoteKey.Down && firstRow.enter() }
+        Row(Modifier.padding(top = 28.dp).then(down).focusGroup().testTag("tv-home-cta"), horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
             val up = Modifier.focusProperties { up = if (offline) retryFocus else flowFocus }
             val pad = PaddingValues(horizontal = 24.dp)
+            val shell = LocalWideNav.current.tv
+            val rest = if (issue.progress > 0f) Rules.remaining(issue.progress, issue.runtimeSec) else null
+            val note = rememberCtaNotes(listOf(TvCta(coverAction(issue), listOfNotNull(rest)), TvCta("详情"), TvCta("收藏", slot = true)), TvHomeSpec.CTA_W).first()
             TvButton(
-                coverAction(issue), { g.play(issue.id, issue.positionSec?.times(1000)) }, up.focusRequester(playFocus),
-                icon = GuguIcon.Play, trailing = if (issue.progress > 0f) Rules.remaining(issue.progress, issue.runtimeSec) else null,
+                coverAction(issue), { shell.playCard(g, issue) }, up.focusRequester(playFocus),
+                icon = GuguIcon.Play, trailing = note,
                 key = "home-play", progress = issue.progress, padding = pad,
             )
             TvButton("详情", { g.open(issue.seriesId ?: issue.id) }, up, icon = GuguIcon.Info, key = "home-detail", padding = pad)
+
             TvButton(
-                if (fav) "已收藏" else "收藏",
+                "收藏",
                 {
                     g.toggleFavorite(chrome, favId, fav)
                     voice.say(MascotLines.pick(if (fav) "fav.off" else "fav.on", hour = hour, seed = issue.id.hashCode() + today.day))
@@ -610,13 +622,13 @@ private fun TvHomeOffline(onRetry: () -> Unit, retryFocus: FocusRequester, volFo
     val colors = Guga.colors
     Column(Modifier.offset(x = TvSpec.LEFT, y = TvHomeSpec.COVER_TOP).width(660.dp).testTag("tv-home-offline")) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            BasicText("断线", Modifier.background(colors.seal).padding(start = 18.dp, end = 10.dp, top = 5.dp, bottom = 5.dp), style = Guga.song(26.sp, FontWeight.Black, colors.ink, letterSpacing = 0.3.em), maxLines = 1)
-            BasicText("连不上服务器，显示缓存的片单", style = Guga.song(25.sp, color = colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText("离线", Modifier.background(colors.seal).padding(start = 18.dp, end = 10.dp, top = 5.dp, bottom = 5.dp), style = Guga.song(26.sp, FontWeight.Black, colors.ink, letterSpacing = 0.3.em), maxLines = 1)
+            BasicText("无法连接服务器，显示缓存内容", style = Guga.song(25.sp, color = colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Row(Modifier.padding(top = 18.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.padding(top = 18.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
             val path = Modifier.focusProperties { up = volFocus; down = playFocus }
-            TvButton("立即重试", onRetry, path.focusRequester(retryFocus), icon = GuguIcon.RefreshCw, key = "home-retry")
-            TvButton("换服务器", { g.nav.navigate(Route.Servers) }, path.focusProperties { right = flowFocus }, icon = GuguIcon.Server, key = "home-servers")
+            TvButton("重试", onRetry, path.focusRequester(retryFocus), icon = GuguIcon.RefreshCw, key = "home-retry")
+            TvButton("切换服务器", { g.nav.navigate(Route.Servers) }, path.focusProperties { right = flowFocus }, icon = GuguIcon.Server, key = "home-servers")
         }
     }
 }
@@ -731,7 +743,7 @@ private fun TvHomeDirectory(
                         if (data.resume.isNotEmpty() && (!collapsed || !anyRow)) {
                             anyRow = true
                             TvHomeSection("继续观看", "${data.resumeTotal} 部", asideOnce()) {
-                                TvRow(data.resume, state = rowState(remember { TvRowState() }), tag = "tv-row-resume", key = { it.id }) { _, t, _ ->
+                                TvRow(data.resume, state = rowState(remember { TvRowState() }), tag = "tv-row-resume", key = { it.id }, kin = { it.seriesId }, onHeir = { gone, now -> moveHomeFocus(g, "cw-$gone", "cw-${now.id}") }) { _, t, _ ->
                                     TvLandscapeCard(
                                         image = t.art.thumb ?: t.art.backdrop,
                                         title = t.displayName,
@@ -759,7 +771,7 @@ private fun TvHomeDirectory(
                                     TvLandscapeCard(
                                         image = image,
                                         title = lib.name,
-                                        sub = lib.titles?.let { "$it 部" },
+                                        sub = lib.titles?.let { "$it ${if (lib.kind == "boxsets") "套" else "部"}" },
                                         onClick = remember(lib.id) { { g.nav.navigate(Route.Library(lib.id)) } },
                                         key = "lib-${lib.id}",
                                         onFocus = remember(lib, image) { { onPreview(previewOfLibrary(lib, image)) } },
@@ -834,16 +846,16 @@ private fun TvHomeSection(title: String, trailing: String?, aside: (@Composable 
 }
 
 
-private const val REPRINTING = "换片中……新片单马上到。"
-private const val REPRINT_DONE = "新片单到了，封面换过一轮。"
+private const val REPRINTING = "正在刷新首页…"
+private const val REPRINT_DONE = "首页已刷新"
 
 
 private fun previewOfResume(t: Title): TvPreview {
     val where = when {
-        t.kind == Kind.Episode -> "续看 · " + listOfNotNull(t.seasonNo?.let { "第 $it 季" }, t.episodeNo?.let { "第 $it 集" }).joinToString(" ") + if (t.name.isNotEmpty() && t.name != t.seriesName) "《${t.name}》" else ""
-        else -> "续看 · 电影"
+        t.kind == Kind.Episode -> listOfNotNull(t.seasonNo?.let { "第 $it 季" }, t.episodeNo?.let { "第 $it 集" }).joinToString(" ") + if (t.name.isNotEmpty() && t.name != t.seriesName) "《${t.name}》" else ""
+        else -> "电影"
     }
-    val at = if (t.progress > 0f && t.positionSec != null) " · 停在 ${Rules.clock(t.positionSec * 1000)}" else " · 未看"
+    val at = if (t.progress > 0f && t.positionSec != null) " · 已看至 ${Rules.clock(t.positionSec * 1000)}" else " · 未看"
     return TvPreview("cw-${t.id}", t.displayName, t.art, where + at, listOfNotNull(t.officialRating, t.studios.firstOrNull()).joinToString(" · "), cut(t.overview, 86))
 }
 
@@ -864,7 +876,7 @@ private fun previewOfLibrary(lib: LibraryEntry, image: String?): TvPreview = TvP
     Art(thumb = image),
     "媒体库",
     "",
-    lib.titles?.let { "$it 部" } ?: "",
+    lib.titles?.let { "$it ${if (lib.kind == "boxsets") "套" else "部"}" } ?: "",
     sheetWide = true,
 )
 
@@ -873,15 +885,19 @@ private fun cut(text: String, max: Int): String = if (text.length > max) text.ta
 
 
 
+
 @Composable
-fun TvStateView(tag: String, pose: String, title: String, line: String?, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null, size: Dp = 150.dp, inset: Boolean = true) {
+fun TvStateView(tag: String, pose: String, title: String, line: String?, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null, size: Dp = 150.dp, inset: Boolean = true, second: String? = null, onSecond: (() -> Unit)? = null) {
     val colors = Guga.colors
     Row(modifier.fillMaxWidth().padding(start = if (inset) TvSpec.LEFT else 0.dp, end = if (inset) TvSpec.RIGHT else 0.dp, top = 60.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(26.dp)) {
         MascotPoseNamed(pose, size)
         Column(Modifier.weight(1f)) {
             BasicText(title, style = Guga.song(Guga.type.section, FontWeight.Black), maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (line != null) BasicText(line, Modifier.padding(top = 8.dp), style = Guga.song(28.sp, color = colors.dim, lineHeight = 42.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
-            if (action != null && onAction != null) TvButton(action, onAction, Modifier.padding(top = 24.dp), key = "$tag-action", default = true)
+            if (action != null && onAction != null) Row(Modifier.padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
+                TvButton(action, onAction, key = "$tag-action", default = true)
+                if (second != null && onSecond != null) TvButton(second, onSecond, key = "$tag-second")
+            }
         }
     }
 }

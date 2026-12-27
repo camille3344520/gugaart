@@ -24,7 +24,7 @@ internal fun iosBiometricHost(): BiometricHost {
         authenticate = { reason ->
             suspendCancellableCoroutine { cont ->
                 val ctx = LAContext()
-                ctx.localizedFallbackTitle = "用密码"
+                ctx.localizedFallbackTitle = "使用密码"
                 ctx.evaluatePolicy(LAPolicyDeviceOwnerAuthenticationWithBiometrics, reason) { ok, _ ->
                     dispatch_async(dispatch_get_main_queue()) { if (cont.isActive) cont.resume(ok) }
                 }

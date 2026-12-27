@@ -335,8 +335,8 @@ fun WallScreen(libraryId: String?) {
 
                     if (filter.count > 0 && shown != null) {
                         Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            BasicText("筛出 ${shown.size} / ${total ?: all?.size ?: 0} 部", style = Guga.note(type.caption, colors.dim), maxLines = 1, modifier = Modifier.weight(1f).testTag("wall-tally"))
-                            if (panel != "filter") TextLink("清掉", { filter = WallFilter() }, color = colors.dim)
+                            BasicText("筛选结果 ${shown.size} / ${total ?: all?.size ?: 0} 部", style = Guga.note(type.caption, colors.dim), maxLines = 1, modifier = Modifier.weight(1f).testTag("wall-tally"))
+                            if (panel != "filter") TextLink("清除", { filter = WallFilter() }, color = colors.dim)
                         }
                     }
 
@@ -350,9 +350,9 @@ fun WallScreen(libraryId: String?) {
                                 filter = filter.copy(states = filter.states.toggle(WatchState.entries.first { it.label == l }))
                             }
                             Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                TextLink("全部重置", { filter = WallFilter() })
+                                TextLink("清除筛选", { filter = WallFilter() })
                                 Spacer(Modifier.weight(1f))
-                                PrimaryButton("看这 ${shown?.size ?: 0} 部", { panel = null }, icon = null)
+                                PrimaryButton("查看 ${shown?.size ?: 0} 部", { panel = null }, icon = null)
                             }
                             Rule(strong = true)
                         }
@@ -442,10 +442,10 @@ private fun WallEndLine(wall: Load<*>, whenDone: Boolean = true) {
 
     Row(Modifier.fillMaxWidth().padding(top = 16.dp).height(WALL_END_H).testTag("wall-end"), horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
         when (end) {
-            WallEnd.Done -> BasicText("— 到底了 —", style = note, maxLines = 1)
-            WallEnd.More -> BasicText("正在取更多……", style = note, maxLines = 1)
+            WallEnd.Done -> BasicText("— 没有更多 —", style = note, maxLines = 1)
+            WallEnd.More -> BasicText("正在加载更多…", style = note, maxLines = 1)
             WallEnd.Cut -> {
-                BasicText("没取全", style = note, maxLines = 1)
+                BasicText("加载未完成", style = note, maxLines = 1)
                 BasicText("·", style = note, maxLines = 1)
                 TextLink("重试", wall::retry)
             }

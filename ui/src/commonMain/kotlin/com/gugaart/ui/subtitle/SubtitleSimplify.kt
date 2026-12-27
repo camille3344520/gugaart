@@ -67,16 +67,16 @@ object SubtitleSimplify {
 
     internal suspend fun current(play: PlaySession, client: com.gugugaga.core.EmbyClient?): Current {
         val snap = play.controller.snapshot.value
-        val src = sourceOf(play, client) ?: return Current.No("这条字幕没有文字")
+        val src = sourceOf(play, client) ?: return Current.No("此字幕不含文本")
         val label = (snap.subtitles.firstOrNull { it.index == snap.subtitleIndex }?.label ?: snap.subtitleIndex?.let(LocalSubtitles::find)?.label ?: "字幕").removeSuffix(" · 仅本次")
         return when (src) {
             is SimplifySource.Local -> Current.Ok(src.sub.text, src.sub.format, label)
             is SimplifySource.Remote -> {
                 val r = netFactory().getBytes(src.url, src.headers)
-                if (!r.ok) return Current.No("取不到字幕文字")
+                if (!r.ok) return Current.No("无法获取字幕文本")
                 when (val d = SubtitleText.decode(r.bytes, src.format, r.contentType)) {
                     is DecodedSubtitle.Ok -> Current.Ok(d.text, src.format, label)
-                    is DecodedSubtitle.Bad -> Current.No("字幕文字读不出来")
+                    is DecodedSubtitle.Bad -> Current.No("无法解析字幕文本")
                 }
             }
         }
@@ -86,13 +86,13 @@ object SubtitleSimplify {
     suspend fun run(play: PlaySession, client: com.gugugaga.core.EmbyClient?): String {
         val snap = play.controller.snapshot.value
         val cur = current(play, client)
-        if (cur is Current.No) return if (cur.why == "这条字幕没有文字") "这条字幕转不了" else cur.why
+        if (cur is Current.No) return if (cur.why == "此字幕不含文本") "无法转换此字幕" else cur.why
         val (text, format, label) = cur as Current.Ok
-        if (ChineseConvert.changedChars(text) == 0) return "已经是简体"
+        if (ChineseConvert.changedChars(text) == 0) return "已是简体"
         val out = ChineseConvert.subtitle(text, format)
         val sub = LocalSubtitles.add(snap.itemId, out, format, "$label · 简体 · 仅本次", "chi")
         if (LocalSubtitles.urlOf(sub) == null) return "加载失败"
-        SubtitleSearchBoard.select(play, snap.itemId, sub.index, "转成简体")
-        return "已转成简体 · 仅本次"
+        SubtitleSearchBoard.select(play, snap.itemId, sub.index, "简体字幕")
+        return "已转换为简体 · 仅本次"
     }
 }

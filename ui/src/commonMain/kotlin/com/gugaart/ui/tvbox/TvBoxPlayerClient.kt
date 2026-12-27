@@ -126,7 +126,7 @@ object TvBoxDetails {
         }
         var result = withTimeoutOrNull(25_000L) {
             firstDetail(primary, ::choices, maxTries, perTryMs, fetch = ::load)
-        } ?: Triple(primary, null, "站点没有回应")
+        } ?: Triple(primary, null, "站点无响应")
         if (result.second == null) TvBoxElsewhere.find(primary, choices())?.let { (at, d) -> result = Triple(at, d, null) }
         val used = result.first
         if (result.second != null && used != primary) {
@@ -149,21 +149,21 @@ object TvBoxDetails {
     ): Triple<TvBoxRef, TvVodDetail?, String?> = coroutineScope {
         val pending = linkedMapOf<TvBoxRef, Deferred<Triple<TvBoxRef, TvVodDetail?, String?>>>()
         val tried = HashSet<TvBoxRef>()
-        var why = "站点上找不到这部片"
+        var why = "站点未收录此影片"
         fun start(ref: TvBoxRef) {
             tried += ref
             pending[ref] = async {
                 try {
                     val detail = withTimeoutOrNull(perTryMs) { fetch(ref) }
                     when {
-                        detail == null -> Triple(ref, null, "站点没有回应")
-                        detail.lines.none { it.episodes.isNotEmpty() } -> Triple(ref, null, "站点没给能放的线路")
+                        detail == null -> Triple(ref, null, "站点无响应")
+                        detail.lines.none { it.episodes.isNotEmpty() } -> Triple(ref, null, "站点未提供可播放线路")
                         else -> Triple(ref, detail, null)
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Triple(ref, null, e.message ?: "站点出错了")
+                    Triple(ref, null, e.message ?: "站点访问失败")
                 }
             }
         }
@@ -209,7 +209,7 @@ object TvBoxDetails {
             TvBoxWorks.alternatives(primary).sortedBy { a -> prefer.indexOf(a.routeId).let { if (it < 0) Int.MAX_VALUE else it } }
         }
         for (a in others) get(a)?.takeIf { it.hasEpisodes() }?.let { return Opened(a, it) }
-        val silent = TvBoxWorks.siteName(primary).ifBlank { "站点" } + "没有回应"
+        val silent = TvBoxWorks.siteName(primary).ifBlank { "站点" } + "无响应"
         if (others.isEmpty()) {
             val mine = try {
                 loadPlainly(primary)
@@ -236,7 +236,7 @@ object TvBoxDetails {
     } catch (e: EmbyException) {
         throw e
     } catch (_: Exception) {
-        throw fail(TvBoxWorks.siteName(ref.item).ifBlank { "站点" } + "没有回应")
+        throw fail(TvBoxWorks.siteName(ref.item).ifBlank { "站点" } + "无响应")
     }
 
 
@@ -269,14 +269,14 @@ object TvBoxDetails {
     private suspend fun fetchDetail(ref: TvBoxRef): TvVodDetail {
 
         if (PanPlace.parse(ref.site) != null) {
-            return PanFolders.detailOf(ref)?.also { put(ref, it) } ?: throw fail("目录还没打开，回网盘页再点一次")
+            return PanFolders.detailOf(ref)?.also { put(ref, it) } ?: throw fail("目录未加载，请返回网盘页重试")
         }
 
         if (ref.site.startsWith(LIVE_SITE)) {
-            return TvBoxLives.detailOf(ref)?.also { put(ref, it) } ?: throw fail("频道表还没取到，回直播页再点一次")
+            return TvBoxLives.detailOf(ref)?.also { put(ref, it) } ?: throw fail("频道列表未加载，请返回直播页重试")
         }
-        val config = TvBoxHub.config(ref.sub) ?: throw fail("订阅还没读好")
-        val source = TvBoxHub.source(ref.sub, config, ref.site) ?: throw fail("这个站点在这台上用不了")
+        val config = TvBoxHub.config(ref.sub) ?: throw fail("订阅尚未加载")
+        val source = TvBoxHub.source(ref.sub, config, ref.site) ?: throw fail("本设备不支持此站点")
 
         val title = titleOf(ref) ?: knownName(ref)
         val inside = if (TvBoxFolders.has(ref)) TvBoxFolders.detailOf(ref, source, title) else null
@@ -285,7 +285,7 @@ object TvBoxDetails {
         val d0 = asked?.takeIf { d -> !spider || TvBoxFolders.has(ref) || d.lines.any { it.episodes.isNotEmpty() } }
             ?: (if (spider && !TvBoxFolders.has(ref)) TvBoxFolders.detailOf(ref, source, title) else null)
             ?: asked
-            ?: throw EmbyException(EmbyException.Kind.NotFound, "站点上找不到这部片")
+            ?: throw EmbyException(EmbyException.Kind.NotFound, "站点未收录此影片")
         val d = if (d0.name.isBlank() || d0.name == d0.id || d0.name == ref.vod) {
             knownName(ref)?.let { d0.copy(name = it) } ?: d0
         } else {
@@ -350,9 +350,9 @@ class TvBoxPlayerClient : PlayerClient {
     private suspend fun episode(ref: TvBoxRef): Triple<TvVodDetail, Int, Int> {
         val d = TvBoxDetails.loadPlainly(ref)
         val line = (ref.line ?: 0).coerceIn(0, (d.lines.size - 1).coerceAtLeast(0))
-        val eps = d.lines.getOrNull(line)?.episodes ?: throw fail("这部片没有可以放的线路")
+        val eps = d.lines.getOrNull(line)?.episodes ?: throw fail("此影片暂无可播放的线路")
         val ep = (ref.episode ?: 0).coerceIn(0, (eps.size - 1).coerceAtLeast(0))
-        if (eps.isEmpty()) throw fail("这条线路是空的")
+        if (eps.isEmpty()) throw fail("此线路暂无内容")
         return Triple(d, line, ep)
     }
 
@@ -566,7 +566,7 @@ class TvBoxPlayerClient : PlayerClient {
 
     private fun outOfTime(work: TvBoxRef, epNo: Int, itemId: String): EmbyException {
         TvBoxLineHealth.goOn(work, epNo)
-        TvBoxLineHealth.pickFailed(work, epNo, "没有回应")
+        TvBoxLineHealth.pickFailed(work, epNo, "无响应")
         TvBoxPlaying.clear(itemId)
         return fail(giveUp(itemId))
     }
@@ -616,7 +616,7 @@ class TvBoxPlayerClient : PlayerClient {
         TvBoxTries.mark(itemId, TvBoxTries.key(from, line), state)
         TvBoxTries.dropped(itemId)
         TvBoxLineHealth.markBad(work, epNo, from, line)
-        return fail(if (state == TvBoxTries.State.Dead) "这条线路的地址打不开" else "这条线路太慢，一直没打开")
+        return fail(if (state == TvBoxTries.State.Dead) "无法打开此线路" else "线路连接超时")
     }
 
 
@@ -709,17 +709,17 @@ class TvBoxPlayerClient : PlayerClient {
 
                 if (top && picked != null && c.key != picked && TvBoxLineHealth.left(work, n) != null) {
                     list.line(picked)?.let { TvBoxLineHealth.name(work, n, it.source, it.line, it.label) }
-                    keepPlaying(work, n, prefs.itemId, "没有这一集")
+                    keepPlaying(work, n, prefs.itemId, "暂无本集")
                 }
                 val pan = c.pan
                 if (pan != null && status?.get(pan) == false) {
                     if (firstNeed == null) firstNeed = c
-                    if (mine()) keepPlaying(work, n, prefs.itemId, "要${pan.label}登录")
+                    if (mine()) keepPlaying(work, n, prefs.itemId, "需登录${pan.label}")
                     if (top && (!skipLogin || mine())) {
                         val others = ranked.size > 1 || TvBoxWorks.pending(work).isNotEmpty()
                         SpiderPanPrompt.ask(SpiderPanPrompt.Ask(prefs.itemId, pan, c.line, canSwitch = others))
                         giveUp(prefs.itemId, pan = pan)
-                        throw fail("这条线路要${pan.label}登录")
+                        throw fail("此线路需登录${pan.label}")
                     }
                     continue
                 }
@@ -729,7 +729,7 @@ class TvBoxPlayerClient : PlayerClient {
                 when (val got = tryLine(ticket, work, n, c.source, c.line, lineName(work, c), pan, source, cfg, c.flag, c.url)) {
                     Tried.Skipped -> {
 
-                        if (mine()) keepPlaying(work, n, prefs.itemId, "没有换成")
+                        if (mine()) keepPlaying(work, n, prefs.itemId, "切换失败")
                         passed = true
                     }
                     is Tried.Address -> {
@@ -741,11 +741,11 @@ class TvBoxPlayerClient : PlayerClient {
                             back != null -> TvBoxPlayNotice.say(back)
 
                             auto && same -> {}
-                            failed != null -> TvBoxPlayNotice.say("「${lineName(work, failed)}」放不了，换到「${lineName(work, c)}」")
+                            failed != null -> TvBoxPlayNotice.say("「${lineName(work, failed)}」无法播放，已切换到「${lineName(work, c)}」")
 
-                            auto || passed -> TvBoxPlayNotice.say("换到「${lineName(work, c)}」")
+                            auto || passed -> TvBoxPlayNotice.say("已切换到「${lineName(work, c)}」")
 
-                            lock != null && c.key != lock && list.line(lock) != null -> TvBoxPlayNotice.say("锁定的线路没有这一集，换到「${lineName(work, c)}」")
+                            lock != null && c.key != lock && list.line(lock) != null -> TvBoxPlayNotice.say("锁定的线路暂无本集，已切换到「${lineName(work, c)}」")
                         }
                         return tvboxResolve(item, prefs, got.play.url, got.play.headers)
                     }
@@ -757,9 +757,9 @@ class TvBoxPlayerClient : PlayerClient {
                         if (pan != null && needsPanCenter(c.flag, got.said)) {
                             wantLogin += c.source to c.line
                             if (firstNeed == null) firstNeed = c
-                            if (mine()) keepPlaying(work, n, prefs.itemId, "要${pan.label}登录")
+                            if (mine()) keepPlaying(work, n, prefs.itemId, "需登录${pan.label}")
                         }
-                        if (mine()) keepPlaying(work, n, prefs.itemId, "放不了")
+                        if (mine()) keepPlaying(work, n, prefs.itemId, "无法播放")
                     }
                 }
             }
@@ -804,7 +804,7 @@ class TvBoxPlayerClient : PlayerClient {
             TvBoxLineHealth.needLogin(work, n, wantLogin)
             SpiderPanPrompt.ask(SpiderPanPrompt.Ask(prefs.itemId, pan, c.line, canSwitch = false))
             giveUp(prefs.itemId, pan = pan)
-            throw fail(if (count == 0) "这条线路要${pan.label}登录" else "试了 $count 条线路都放不了，剩下的要${pan.label}登录")
+            throw fail(if (count == 0) "此线路需登录${pan.label}" else "已尝试 $count 条线路均无法播放，其余需登录${pan.label}")
         }
         if (auto && !start.armed && count == 0) {
 
@@ -858,21 +858,21 @@ class TvBoxPlayerClient : PlayerClient {
         if (PanPlace.parse(ref.site) != null || ref.site.startsWith(LIVE_SITE)) TvBoxTries.untimed(prefs.itemId)
 
         if (PanPlace.parse(ref.site) != null) {
-            val s = PanFolders.streams(ref, ep).firstOrNull() ?: throw fail("网盘没给播放地址")
+            val s = PanFolders.streams(ref, ep).firstOrNull() ?: throw fail("网盘未返回播放地址")
             return tvboxResolve(itemOf(ref, d, line, ep), prefs, s.url, s.headers)
         }
-        val config = TvBoxHub.config(ref.sub) ?: throw fail("订阅还没读好")
+        val config = TvBoxHub.config(ref.sub) ?: throw fail("订阅尚未加载")
         if (ref.site.startsWith(LIVE_SITE)) {
 
             val from = TvBoxLives.startLine(ref.item.routeId, d.lines.size, line)
             val li = TvBoxLives.aliveLine(ref.item.routeId, d.lines.map { it.episodes.first().url }, line) { headersFor(config, it) }
             ticket.check()
             TvBoxDetails.nowLine[ref.item.routeId] = li
-            if (li != from) TvBoxPlayNotice.say("「${d.lines[from].flag}」放不了，换到「${d.lines[li].flag}」")
+            if (li != from) TvBoxPlayNotice.say("「${d.lines[from].flag}」无法播放，已切换到「${d.lines[li].flag}」")
             val url = d.lines[li].episodes.first().url
             return tvboxResolve(itemOf(ref, d, line, ep), prefs, url, headersFor(config, url))
         }
-        val source = TvBoxHub.source(ref.sub, config, ref.site) ?: throw fail("这个站点在这台上用不了")
+        val source = TvBoxHub.source(ref.sub, config, ref.site) ?: throw fail("本设备不支持此站点")
         val item = itemOf(ref, d, line, ep)
         val epNo = tvboxEpisodeNumber(d.lines[line].episodes[ep].name, ep)
 
@@ -914,17 +914,17 @@ class TvBoxPlayerClient : PlayerClient {
             if (mine()) TvBoxLineHealth.name(ref, epNo, ref, li, flag)
             if (pan != null && panStatus?.get(pan) == false) {
                 if (firstNeed == null) firstNeed = li to pan
-                if (mine()) keepPlaying(ref, epNo, prefs.itemId, "要${pan.label}登录")
+                if (mine()) keepPlaying(ref, epNo, prefs.itemId, "需登录${pan.label}")
                 if (li == head && (!skipLogin || mine())) {
                     SpiderPanPrompt.ask(SpiderPanPrompt.Ask(prefs.itemId, pan, li, canSwitch = d.lines.size > 1 || TvBoxAlternatives.of(ref).isNotEmpty()))
                     giveUp(prefs.itemId, pan = pan)
-                    throw fail("这条线路要${pan.label}登录")
+                    throw fail("此线路需登录${pan.label}")
                 }
                 continue
             }
             tried++
             when (val got = tryLine(ticket, ref, epNo, ref, li, flag, pan, source, config, flag, raw)) {
-                Tried.Skipped -> if (mine()) keepPlaying(ref, epNo, prefs.itemId, "没有换成")
+                Tried.Skipped -> if (mine()) keepPlaying(ref, epNo, prefs.itemId, "切换失败")
                 is Tried.Address -> {
                     val same = handOver(ticket, ref, epNo, prefs, ref, li, TvBoxPlaying.Now(ref, li, epNo, if (li == line) 0 else 1), got.play)
                     TvBoxDetails.nowLine[ref.item.routeId] = li
@@ -932,9 +932,9 @@ class TvBoxPlayerClient : PlayerClient {
                     when {
                         back != null -> TvBoxPlayNotice.say(back)
                         auto && same -> {}
-                        mine() -> TvBoxPlayNotice.say("换到「$flag」")
-                        li != line -> TvBoxPlayNotice.say("「${d.lines[line].flag}」放不了，换到「$flag」")
-                        auto -> TvBoxPlayNotice.say("换到「$flag」")
+                        mine() -> TvBoxPlayNotice.say("已切换到「$flag」")
+                        li != line -> TvBoxPlayNotice.say("「${d.lines[line].flag}」无法播放，已切换到「$flag」")
+                        auto -> TvBoxPlayNotice.say("已切换到「$flag」")
                     }
                     return tvboxResolve(item, prefs, got.play.url, got.play.headers)
                 }
@@ -944,9 +944,9 @@ class TvBoxPlayerClient : PlayerClient {
                     if (pan != null && needsPanCenter(flag, got.said)) {
                         wantLogin += ref to li
                         if (firstNeed == null) firstNeed = li to pan
-                        if (mine()) keepPlaying(ref, epNo, prefs.itemId, "要${pan.label}登录")
+                        if (mine()) keepPlaying(ref, epNo, prefs.itemId, "需登录${pan.label}")
                     }
-                    if (mine()) keepPlaying(ref, epNo, prefs.itemId, "放不了")
+                    if (mine()) keepPlaying(ref, epNo, prefs.itemId, "无法播放")
                 }
             }
         }
@@ -980,7 +980,7 @@ class TvBoxPlayerClient : PlayerClient {
                     Tried.Skipped -> {}
                     is Tried.Address -> {
                         val same = handOver(ticket, ref, epNo, prefs, alt, li, TvBoxPlaying.Now(alt, li, epNo, 1), got.play)
-                        if (!(auto && same)) TvBoxPlayNotice.say("这个站放不了，换到「$altName」")
+                        if (!(auto && same)) TvBoxPlayNotice.say("站点无法播放，已切换到「$altName」")
                         return tvboxResolve(item, prefs, got.play.url, got.play.headers)
                     }
                     is Tried.None -> reasons += got.reason
@@ -991,7 +991,7 @@ class TvBoxPlayerClient : PlayerClient {
             TvBoxLineHealth.needLogin(ref, epNo, wantLogin)
             SpiderPanPrompt.ask(SpiderPanPrompt.Ask(prefs.itemId, pan, li, canSwitch = false))
             giveUp(prefs.itemId, pan = pan)
-            throw fail(if (tried == 0) "这条线路要${pan.label}登录" else "试了 $tried 条线路都放不了，剩下的要${pan.label}登录")
+            throw fail(if (tried == 0) "此线路需登录${pan.label}" else "已尝试 $tried 条线路均无法播放，其余需登录${pan.label}")
         }
         if (auto && !start.armed && tried == 0) {
             TvBoxLineHealth.restart(ref, epNo)
@@ -1023,13 +1023,13 @@ class TvBoxPlayerClient : PlayerClient {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            return if (limit != null && limit.leftMs() <= 50) Got(null, NO_ANSWER, silent = true) else Got(null, "站点没给播放地址")
+            return if (limit != null && limit.leftMs() <= 50) Got(null, NO_ANSWER, silent = true) else Got(null, "站点未返回播放地址")
         }
 
         if (play.url.isBlank()) {
 
             if (com.gugaart.tvbox.TvBoxSpiders.isDialogOpen) throw fail("等待扫码登录")
-            return Got(null, "站点没给播放地址", said = play.message)
+            return Got(null, "站点未返回播放地址", said = play.message)
         }
         if (play.needParse || play.jx) {
             val asked = play
@@ -1078,7 +1078,7 @@ class TvBoxPlayerClient : PlayerClient {
 
     override suspend fun setFavorite(itemId: String, favorite: Boolean): UserItemDataDto {
         val ref = TvBoxRef.parse(itemId) ?: throw fail("不是 TVBox 的条目")
-        if (!TvBoxFavorites.set(ref, favorite)) throw fail("直播和网盘目录不能收藏")
+        if (!TvBoxFavorites.set(ref, favorite)) throw fail("直播和网盘目录不支持收藏")
         return UserItemDataDto(isFavorite = favorite)
     }
 
@@ -1100,8 +1100,8 @@ class TvBoxPlayerClient : PlayerClient {
 
         const val EPISODES_WAIT_MS = 6_000L
 
-        const val NO_ANSWER = "站点没有回应"
-        const val NEEDS_PAGE = "这条线路要网页解析，这台还放不了"
+        const val NO_ANSWER = "站点无响应"
+        const val NEEDS_PAGE = "此线路需网页解析，本设备暂不支持"
     }
 }
 

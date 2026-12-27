@@ -14,9 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -120,6 +118,17 @@ object TvServerPanel {
         val rows = state.visible(entries)
 
         var editing by remember { mutableStateOf<String?>(null) }
+        var typed by remember { mutableStateOf<String?>(null) }
+
+        LaunchedEffect(editing) {
+            val from = typed
+            typed = editing
+            if (editing != null || from == null || !isOpen) return@LaunchedEffect
+            repeat(30) {
+                if (g.focus.request("$TV_SERVERS_ZONE/$from")) return@LaunchedEffect
+                delay(16)
+            }
+        }
         var from by remember { mutableStateOf<PressState?>(null) }
         var wasOpen by remember { mutableStateOf(false) }
 
@@ -209,18 +218,23 @@ object TvServerPanel {
                     if (entries.size > SEARCH_FROM) {
                         TvLineField("search", "搜索", state.query, ServerSwitchCopy.SEARCH_HINT, editing == "search", { editing = if (editing == "search") null else "search" }, { state.query = it }) { editing = null }
                     }
-                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    TvScrollColumn(Modifier.weight(1f, fill = false)) {
                         if (rows.isEmpty() && entries.isNotEmpty()) BasicText(ServerSwitchCopy.NO_MATCH, Modifier.padding(vertical = 24.dp), style = Guga.song(23.sp, color = colors.faint), maxLines = 1)
                         val ported = com.gugaart.ui.servers.hostsNeedingPort(entries)
                         rows.forEachIndexed { i, e ->
                             TvServerRow("srv-$i", e, state, spec, com.gugaart.ui.servers.serverHost(e.address) in ported)
-                            if (state.managing == e.key) TvManage(e, state, editing == "note", { editing = if (editing == "note") null else "note" }) { editing = null }
+                            if (state.managing == e.key) TvManage(e, state, editing == "mng-note", { editing = if (editing == "mng-note") null else "mng-note" }) { editing = null }
                         }
-                        TvAddRow { state.add() }
+
+                        TvAddRow {
+                            tv.addsServer = true
+                            state.add()
+                        }
                         if (com.gugaart.tvbox.TvBoxFeature.enabled) {
                             Spacer(Modifier.height(30.dp))
 
-                            com.gugaart.ui.tvbox.TvBoxTvSubs(onEnter = { close() })
+                            val key = com.gugaart.ui.tvbox.TVBOX_ADD_KEY
+                            com.gugaart.ui.tvbox.TvBoxTvSubs(editing == key, { editing = if (it) key else null }, onEnter = { close() })
                         }
                     }
                 }
@@ -287,12 +301,12 @@ private fun TvManage(e: ServerEntry, state: ServerListState, editing: Boolean, o
     ) {
         when (state.stage) {
             ManageStage.Menu -> {
-                TvManageRow("mng-rename", GuguIcon.Pencil, "改备注") {
+                TvManageRow("mng-rename", GuguIcon.Pencil, "编辑备注") {
                     state.draft = e.note.orEmpty()
                     state.stage = ManageStage.Rename
                 }
-                TvManageRow("mng-login", GuguIcon.LogIn, "用别的账号登录") { state.loginOther(e) }
-                TvManageRow("mng-delete", GuguIcon.Trash, "删除这台服务器", danger = true, enabled = !e.isCurrent, hint = if (e.isCurrent) ServerSwitchCopy.CURRENT_CANNOT_DELETE else null) {
+                TvManageRow("mng-login", GuguIcon.LogIn, "使用其他账号登录") { state.loginOther(e) }
+                TvManageRow("mng-delete", GuguIcon.Trash, "移除此服务器", danger = true, enabled = !e.isCurrent, hint = if (e.isCurrent) ServerSwitchCopy.CURRENT_CANNOT_DELETE else null) {
                     if (!e.isCurrent) state.stage = ManageStage.Delete
                 }
             }

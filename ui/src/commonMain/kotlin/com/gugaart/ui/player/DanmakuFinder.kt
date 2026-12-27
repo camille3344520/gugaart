@@ -17,8 +17,10 @@ import com.gugugaga.danmaku.match.Mapping
 import com.gugugaga.danmaku.match.MatchCandidate
 import com.gugugaga.danmaku.match.MatchEpisode
 import com.gugugaga.danmaku.match.MatchResult
+import com.gugugaga.danmaku.match.MatchRunOptions
 import com.gugugaga.danmaku.match.MatchStatus
 import com.gugugaga.danmaku.match.MatcherPort
+import com.gugugaga.danmaku.match.Refresh
 import com.gugugaga.danmaku.match.TitleRelation
 import com.gugugaga.danmaku.match.WorkKind
 import com.gugugaga.danmaku.match.classifyKind
@@ -32,8 +34,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+
+
 
 
 
@@ -301,6 +307,32 @@ private suspend fun findDanmakuIn(
 }
 
 
+internal fun danmakuAskOrder(found: List<DanmakuFound>, input: DanmakuMatchInput, facts: SeasonFacts?): List<DanmakuFound> {
+    val rank = danmakuEntries(found.map { it.anime }, danmakuAliases(input, facts), input.seasonNumber ?: 1, facts?.lastSeason, danmakuVariety(input)).map { it.first.animeId }
+    return found.sortedBy { f -> rank.indexOf(f.anime.animeId).let { if (it < 0) rank.size else it } }
+}
+
+
+internal fun danmakuCloser(a: DanmakuAnime, b: DanmakuAnime, input: DanmakuMatchInput, facts: SeasonFacts?): Boolean {
+    val aliases = danmakuAliases(input, facts)
+    val names = aliases.map { normTitle(it.name) }.toSet()
+    fun mark(x: DanmakuAnime): Int {
+        val tier = danmakuEntryTier(x.copy(startDate = ""), aliases, input.seasonNumber ?: 1, facts?.lastSeason) ?: return Int.MIN_VALUE
+        return tier * 2 + if (normTitle(danmakuCore(x.title)) in names) 1 else 0
+    }
+    return mark(a) > mark(b)
+}
+
+
+internal fun danmakuIdRefused(line: String): Boolean = "自动重试" in line && "返回 404" in line
+
+
+internal fun danmakuKeptByUser(explain: List<String>): Boolean = explain.any { it.startsWith("绑定：用户手动选择") }
+
+
+internal fun danmakuEntryAlive(explain: List<String>): Boolean = explain.any { it.startsWith("映射：") && "未命中" in it }
+
+
 internal class DanmakuFinderSession(
     val matcher: suspend () -> MatcherPort?,
     val book: suspend () -> DanmakuBook?,
@@ -315,6 +347,15 @@ internal class DanmakuFinderSession(
 
 object DanmakuFinder {
     internal var session: DanmakuFinderSession? = null
+        set(v) {
+            if (v === field) return
+            field = v
+
+            searching?.let { (id, job) ->
+                job.cancel()
+                if (id !in done) notes.remove(id)
+            }
+        }
 
 
     private val notes = mutableStateMapOf<String, String>()
@@ -324,15 +365,25 @@ object DanmakuFinder {
     private val shown = HashSet<String>()
 
 
+    private val hollow = HashSet<String>()
+
+
     private var searching: Pair<String, Job>? = null
 
+
+    private var refused: String? = null
+
     fun status(itemId: String): String? = notes[itemId]
+
+
+    fun showing(d: PlayerDanmaku, itemId: String?): Boolean = d.items.isNotEmpty() && itemId != null && itemId in shown
 
 
     fun forget(itemId: String?) {
         if (itemId == null) return
         notes.remove(itemId)
         shown.remove(itemId)
+        if (refused == itemId) refused = null
         done.removeAll { it == itemId || it.startsWith("$itemId|") }
 
         searching?.takeIf { it.first == itemId }?.second?.cancel()
@@ -349,23 +400,47 @@ object DanmakuFinder {
 
     suspend fun before(d: PlayerDanmaku, itemId: String): Boolean {
         val s = session ?: return false
+        refused = null
+
+        searching?.takeIf { it.first != itemId }?.second?.cancel()
 
         if (itemId in shown) {
             if (d.items.isNotEmpty()) return true
             forget(itemId)
         }
+
+        if (d.state.phase == DanmakuPhase.Idle) done.removeAll { it.startsWith("$itemId|${DanmakuPhase.Empty}|") || itemId in hollow && it.startsWith("$itemId|") }
         if (itemId in done || DanmakuSeasonGuard.userChose == itemId) return false
         return guarded(s, itemId) {
-            val input = s.input(itemId)
+            val key = s.localKey(itemId)
+
+            val asking = s.scope.async { caught { s.input(itemId) } }
+            val input = try {
+                val quick = withTimeoutOrNull(INPUT_QUICK_MS) { asking.await() }
+                if (quick == null && key != null && s.matcher()?.cachedEpisode(key) != null) {
+
+                    return@guarded false
+                }
+                (quick ?: asking.await()).getOrThrow()
+            } catch (e: CancellationException) {
+                asking.cancel()
+                throw e
+            }
             if (!danmakuVariety(input)) return@guarded false
             val m = s.matcher() ?: return@guarded false
-            if (s.localKey(itemId)?.let { m.cachedEpisode(it) } != null) return@guarded false
+            if (key != null && m.cachedEpisode(key) != null) return@guarded false
             searching?.second?.cancel()
-            notes[itemId] = "正在找这一期的弹幕…"
-            var late = false
+            notes[itemId] = "正在匹配本期弹幕…"
+
+            var late = d.state.phase != DanmakuPhase.Idle
+            val empty = ArrayList<DanmakuFound>()
             val job = s.scope.launch {
-                guarded(s, itemId) { load(s, m, d, itemId, input, run = { late }) }
-                if (itemId !in done) notes.remove(itemId)
+                guarded(s, itemId) { load(s, m, d, itemId, input, run = { late }, empty = empty) }
+                if (itemId !in done) {
+                    notes.remove(itemId)
+
+                    if (late && empty.isNotEmpty()) askAgain(s, d, itemId, input, empty)
+                }
             }
             searching = itemId to job
             try {
@@ -380,24 +455,150 @@ object DanmakuFinder {
     }
 
 
-    suspend fun after(d: PlayerDanmaku, itemId: String): Boolean {
+    suspend fun after(d: PlayerDanmaku, itemId: String): Boolean = after(d, itemId, within = false)
+
+
+    private suspend fun after(d: PlayerDanmaku, itemId: String, within: Boolean): Boolean {
         val s = session ?: return false
         val phase = d.state.phase
 
         if (phase !in AFTER) return false
-        if (searching?.let { it.first == itemId && it.second.isActive } == true) return false
+        if (!within && searching?.let { it.first == itemId && it.second.isActive } == true) return false
         val input = DanmakuSeasonGuard.inputOf(itemId) ?: return false
-        if (input.kind != "episode" || input.isSpecial) return false
+
+        val single = input.kind != "episode" || input.isSpecial
+        if (single && phase != DanmakuPhase.Empty) return false
         val byHand = DanmakuSeasonGuard.userChose == itemId
-        val key = "$itemId|$phase|${d.state.title}|$byHand"
+        val key = triedKey(itemId, phase, d.state.title, byHand)
         if (key in done || (itemId in done && !byHand)) return false
 
         if (phase == DanmakuPhase.Ready && !danmakuVariety(input) && d.state.candidates.firstOrNull()?.kind != "综艺") return false
         done += key
+        val empty = ArrayList<DanmakuFound>()
+        val got = guarded(s, itemId) {
+            val m = s.matcher() ?: return@guarded false
+            if (!single) return@guarded load(s, m, d, itemId, input, run = { true }, empty = empty)
+            foundOf(m.match(input.toMatchInput()))?.let { empty += it }
+            false
+        }
+
+        if (got || empty.isEmpty() || s.playing() != itemId || (DanmakuSeasonGuard.userChose == itemId) != byHand) return got
+        if (within) return askAgain(s, d, itemId, input, empty)
+
+        searching = itemId to s.scope.launch { askAgain(s, d, itemId, input, empty) }
+        return false
+    }
+
+
+
+
+
+
+    private suspend fun askAgain(s: DanmakuFinderSession, d: PlayerDanmaku, itemId: String, input: DanmakuMatchInput, empty: MutableList<DanmakuFound>): Boolean {
+        hollow += itemId
+
+        val wrong = d.state.phase == DanmakuPhase.Ready
+
+        val open = { (wrong || d.state.phase != DanmakuPhase.Ready) && d.state.phase != DanmakuPhase.Ambiguous }
+        if (!open()) return false
+
+        val order = if (danmakuKeptByUser(d.state.explain)) empty.toList() else danmakuAskOrder(empty, input, DanmakuSeasonGuard.seasonFacts(itemId))
+        s.log("弹幕：条目里这一集是空的，稍后再问（最多 ${AGAIN_MS.size} 次）")
+
+        suspend fun forgetAnswers() = guarded(s, itemId) { s.matcher()?.clearLocalComments(); false }
+        forgetAnswers()
+        for ((n, pause) in AGAIN_MS.withIndex()) {
+            delay(pause)
+
+            while (!d.prefsNow().render.enabled) {
+                d.settingsState.first { d.prefsNow().render.enabled }
+                delay(REOPEN_MS)
+            }
+            if (s.playing() != itemId) return false
+            if (!open()) break
+            val got = guarded(s, itemId) {
+                val m = s.matcher() ?: return@guarded false
+                load(s, m, d, itemId, input, run = { true }, wanted = { open() && d.prefsNow().render.enabled }, empty = empty, one = order[n % order.size])
+            }
+            if (got) return true
+            forgetAnswers()
+        }
+
+        return !wrong && danmakuVariety(input) && s.playing() == itemId && d.state.phase == DanmakuPhase.Ready && after(d, itemId, within = true)
+    }
+
+    private fun triedKey(itemId: String, phase: DanmakuPhase, title: String?, byHand: Boolean) = "$itemId|$phase|$title|$byHand"
+
+
+
+
+
+
+
+
+
+    internal fun heard(d: PlayerDanmaku, itemId: String?, line: String) {
+        val s = session ?: return
+        if (itemId == null || !danmakuIdRefused(line) || refused == itemId) return
+        val st = d.state
+        if (!st.fromBinding || danmakuKeptByUser(st.explain) || DanmakuSeasonGuard.userChose == itemId) return
+        searching?.let { (id, job) ->
+            if (id == itemId && job.isActive) return
+            job.cancel()
+        }
+        refused = itemId
+        val job = s.scope.launch {
+            val empty = ArrayList<DanmakuFound>()
+            var got = false
+            val asked = guarded(s, itemId) {
+                got = rematch(s, d, itemId, alive = danmakuEntryAlive(st.explain), empty = empty)
+                done += triedKey(itemId, DanmakuPhase.Unrecognized, st.title, false)
+                true
+            }
+
+            if (!asked && d.state.phase in AFTER) after(d, itemId, within = true)
+
+            if (asked && !got && empty.isNotEmpty()) DanmakuSeasonGuard.inputOf(itemId)?.let { askAgain(s, d, itemId, it, empty) }
+        }
+        searching = itemId to job
+    }
+
+
+
+
+
+    internal suspend fun adopt(d: PlayerDanmaku, itemId: String, cand: MatchCandidate): Boolean {
+        val s = session ?: return false
         return guarded(s, itemId) {
             val m = s.matcher() ?: return@guarded false
-            load(s, m, d, itemId, input, run = { true })
+            val r = m.match(s.input(itemId).toMatchInput())
+
+            if (s.playing() != itemId || DanmakuSeasonGuard.userChose == itemId) return@guarded true
+            m.bind(r, cand, "auto")
+            d.run()
+            true
         }
+    }
+
+
+    private suspend fun rematch(s: DanmakuFinderSession, d: PlayerDanmaku, itemId: String, alive: Boolean, empty: MutableList<DanmakuFound>): Boolean {
+        val input = s.input(itemId)
+        val m = s.matcher() ?: return false
+
+        val wanted = { d.state.phase != DanmakuPhase.Ready }
+        if (alive) return input.kind == "episode" && !input.isSpecial && load(s, m, d, itemId, input, run = { true }, wanted = wanted, empty = empty)
+        s.log("弹幕：记着的条目服务器上没有了，重新匹配")
+        val fresh = m.match(input.toMatchInput(), MatchRunOptions(ignoreBinding = true, refresh = Refresh.All))
+        return load(s, m, d, itemId, input, run = { true }, fresh = fresh, wanted = wanted, empty = empty)
+    }
+
+
+    private suspend fun <T> caught(block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     private suspend fun guarded(s: DanmakuFinderSession, itemId: String, block: suspend () -> Boolean): Boolean = try {
@@ -410,49 +611,84 @@ object DanmakuFinder {
         false
     }
 
-    private suspend fun load(s: DanmakuFinderSession, m: MatcherPort, d: PlayerDanmaku, itemId: String, input: DanmakuMatchInput, run: () -> Boolean): Boolean = coroutineScope {
+
+
+
+
+
+    private suspend fun load(
+        s: DanmakuFinderSession, m: MatcherPort, d: PlayerDanmaku, itemId: String, input: DanmakuMatchInput, run: () -> Boolean, fresh: MatchResult? = null,
+        wanted: () -> Boolean = { true }, empty: MutableList<DanmakuFound> = ArrayList(), one: DanmakuFound? = null,
+    ): Boolean = coroutineScope {
         val mi = input.toMatchInput()
         val book = s.book() ?: return@coroutineScope false
         val facts = DanmakuSeasonGuard.seasonFacts(itemId)
         val byHand = DanmakuSeasonGuard.userChose == itemId
-        val asked = async { m.match(mi) }
+        fun otherSeason(c: MatchCandidate) = wrongSeason(c.title, input.title, input.seasonNumber ?: 1, facts?.year, facts?.lastSeason)
+        val asked = async { fresh ?: m.match(mi) }
 
         var early: Deferred<Result<DanmakuFound?>>? = null
         val r = withTimeoutOrNull(MATCH_CACHED_MS) { asked.await() } ?: run {
-            if (!byHand) early = async { runCatching { findDanmaku(input, facts, emptyList(), book, trace = s.trace) } }
+            if (!byHand && one == null) early = async { runCatching { findDanmaku(input, facts, emptyList(), book, trace = s.trace) } }
             asked.await()
         }
         val cands = listOfNotNull(r.best) + r.candidates + r.rejected
-        val bound = r.best?.takeIf { r.fromBinding && (byHand || !wrongSeason(it.title, input.title, input.seasonNumber ?: 1, facts?.year, facts?.lastSeason)) }
+        val known = cands.map(::animeOf) + (fresh?.best?.family.orEmpty().map { DanmakuAnime(it.animeId, it.bangumiId, it.title, "", "", "", it.episodeCount, it.source, emptyList()) })
+        val bound = r.best?.takeIf { r.fromBinding && (byHand || !otherSeason(it)) }
+
+        val seasons = input.kind == "episode" && ((input.seasonNumber ?: 1) >= 2 || (facts?.lastSeason ?: 1) >= 2)
+        var matched = fresh?.takeIf { f ->
+            f.status == MatchStatus.Matched && f.episode != null && !danmakuVariety(input) && f.best?.let { !seasons || !otherSeason(it) } == true
+        }
+
+        val theirs = danmakuKeptByUser(r.explain)
+        val lost = theirs && (d.state.phase == DanmakuPhase.Empty || d.state.phase == DanmakuPhase.Unrecognized && !danmakuEntryAlive(r.explain))
         val skip = HashSet<Long>()
-        repeat(2) {
-            val found = early?.await()?.getOrNull()?.takeIf { it.anime.animeId !in skip } ?: findDanmaku(input, facts, cands.map(::animeOf), book, bound?.let(::animeOf), only = byHand, skip = skip, trace = s.trace) ?: return@coroutineScope false
-            if (s.playing() != itemId) return@coroutineScope false
+        repeat(if (one == null) 2 else 1) {
+            val again = matched?.let(::foundOf)
+            matched = null
+            if (one == null && again == null && (input.kind != "episode" || input.isSpecial)) return@coroutineScope false
+            val found = one ?: again ?: early?.await()?.getOrNull()?.takeIf { it.anime.animeId !in skip } ?: findDanmaku(input, facts, known, book, bound?.let(::animeOf), only = byHand, skip = skip, trace = s.trace) ?: return@coroutineScope false
+            if (s.playing() != itemId || !wanted()) return@coroutineScope false
 
             if (d.state.phase == DanmakuPhase.Ready && r.episode?.episodeId == found.pick.episode.episodeId) return@coroutineScope false
             val key = s.localKey(itemId)
             val cand = cands.firstOrNull { it.animeId == found.anime.animeId } ?: candidateOf(found.anime)
             if (!byHand && DanmakuSeasonGuard.userChose == itemId) return@coroutineScope false
-
-            if (found.ownSeason && (r.best?.animeId != cand.animeId || (key != null && m.cachedEpisode(key) != null))) m.bind(r, cand, "auto")
             val ep = found.pick.episode
-            val picked = r.copy(
+            val picked = if (again != null) r else r.copy(
                 status = MatchStatus.Matched,
-                best = cand,
+
+                best = if (one == null) cand else candidateOf(found.anime),
                 episode = MatchEpisode(ep.episodeId, found.anime.animeId, ep.title, input.episodeNumber ?: 1, Mapping.Direct, input.seasonNumber ?: 1, input.episodeNumber ?: 1),
             )
-            val got = m.loadComments(mi, picked, key, reSearch = false).comments
+
+            if (found !in empty) empty += found
+            val loaded = m.loadComments(mi, picked, localKey = null, reSearch = false)
+            val got = loaded.comments
             if (got == null || got.notFound || got.items.isEmpty()) {
                 s.trace("条目「${found.anime.title}」｜${ep.title}：${if (got?.notFound == true) "服务器不认这个编号" else "没有弹幕"}")
+                if (got?.notFound == true) empty -= found else hollow += itemId
                 skip += found.anime.animeId
                 return@repeat
             }
-            if (s.playing() != itemId || !byHand && DanmakuSeasonGuard.userChose == itemId) return@coroutineScope false
+            if (s.playing() != itemId || !wanted() || !byHand && DanmakuSeasonGuard.userChose == itemId) return@coroutineScope false
+
+            val other = r.best?.takeIf { it.animeId != cand.animeId }
+            val blank = other != null && r.fromBinding && (d.state.phase == DanmakuPhase.Empty || empty.any { it.anime.animeId == other.animeId })
+            val once = other != null && (lost || blank && (theirs || !danmakuCloser(found.anime, animeOf(other), input, facts)))
+
+            if (found.ownSeason && !once && (fresh != null || r.best?.animeId != cand.animeId || (key != null && m.cachedEpisode(key) != null))) {
+                m.bind(r, cand, if (theirs && r.best?.animeId == cand.animeId) "user" else "auto")
+            }
+
+            if (key != null) m.loadComments(mi, loaded.result, key, reSearch = false)
             s.log("弹幕：${input.title} S${input.seasonNumber ?: 1}E${input.episodeNumber ?: 1} → ${found.anime.title}｜${ep.title}（${found.pick.why}），${got.items.size} 条")
             DanmakuSeasonGuard.trust(itemId)
             done += itemId
-            notes[itemId] = danmakuFoundLine(found, got.items.size)
-            if (key == null || m.cachedEpisode(key) == null) {
+            notes[itemId] = danmakuFoundLine(found, got.items.size, film = input.kind == "movie")
+
+            if (key == null || once || m.cachedEpisode(key) == null) {
                 shown += itemId
                 d.loadItems(got.items)
             } else if (run()) {
@@ -467,23 +703,35 @@ object DanmakuFinder {
     private const val BEFORE_MS = 25_000L
     private const val MATCH_CACHED_MS = 1_200L
 
+
+    private const val INPUT_QUICK_MS = 250L
+
+
+    private val AGAIN_MS = longArrayOf(5_000, 15_000, 25_000)
+
+
+    private const val REOPEN_MS = 1_000L
+
     private val AFTER = setOf(DanmakuPhase.Ready, DanmakuPhase.Empty, DanmakuPhase.None, DanmakuPhase.Unrecognized, DanmakuPhase.Ambiguous)
 
 
     fun reset() {
         session = null
         searching = null
+        refused = null
         notes.clear()
         done.clear()
         shown.clear()
+        hollow.clear()
     }
 }
 
 
-internal fun danmakuFoundLine(f: DanmakuFound, count: Int): String {
+internal fun danmakuFoundLine(f: DanmakuFound, count: Int, film: Boolean = false): String {
     val t = issueTagOf(f.pick.episode.title, f.pick.episode.airDate)
     val part = when (t.part) { 1 -> "上"; 2 -> "中"; 3 -> "下"; else -> "" }
     val which = when {
+        film -> null
         t.number != null -> "第 ${t.number} ${if (t.byIssue) "期" else "集"}$part"
         t.date != null -> "${t.date / 100 % 100} 月 ${t.date % 100} 日$part"
         else -> null
@@ -503,7 +751,14 @@ private fun animeOf(c: MatchCandidate) = DanmakuAnime(
     aliases = emptyList(),
 )
 
-private fun candidateOf(a: DanmakuAnime): MatchCandidate {
+
+private fun foundOf(r: MatchResult): DanmakuFound? {
+    val best = r.best ?: return null
+    val ep = r.episode ?: return null
+    return DanmakuFound(animeOf(best), EpisodePick(DanmakuEpisode(ep.episodeId, ep.title, "${ep.requestedEpisode}"), "重新匹配"), ownSeason = true)
+}
+
+internal fun candidateOf(a: DanmakuAnime): MatchCandidate {
     val t = parseCandidateTitle(a.title)
     return MatchCandidate(
         animeId = a.animeId,

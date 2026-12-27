@@ -97,13 +97,22 @@ object PlayerSpec {
     val TOP = 58.dp
 
 
+    val NEXT_TALL = 176.dp
+
+
     val KEY = 56.dp
+
+
+    val SKIP_TALL = 48.dp
 
 
 
 
 
     const val PLATE = 0.70f
+
+
+    const val SOFT_INK = 0.92f
 
 
     const val PAUSE_DIM = 0.18f
@@ -267,8 +276,10 @@ fun Timeline(
     Row(modifier.fillMaxWidth().height(PlayerSpec.RAIL_BOX).testTag("player-timeline"), verticalAlignment = Alignment.Bottom) {
 
         val time = Modifier.padding(bottom = PlayerSpec.RAIL_FROM_BOTTOM - 9.dp)
+
+        val plate = hintPlate()
         Column(Modifier.width(58.dp)) {
-            if (drag != null && slow < 1f) BasicText(if (slow <= 0.25f) "慢拖 1/4" else "慢拖 1/2", Modifier.padding(bottom = 2.dp).testTag("player-slow"), style = Guga.song(11.sp, FontWeight.Bold), maxLines = 1, softWrap = false)
+            if (drag != null && slow < 1f) BasicText(if (slow <= 0.25f) "微调 1/4" else "微调 1/2", Modifier.padding(bottom = 2.dp).drawBehind { drawRect(plate, Offset(-SLOW_PLATE.toPx(), 0f), Size(size.width + SLOW_PLATE.toPx() * 2, size.height)) }.testTag("player-slow"), style = Guga.song(11.sp, FontWeight.Bold), maxLines = 1, softWrap = false)
             BasicText(Rules.clock(shown.toLong()), time, style = Guga.numeral(13.sp).copy(lineHeight = 18.sp), maxLines = 1)
         }
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).height(PlayerSpec.RAIL_BOX)) {
@@ -379,13 +390,92 @@ fun Timeline(
 }
 
 
+private val SLOW_PLATE = 4.dp
+
+
 private val SEEK_THUMB_PHONE_W = 128.dp
 private const val SEEK_THUMB_CLEAR = 24f
 private const val SEEK_THUMB_UP_MAX = 140f
 
 
+internal object WordSpec {
+    val SIZE = 15.sp
+    val VALUE = 12.sp
+
+
+    const val TRACKING = 0.12f
+
+
+    const val INNER = 8f
+    const val DOT = 5f
+
+
+    const val APART = 12f
+    const val APART_VALUES = 16f
+
+
+    const val VALUES_FROM = 600f
+    const val VALUE_LEAST = 3.5f
+}
+
+
+@androidx.compose.runtime.Immutable
+internal data class WordRow(val valueMax: Float?, val unset: Boolean, val size: Float, val spaced: Boolean)
+
+
+
+
+
+
+internal fun wordRow(width: Float, chars: List<Int>, values: List<Float>, em: Float, unset: Float?, dot: Boolean): WordRow {
+    val s = WordSpec
+    val between = (chars.size - 1).coerceAtLeast(0)
+    val words = chars.sum() * em * (1f + s.TRACKING)
+    val mark = if (dot) s.INNER + s.DOT else 0f
+    if (width >= s.VALUES_FROM && values.isNotEmpty()) {
+        val room = width - words - mark - values.size * s.INNER - between * s.APART_VALUES
+        val cap = valueCap(values, room)
+        if (cap >= minOf(values.max(), s.VALUE_LEAST * em * s.VALUE.value / s.SIZE.value)) return WordRow(cap, unset != null, em, true)
+    }
+    val free = width - mark - between * s.APART
+    return when {
+        unset != null && words + s.INNER + unset <= free -> WordRow(null, true, em, true)
+        words <= free -> WordRow(null, false, em, true)
+        else -> WordRow(null, false, minOf(em, free / chars.sum().coerceAtLeast(1)), false)
+    }
+}
+
+
+private fun valueCap(values: List<Float>, room: Float): Float {
+    if (values.sum() <= room) return Float.POSITIVE_INFINITY
+    var left = room
+    val sorted = values.sorted()
+    for ((i, v) in sorted.withIndex()) {
+        val each = left / (sorted.size - i)
+        if (v > each) return each
+        left -= v
+    }
+    return Float.POSITIVE_INFINITY
+}
+
+
+
+
+
 @Composable
-fun FunctionWord(panel: PlayerPanel, value: String?, active: Boolean, warn: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, word: String = panel.word, valueMax: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified) {
+fun FunctionWord(
+    panel: PlayerPanel,
+    value: String?,
+    active: Boolean,
+    warn: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    word: String = panel.word,
+    valueMax: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
+    wordSize: androidx.compose.ui.unit.TextUnit = WordSpec.SIZE,
+    spaced: Boolean = true,
+    said: String? = value,
+) {
     val colors = Guga.colors
     val press = rememberPressState()
     val ink = if (active) colors.spot else colors.ink
@@ -393,16 +483,16 @@ fun FunctionWord(panel: PlayerPanel, value: String?, active: Boolean, warn: Bool
         modifier
             .pressGraphics(press)
             .heightIn(min = 40.dp)
-            .pressable(press, label = word + (value?.let { " $it" } ?: ""), onClick = onClick)
+            .pressable(press, label = word + (said?.let { " $it" } ?: ""), onClick = onClick)
             .drawBehind { if (active) drawLine(colors.spot, Offset(0f, size.height - 2.dp.toPx()), Offset(size.width, size.height - 2.dp.toPx()), 1.5.dp.toPx()) }
             .testTag(if (active) "word-on" else "word"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(WordSpec.INNER.dp),
     ) {
-        BasicText(word, style = Guga.song(15.sp, FontWeight.Bold, ink, letterSpacing = 0.12.em), maxLines = 1)
-        if (value != null) BasicText(value, Modifier.widthIn(max = valueMax), style = Guga.note(12.sp, if (active) colors.spot else colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicText(word, style = Guga.song(wordSize, FontWeight.Bold, ink, letterSpacing = if (spaced) WordSpec.TRACKING.em else 0.em), maxLines = 1, softWrap = false)
+        if (value != null) BasicText(value, Modifier.widthIn(max = valueMax), style = Guga.note(WordSpec.VALUE, if (active) colors.spot else colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
 
-        if (warn) Box(Modifier.size(5.dp).background(colors.seal, androidx.compose.foundation.shape.CircleShape))
+        if (warn) Box(Modifier.size(WordSpec.DOT.dp).background(colors.seal, androidx.compose.foundation.shape.CircleShape))
     }
 }
 

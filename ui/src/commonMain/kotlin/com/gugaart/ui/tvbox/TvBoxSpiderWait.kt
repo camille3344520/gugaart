@@ -15,7 +15,7 @@ import com.gugugaga.app.player.PlayerSnapshot
 import kotlinx.coroutines.flow.Flow
 
 const val SPIDER_WAIT_TITLE = "等待扫码登录"
-const val SPIDER_WAIT_SUBTITLE = "在电视上扫码登录后会自动重试"
+const val SPIDER_WAIT_SUBTITLE = "扫码登录后自动重试"
 
 
 

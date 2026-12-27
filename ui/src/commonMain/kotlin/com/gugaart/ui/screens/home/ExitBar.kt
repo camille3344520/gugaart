@@ -75,7 +75,7 @@ fun ExitBar(modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             BasicText("EXIT", Modifier.border(1.dp, colors.onInk).padding(horizontal = 6.dp, vertical = 1.dp), style = Guga.numeral(10.sp, colors.onInk, letterSpacing = 0.2.em), maxLines = 1)
-            BasicText("再按一次返回就散场", style = Guga.song(14.sp, FontWeight.Bold, colors.onInk, letterSpacing = 0.06.em), maxLines = 1)
+            BasicText("再按一次返回键退出", style = Guga.song(14.sp, FontWeight.Bold, colors.onInk, letterSpacing = 0.06.em), maxLines = 1)
         }
     }
 }

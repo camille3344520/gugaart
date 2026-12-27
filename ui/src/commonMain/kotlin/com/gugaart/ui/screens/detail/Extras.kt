@@ -100,7 +100,7 @@ fun ExtrasBand(extras: List<Extra>, onPlay: (Extra) -> Unit, modifier: Modifier 
                         CoverImage(e.image, Modifier.fillMaxSize())
                     }
                     BasicText(e.name, Modifier.padding(top = 8.dp), style = Guga.song(14.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    BasicText(extraNote(e), Modifier.padding(top = 2.dp), style = Guga.numeral(11.sp, colors.dim), maxLines = 1)
+                    BasicText(extraNote(e), Modifier.padding(top = 2.dp), style = Guga.note(11.sp, colors.dim), maxLines = 1)
                 }
             }
         }

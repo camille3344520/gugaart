@@ -38,10 +38,10 @@ import kotlinx.coroutines.launch
 
 
 fun specialHead(news: SpecialNews, owned: Set<String>): String = when {
-    news.browse -> if (news.ids.all { it in owned }) "已经拿到" else "还没拿到"
-    news.first && news.ids.size > 1 -> "你已经拿到 ${news.ids.size} 个特别称号"
-    news.ids.size > 1 -> "新拿到 ${news.ids.size} 个特别称号"
-    else -> "新拿到一个特别称号"
+    news.browse -> if (news.ids.all { it in owned }) "已获得" else "未获得"
+    news.first && news.ids.size > 1 -> "已获得 ${news.ids.size} 个特别称号"
+    news.ids.size > 1 -> "新获得 ${news.ids.size} 个特别称号"
+    else -> "新获得 1 个特别称号"
 }
 
 
@@ -65,7 +65,6 @@ fun SpecialSlip(news: SpecialNews, onClose: () -> Unit = { RankBoard.special = n
                     Column(Modifier.padding(start = 14.dp).weight(1f)) {
                         BasicText(t.title, Modifier.testTag("special-title"), style = Guga.song(30.sp, FontWeight.Black, lineHeight = 38.sp), maxLines = 1)
                         BasicText(t.how, Modifier.padding(top = 4.dp), style = Guga.song(type.caption, FontWeight.Bold, colors.dim), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (!locked) BasicText(t.line, Modifier.padding(top = 4.dp), style = Guga.song(type.caption, color = colors.faint), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -74,7 +73,7 @@ fun SpecialSlip(news: SpecialNews, onClose: () -> Unit = { RankBoard.special = n
             val dense = list.size > 8
             SpecialGrid(list.map { it.id }.toSet(), Modifier.padding(top = 14.dp), columns = if (dense) 6 else 4, badge = if (dense) 44.dp else 56.dp, only = list.map { it.id }, nameSize = if (dense) 11.sp else 12.sp, rows = 3)
         }
-        PrimaryButton(if (news.browse) "好" else "收下", onClose, Modifier.padding(top = 18.dp).testTag("special-ok"), icon = null)
+        PrimaryButton(if (news.browse) "关闭" else "确定", onClose, Modifier.padding(top = 18.dp).testTag("special-ok"), icon = null)
     }
 }
 
@@ -143,7 +142,7 @@ private fun SpecialRows(
                     val got = id in owned
                     val press = rememberPressState()
                     Column(
-                        Modifier.weight(1f).then(if (onPick != null) Modifier.pressGraphics(press).pressable(press, label = "特别称号 ${t.title}" + if (got) "" else "（还没拿到）", onClick = { onPick(id) }) else Modifier),
+                        Modifier.weight(1f).then(if (onPick != null) Modifier.pressGraphics(press).pressable(press, label = "特别称号 ${t.title}" + if (got) "" else "（未获得）", onClick = { onPick(id) }) else Modifier),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         SpecialBadge(id, badge, locked = !got)

@@ -45,6 +45,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -161,6 +163,7 @@ class PlaySession internal constructor(
         val now = controller.value
         if (now.itemId == before.itemId) return
         asked = req
+        owedSubtitle = null
         wantPlay = if (stopped && now.switching != null) WantPlay(req.itemId) else null
 
         noticeSeq++
@@ -210,7 +213,110 @@ class PlaySession internal constructor(
         get() = controller.value.itemId.let { id -> moved.let { it != null && it != id } && asked?.itemId == id }
 
 
-    fun positionMs(): Long = if (unplayed) 0L else controller.positionMs().toLong()
+    fun positionMs(): Long = if (unplayed) 0L else again?.startMs ?: controller.positionMs().toLong()
+
+
+    private var again: PlayRequest? = null
+
+
+    var reopening: Boolean by mutableStateOf(false)
+        private set
+
+
+    fun togglePlay() {
+        if (!reopen(0L)) controller.togglePlay()
+    }
+
+
+    fun play() {
+        if (!reopen(0L)) controller.play()
+    }
+
+
+    fun seekTo(ms: Double) {
+        if (!reopen(ms.toLong())) controller.seekTo(ms)
+    }
+
+
+    fun seekBy(deltaMs: Double) {
+        if (parked && deltaMs >= 0) return
+        if (!reopen((controller.positionMs() + deltaMs).toLong())) controller.seekBy(deltaMs)
+    }
+
+
+    private val parked: Boolean
+        get() = controller.value.let { it.phase == com.gugugaga.app.player.PlayPhase.Ended && it.switching == null } && !controller.handingOff
+
+
+
+
+
+
+    private fun reopen(ms: Long): Boolean {
+        if (reopening) return true
+        if (!parked) return false
+        val req = replayRequest(controller.value, ms, controller.clock.value.durationMs.toLong())
+        reopening = true
+        again = req
+        asked = req
+        owedSubtitle = owedAfter(req)
+        controller.switchServer(controller.currentClient, req, why = "重新播放")
+        return true
+    }
+
+
+    internal suspend fun followReopen() {
+        controller.snapshot.collectLatest { s ->
+            val req = again ?: return@collectLatest giveSubtitle(s)
+            when {
+                s.itemId != req.itemId -> settleReopen()
+                s.phase == com.gugugaga.app.player.PlayPhase.Error -> reopening = false
+                s.phase == com.gugugaga.app.player.PlayPhase.Ready && s.switching == null -> {
+                    controller.engineFlow.value?.whenFirstFrame(REOPEN_PICTURE_MS)
+                    settleReopen()
+                    giveSubtitle(s)
+                }
+            }
+        }
+    }
+
+
+
+
+
+    private var owedSubtitle: OwedSubtitle? = null
+
+    private fun owedAfter(req: PlayRequest): OwedSubtitle? {
+        val n = req.subtitleIndex?.takeIf { it >= 0 && controller.value.resolved?.mediaSource.hasNoSubtitleTable } ?: return null
+        val track = controller.engineFlow.value?.tracks?.value?.subtitle?.filter { !it.external }?.getOrNull(n)
+        return OwedSubtitle(req.itemId, n, track?.lang, track?.label)
+    }
+
+    private suspend fun giveSubtitle(s: com.gugugaga.app.player.PlayerSnapshot) {
+        val want = owedSubtitle ?: return
+        if (s.itemId != want.itemId) {
+            owedSubtitle = null
+            return
+        }
+        if (s.phase != com.gugugaga.app.player.PlayPhase.Ready || s.switching != null) return
+        val source = s.resolved?.mediaSource
+        val index = if (source.hasNoSubtitleTable) {
+            val engine = controller.engineFlow.value ?: return
+            engine.tracks.mapNotNull { t -> t?.subtitle?.filter { !it.external }?.let(want::among) }.first()
+        } else {
+
+            source?.mediaStreams.orEmpty().filter { it.type == "Subtitle" && it.isExternal != true }.getOrNull(want.ordinal)?.index
+        }
+
+        if (owedSubtitle !== want) return
+        owedSubtitle = null
+        if (index != null) controller.selectSubtitle(index)
+    }
+
+    private fun settleReopen() {
+        again = null
+        reopening = false
+    }
 
 
 
@@ -218,6 +324,9 @@ class PlaySession internal constructor(
 
     fun retry() {
         val req = asked
+
+        val failed = again.takeIf { controller.value.phase == com.gugugaga.app.player.PlayPhase.Error }
+        if (failed != null) return controller.switchServer(controller.currentClient, failed, why = "重试")
         if (req == null || !unplayed || controller.value.phase != com.gugugaga.app.player.PlayPhase.Error) return controller.retry()
         controller.switchServer(controller.currentClient, req.copy(startMs = req.startMs ?: -1L), why = "重试")
     }
@@ -248,6 +357,7 @@ class PlaySession internal constructor(
 
     fun chooseSubtitle(index: Int?) {
         val snap = controller.value
+        owedSubtitle = null
         markSubtitleChosen(snap.itemId, snap.resolved?.mediaSource?.id)
         controller.selectSubtitle(index)
         subtitleWhy = "手动"
@@ -288,6 +398,37 @@ class PlaySession internal constructor(
 
     fun stepSubtitleTiming(deltaMs: Long) = setSubtitleTiming(subtitleTimingNext(controller.value.subtitleDelayMs, deltaMs))
 }
+
+
+internal class OwedSubtitle(val itemId: String, val ordinal: Int, val lang: String?, val label: String?) {
+
+    fun among(tracks: List<com.gugugaga.app.player.PlayerTrack>): Int? {
+        fun same(t: com.gugugaga.app.player.PlayerTrack) = t.lang == lang && t.label == label
+        if (tracks.getOrNull(ordinal)?.let { label == null || same(it) } == true) return ordinal
+        return tracks.indexOfFirst(::same).takeIf { it >= 0 }
+    }
+}
+
+
+private val com.gugugaga.core.MediaSourceInfo?.hasNoSubtitleTable: Boolean get() = this?.mediaStreams.orEmpty().none { it.type == "Subtitle" }
+
+
+
+
+
+fun showsPaused(snap: com.gugugaga.app.player.PlayerSnapshot, clock: com.gugugaga.app.player.ClockSnapshot): Boolean =
+    clock.paused || snap.phase == com.gugugaga.app.player.PlayPhase.Ended && snap.switching == null
+
+
+private const val REOPEN_PICTURE_MS = 10_000L
+
+
+private const val REOPEN_TAIL_MS = 5_100L
+
+
+internal fun replayRequest(s: com.gugugaga.app.player.PlayerSnapshot, ms: Long, durationMs: Long): PlayRequest = PlayRequest(
+    s.itemId, s.sourceId?.takeIf { it.isNotEmpty() }, ms.coerceAtMost(durationMs - REOPEN_TAIL_MS).coerceAtLeast(0L), s.audioIndex, s.subtitleIndex ?: -1,
+)
 
 
 
@@ -436,6 +577,7 @@ fun rememberPlaySession(route: Route.Play): PlaySession? {
     }
     LaunchedEffect(play) { play.followWantPlay() }
     LaunchedEffect(play) { play.followMoved() }
+    LaunchedEffect(play) { play.followReopen() }
     DisposableEffect(play) {
         onDispose {
 
@@ -621,6 +763,8 @@ fun rememberGugaDanmaku(play: PlaySession): PlayerDanmaku {
         embyLocalKey(server, id).takeIf { it.isNotEmpty() }
     }
     val d = remember(controller) {
+
+        var self: PlayerDanmaku? = null
         PlayerDanmaku(
             scope, g.settings, play.prefs, g.danmaku,
             matchInput = matchInput,
@@ -629,9 +773,13 @@ fun rememberGugaDanmaku(play: PlaySession): PlayerDanmaku {
             dprCap = if (mode == UiMode.Tv) 1.0 else 3.0,
             openSettings = { g.nav.navigate(Route.Settings("danmaku")) },
             localKey = localKey,
-            log = { level, message -> g.log.add(level, message) },
+            log = { level, message ->
+                g.log.add(level, message)
+
+                self?.let { DanmakuFinder.heard(it, controller.value.itemId, message) }
+            },
             perf = { message -> g.log.add("perf", message) },
-        )
+        ).also { self = it }
     }
     DisposableEffect(d) { onDispose { d.dispose() } }
     DisposableEffect(d) {
@@ -661,8 +809,10 @@ fun rememberGugaDanmaku(play: PlaySession): PlayerDanmaku {
     LaunchedEffect(d, itemId) { d.onItem(itemId) }
     LaunchedEffect(d, itemId, prefs.render.enabled, prefs.autoMatch) {
 
-        val shown = itemId?.takeIf { prefs.render.enabled && prefs.autoMatch }?.let { DanmakuFinder.before(d, it) } ?: false
-        if (!shown) d.autoStart(prefs.render.enabled, prefs.autoMatch)
+
+        val auto = prefs.autoMatch && !com.gugaart.ui.tvbox.TvBoxLives.isChannel(itemId)
+        val shown = itemId?.takeIf { prefs.render.enabled && auto }?.let { DanmakuFinder.before(d, it) } ?: false
+        if (!shown) d.autoStart(prefs.render.enabled, auto)
     }
 
     val engine by controller.engineFlow.collectAsState()

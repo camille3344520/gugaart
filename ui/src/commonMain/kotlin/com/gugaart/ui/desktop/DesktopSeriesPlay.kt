@@ -40,7 +40,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 
 
-const val LOOKING_FOR_NEXT = "正在找下一集…"
+const val LOOKING_FOR_NEXT = "正在查找下一集…"
 
 
 private const val LOOKUP_TIMEOUT_MS = 8_000L
@@ -97,7 +97,7 @@ class SeriesPlay internal constructor(private val graph: AppGraph, private val s
                 val page = graph.nav.current.key
                 graph.open(series.id)
 
-                if (graph.nav.current.key == page) AppTip.show("没找到能播的下一集 · 稍后再试")
+                if (graph.nav.current.key == page) AppTip.show("未找到下一集 · 请稍后重试")
             }
         }.also { latest = it }
     }

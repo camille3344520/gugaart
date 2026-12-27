@@ -29,12 +29,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -59,6 +62,12 @@ object SettingSpec {
     val CELL_H = 34.dp
     val CELL_W = 40.dp
 
+    const val LABEL_LEAST = 5
+
+    val STACKED = 10.dp
+
+    const val VALUE_SHARE = 0.68f
+
     val STEP = 34.dp
 
     val STEP_VALUE = 74.dp
@@ -79,6 +88,7 @@ fun SettingGroup(title: String, english: String, modifier: Modifier = Modifier) 
 
 
 
+
 @Composable
 fun SettingRow(
     label: String,
@@ -92,17 +102,28 @@ fun SettingRow(
     val type = Guga.type
     val press = rememberPressState()
     Column(modifier.fillMaxWidth().then(if (tag != null) Modifier.testTag(tag) else Modifier)) {
-        Row(
+        Layout(
+            {
+                Column {
+                    BasicText(label, style = Guga.song(type.row, FontWeight.Medium), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (!note.isNullOrEmpty()) BasicText(note, Modifier.padding(top = 4.dp), style = Guga.song(type.caption * 0.96f, color = colors.faint, lineHeight = type.caption * 1.5f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) { control?.invoke() }
+            },
             Modifier.fillMaxWidth().heightIn(min = SettingSpec.ROW)
                 .then(if (onClick != null) Modifier.pressGraphics(press).pressable(press, label = label, onClick = onClick) else Modifier)
                 .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f).padding(end = 14.dp)) {
-                BasicText(label, style = Guga.song(type.row, FontWeight.Medium), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (!note.isNullOrEmpty()) BasicText(note, Modifier.padding(top = 4.dp), style = Guga.song(type.caption * 0.96f, color = colors.faint, lineHeight = type.caption * 1.5f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        ) { (words, right), c ->
+            val w = c.maxWidth
+            val ctl = right.measure(Constraints(maxWidth = w))
+            val beside = w - 14.dp.roundToPx() - ctl.width
+            val stacked = beside < (type.row * SettingSpec.LABEL_LEAST).roundToPx()
+            val said = words.measure(Constraints(maxWidth = if (stacked) w else beside))
+            val h = (if (stacked) said.height + SettingSpec.STACKED.roundToPx() + ctl.height else maxOf(said.height, ctl.height)).coerceAtLeast(c.minHeight)
+            layout(w, h) {
+                said.place(0, if (stacked) 0 else (h - said.height) / 2)
+                ctl.place(w - ctl.width, if (stacked) h - ctl.height else (h - ctl.height) / 2)
             }
-            control?.invoke()
         }
         Rule()
     }
@@ -112,13 +133,22 @@ fun SettingRow(
 @Composable
 fun InfoRow(label: String, value: String?, modifier: Modifier = Modifier, note: String? = null) {
     if (value.isNullOrEmpty()) return
-    SettingRow(label, modifier, note = note) { ValueText(value) }
+    SettingRow(label, modifier, note = note) {
+        BasicText(
+            value,
+            Modifier.layout { text, c -> text.measure(c.copy(minWidth = 0, maxWidth = (c.maxWidth * SettingSpec.VALUE_SHARE).toInt())).let { p -> layout(p.width, p.height) { p.place(0, 0) } } },
+            style = valueStyle(), maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
+
+@Composable
+private fun valueStyle() = Guga.note(Guga.type.row * 0.94f, Guga.colors.dim).copy(textAlign = TextAlign.End)
 
 
 @Composable
 fun ValueText(text: String, modifier: Modifier = Modifier) {
-    BasicText(text, modifier.widthIn(max = 190.dp), style = Guga.note(Guga.type.row * 0.94f, Guga.colors.dim).copy(textAlign = TextAlign.End), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    BasicText(text, modifier.widthIn(max = 190.dp), style = valueStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 

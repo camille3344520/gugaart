@@ -175,7 +175,7 @@ data class TvBoxGroup(
 
     fun note(siteName: (String) -> String?): String =
         listOfNotNull(
-            if (sources > 1) "$sources 源" else siteName(best.siteKey),
+            if (sources > 1) "$sources 个源" else siteName(best.siteKey),
             TvBoxQuality.label(tier)?.takeIf { tier >= 3 },
             year?.toString(),
         ).joinToString(" · ")

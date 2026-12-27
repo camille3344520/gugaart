@@ -36,8 +36,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gugaart.ui.Today
@@ -56,6 +59,7 @@ import com.gugaart.ui.tv.detail.TvGroups
 import com.gugaart.ui.tv.detail.TvGroupsRoot
 import com.gugaart.ui.tv.detail.TvOption
 import com.gugaart.ui.tv.detail.TvSecHead
+import com.gugaart.ui.tv.detail.TvDetailSpec
 import com.gugaart.ui.tv.detail.enterWhenReady
 import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.ds.focus.LocalBackDispatcher
@@ -81,13 +85,15 @@ fun windowStart(focus: Int, total: Int, visible: Int, next: Int = focus): Int =
 
 
 
-fun rowsWindow(heights: List<Int>, focus: Int, next: Int, full: Int, room: Int): IntRange {
+
+fun rowsWindow(heights: List<Int>, focus: Int, next: Int, full: Int, room: Int, prev: Int = focus): IntRange {
     if (heights.isEmpty()) return IntRange.EMPTY
     if (heights.sum() <= full) return heights.indices
-    val end = maxOf(next, minOf(focus + 2, heights.lastIndex))
+    var end = maxOf(next, minOf(focus + 2, heights.lastIndex))
+    while (end > next && (prev..end).sumOf { heights[it] } > room) end--
     var used = (0..end).sumOf { heights[it] }
     var first = 0
-    while (first < focus && used > room) used -= heights[first++]
+    while (first < prev && used > room) used -= heights[first++]
     var last = end
     while (last < heights.lastIndex && used + heights[last + 1] <= room) used += heights[++last]
     return first..last
@@ -307,6 +313,11 @@ fun TvSettings(section: String?, today: Today) {
             ran = null
         }
     }
+
+    fun openPicker(id: String) {
+        groups.forget("picker")
+        picker = id
+    }
     fun closePicker() {
         val id = picker
         picker = null
@@ -431,9 +442,7 @@ fun TvSettings(section: String?, today: Today) {
                             else -> TvSettingLine(r, confirming == r.id, open = picker == r.id, default = "row-${r.id}" == restore) {
                                 when (r) {
                                     is TvToggle -> r.set(!r.on)
-                                    is TvChoice -> picker = r.id
-                                    is TvOrder -> picker = r.id
-                                    is TvPanel -> picker = r.id
+                                    is TvChoice, is TvOrder, is TvPanel -> openPicker(r.id)
                                     is TvText -> editing = r.id
                                     is TvLink -> r.run()
                                     is TvSub -> openSub(r.id)
@@ -448,14 +457,15 @@ fun TvSettings(section: String?, today: Today) {
                         }
                     }
                     val below = rows.drop(window.last + 1).count { it.focusable }
-                    if (below > 0) BasicText("⌄ 下面还有 $below 项", Modifier.padding(start = 26.dp, top = 12.dp), style = Guga.song(22.sp, color = colors.faint), maxLines = 1)
+                    if (below > 0) BasicText("⌄ 下方还有 $below 项", Modifier.padding(start = 26.dp, top = 12.dp), style = Guga.song(22.sp, color = colors.faint), maxLines = 1)
                 }
             }
         }
 
         TvSidePanel(picked != null || panel != null || ordering != null) { if (picked != null) {
             Column(Modifier.fillMaxSize().padding(start = 48.dp, end = TvSpec.RIGHT, top = 150.dp).testTag("tv-settings-picker")) {
-                TvSecHead(picked.label, picked.english)
+
+                TvSecHead(picked.label, picked.english, Modifier.padding(bottom = if (picked.preview == null) TvDetailSpec.SIDE_HEAD_AIR else 0.dp))
                 val keys = picked.options.indices.map { "pick-$it" }
 
                 val firstPick = picked.selected.filter { !picked.options[it].locked }.minOrNull() ?: picked.options.indices.firstOrNull { !picked.options[it].locked } ?: 0
@@ -485,7 +495,7 @@ fun TvSettings(section: String?, today: Today) {
         } else if (ordering != null) {
 
             Column(Modifier.fillMaxSize().padding(start = 48.dp, end = TvSpec.RIGHT, top = 150.dp).testTag("tv-settings-order")) {
-                TvSecHead(ordering.label, ordering.english)
+                TvSecHead(ordering.label, ordering.english, Modifier.padding(bottom = TvDetailSpec.SIDE_HEAD_AIR))
                 val names = ordering.items.toMap()
                 val reset = ordering.reset
                 TvGroup("picker", order.map { "ord-$it" } + listOfNotNull("ord-reset".takeIf { reset != null }), horizontal = false)
@@ -525,7 +535,7 @@ private fun TvOrderRow(key: String, number: Int, label: String, held: Boolean, o
         Row(Modifier.fillMaxWidth().height(74.dp).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
             BasicText(if (number < 10) "0$number" else "$number", Modifier.width(60.dp), style = Guga.numeral(28.sp, if (focused) com.gugaart.ui.theme.GugaColors.SEAL_ON_INK else colors.spot), maxLines = 1)
             BasicText(label, Modifier.weight(1f), style = Guga.song(29.sp, FontWeight.Bold, ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (held) BasicText("↕ 已拿起", style = Guga.song(23.sp, FontWeight.Bold, if (focused) com.gugaart.ui.theme.GugaColors.SEAL_ON_INK else colors.seal), maxLines = 1)
+            if (held) BasicText("↕ 移动中", style = Guga.song(23.sp, FontWeight.Bold, if (focused) com.gugaart.ui.theme.GugaColors.SEAL_ON_INK else colors.seal), maxLines = 1)
         }
     }
 }
@@ -564,7 +574,7 @@ private fun TvSettingLine(r: TvSetting, confirming: Boolean, open: Boolean, defa
                 }
                 is TvText -> Row(Modifier.widthIn(max = 420.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 
-                    BasicText(if (r.secret) tvSecretSummary(r.value) else r.value.ifEmpty { if (r.words) "" else "未设置" }, Modifier.weight(1f, fill = false), style = Guga.song(26.sp, color = if (focused) colors.onInk else colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicText(if (r.secret) tvSecretSummary(r.value) else r.value.ifEmpty { if (r.words) "" else "未配置" }, Modifier.weight(1f, fill = false), style = Guga.song(26.sp, color = if (focused) colors.onInk else colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Icon(GuguIcon.ChevronRight, ink.copy(alpha = 0.6f), 26.dp)
                 }
                 is TvInfo -> BasicText(r.value ?: "—", style = Guga.song(26.sp, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -585,7 +595,58 @@ private sealed interface TvLicenseItem {
 }
 
 
-private const val LICENSES_VISIBLE = 6
+private object TvLicenseSpec {
+
+
+
+
+    const val LINES = 3
+    const val LICENSE_LINES = 2
+    const val ENTRY_NOTE_LINES = 12
+    const val NOTE_LINES = 3
+
+    val INSET = 22.dp
+    val ROW_AIR = 10.dp
+    val ROW_MIN = 84.dp
+    val LINE_AIR = 2.dp
+
+
+    val HEAD = 70.dp
+    val HEAD_AIR = 14.dp
+    val NOTE_TOP = 8.dp
+    val NOTE_BOTTOM = 6.dp
+}
+
+
+private class TvLicenseStyles(val name: TextStyle, val license: TextStyle, val note: TextStyle, val groupNote: TextStyle) {
+    override fun equals(other: Any?) = other is TvLicenseStyles && name == other.name && license == other.license && note == other.note && groupNote == other.groupNote
+    override fun hashCode() = name.hashCode() + 31 * note.hashCode()
+}
+
+
+@Composable
+private fun licenseHeights(items: List<TvLicenseItem>, styles: TvLicenseStyles, width: androidx.compose.ui.unit.Dp): List<Int> {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    return remember(items, styles, width, density, measurer) {
+        with(density) {
+            fun tall(text: String, style: TextStyle, lines: Int) =
+                measurer.measure(text, style, TextOverflow.Ellipsis, maxLines = lines, constraints = Constraints(maxWidth = (width - TvLicenseSpec.INSET * 2).roundToPx())).size.height.toDp()
+            items.map { item ->
+                val h = when (item) {
+                    is TvLicenseItem.Head -> TvLicenseSpec.HEAD
+                    is TvLicenseItem.Note -> tall(item.text, styles.groupNote, TvLicenseSpec.NOTE_LINES) + TvLicenseSpec.NOTE_TOP + TvLicenseSpec.NOTE_BOTTOM
+                    is TvLicenseItem.Line -> maxOf(
+                        TvLicenseSpec.ROW_MIN,
+                        tall(item.entry.name, styles.name, TvLicenseSpec.LINES) + TvLicenseSpec.LINE_AIR + tall(item.entry.license, styles.license, TvLicenseSpec.LICENSE_LINES) +
+                            (item.entry.note?.let { TvLicenseSpec.LINE_AIR + tall(it, styles.note, TvLicenseSpec.ENTRY_NOTE_LINES) } ?: 0.dp) + TvLicenseSpec.ROW_AIR * 2,
+                    )
+                }
+                kotlin.math.ceil(h.value).toInt()
+            }
+        }
+    }
+}
 
 
 
@@ -594,6 +655,12 @@ private const val LICENSES_VISIBLE = 6
 @Composable
 private fun TvLicensesPanel(groups: TvGroups) {
     val colors = Guga.colors
+    val styles = TvLicenseStyles(
+        name = Guga.song(27.sp, FontWeight.Bold),
+        license = Guga.note(23.sp),
+        note = Guga.song(20.sp),
+        groupNote = Guga.song(21.sp, color = colors.faint, lineHeight = 32.sp),
+    )
     val (platform, list) = com.gugaart.ui.screens.settings.rememberLicenses()
     val items = remember(list) {
         buildList<TvLicenseItem> {
@@ -611,16 +678,17 @@ private fun TvLicensesPanel(groups: TvGroups) {
         val focusKey = groups.lastOf("picker") ?: keys.firstOrNull()
         val at = items.indexOfFirst { it.key == focusKey }.coerceAtLeast(0)
         val next = items.indices.firstOrNull { it > at && items[it] is TvLicenseItem.Line } ?: at
+        val prev = items.indices.lastOrNull { it < at && items[it] is TvLicenseItem.Line } ?: at
 
-        val first = if (focusKey == keys.firstOrNull()) 0 else windowStart(at, items.size, LICENSES_VISIBLE, next)
-        for (item in items.drop(first).take(LICENSES_VISIBLE)) key(item.key) {
+        val heights = licenseHeights(items, styles, 1920.dp - com.gugaart.ui.tv.detail.TvDetailSpec.SIDE_LEFT - 48.dp - TvSpec.RIGHT)
+        val window = rowsWindow(heights, at, next, ROWS_ROOM, ROWS_ROOM, prev)
+        for (item in items.slice(window)) key(item.key) {
             when (item) {
-
-                is TvLicenseItem.Head -> Row(Modifier.fillMaxWidth().height(70.dp).padding(start = 22.dp, bottom = 14.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                is TvLicenseItem.Head -> Row(Modifier.fillMaxWidth().height(TvLicenseSpec.HEAD).padding(start = TvLicenseSpec.INSET, bottom = TvLicenseSpec.HEAD_AIR), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     BasicText(item.title, style = Guga.song(26.sp, FontWeight.Black, colors.dim), maxLines = 1)
                     BasicText(item.english, style = Guga.numeral(19.sp, colors.spot), maxLines = 1)
                 }
-                is TvLicenseItem.Note -> BasicText(item.text, Modifier.padding(start = 22.dp, top = 8.dp, bottom = 6.dp), style = Guga.song(21.sp, color = colors.faint, lineHeight = 32.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                is TvLicenseItem.Note -> BasicText(item.text, Modifier.padding(start = TvLicenseSpec.INSET, end = TvLicenseSpec.INSET, top = TvLicenseSpec.NOTE_TOP, bottom = TvLicenseSpec.NOTE_BOTTOM), style = styles.groupNote, maxLines = TvLicenseSpec.NOTE_LINES, overflow = TextOverflow.Ellipsis)
                 is TvLicenseItem.Line -> TvBlockFocus(
                     item.key, {},
                     Modifier.fillMaxWidth().drawBehind { drawLine(colors.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) },
@@ -631,16 +699,16 @@ private fun TvLicensesPanel(groups: TvGroups) {
                 ) { focused ->
                     val ink = if (focused) colors.onInk else colors.ink
 
-                    Column(Modifier.fillMaxWidth().heightIn(min = 84.dp).padding(horizontal = 22.dp, vertical = 10.dp)) {
-                        BasicText(item.entry.name, style = Guga.song(27.sp, FontWeight.Bold, ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        BasicText(item.entry.license, Modifier.padding(top = 2.dp), style = Guga.note(23.sp, if (focused) colors.onInk else colors.dim), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        item.entry.note?.let { BasicText(it, Modifier.padding(top = 2.dp), style = Guga.song(20.sp, color = if (focused) colors.onInk.copy(alpha = 0.7f) else colors.faint), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    Column(Modifier.fillMaxWidth().heightIn(min = TvLicenseSpec.ROW_MIN).padding(horizontal = TvLicenseSpec.INSET, vertical = TvLicenseSpec.ROW_AIR)) {
+                        BasicText(item.entry.name, style = styles.name.copy(color = ink), maxLines = TvLicenseSpec.LINES, overflow = TextOverflow.Ellipsis)
+                        BasicText(item.entry.license, Modifier.padding(top = TvLicenseSpec.LINE_AIR), style = styles.license.copy(color = if (focused) colors.onInk else colors.dim), maxLines = TvLicenseSpec.LICENSE_LINES, overflow = TextOverflow.Ellipsis)
+                        item.entry.note?.let { BasicText(it, Modifier.padding(top = TvLicenseSpec.LINE_AIR), style = styles.note.copy(color = if (focused) colors.onInk.copy(alpha = 0.7f) else colors.faint), maxLines = TvLicenseSpec.ENTRY_NOTE_LINES, overflow = TextOverflow.Ellipsis) }
                     }
                 }
             }
         }
-        val below = items.drop(first + LICENSES_VISIBLE).count { it is TvLicenseItem.Line }
-        (if (below > 0) "⌄ 下面还有 $below 项" else com.gugaart.ui.screens.settings.OpenSourceLicenses.footer(platform))?.let {
+        val below = items.drop(window.last + 1).count { it is TvLicenseItem.Line }
+        (if (below > 0) "⌄ 下方还有 $below 项" else com.gugaart.ui.screens.settings.OpenSourceLicenses.footer(platform))?.let {
             BasicText(
                 it,
                 Modifier.padding(top = 24.dp),

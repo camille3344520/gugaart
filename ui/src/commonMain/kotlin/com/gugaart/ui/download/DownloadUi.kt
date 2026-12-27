@@ -1,6 +1,8 @@
 package com.gugaart.ui.download
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
@@ -119,7 +121,7 @@ object DownloadSheet {
                     },
                     onDismiss = { ask = null },
                     danger = true,
-                    cancel = if (done) "取消" else "不取消",
+                    cancel = if (done) "取消" else "继续下载",
                 )
             }
             is Ask.Season -> ConfirmSheet(
@@ -162,18 +164,23 @@ fun DownloadLink(title: Title, mediaSourceId: String?, modifier: Modifier = Modi
     )
 }
 
+private val CELL = 40.dp
+
 
 @Composable
 fun EpisodeDownloadCell(episode: Title) {
     val ui = rememberDownloads() ?: return
     val row = ui.rowOf(episode.id)
     if (row == null && !ui.allowed) return
-    if (episode.unaired) return
+    if (episode.unaired) {
+        Spacer(Modifier.width(CELL))
+        return
+    }
     val colors = Guga.colors
     val press = rememberPressState()
     val label = downloadLabel(row)
     Box(
-        Modifier.widthIn(min = 40.dp).height(48.dp)
+        Modifier.widthIn(min = CELL).height(48.dp)
             .pressable(press, label = "第 ${episode.episodeNo ?: ""} 集 $label", onLongClick = row?.let { r -> { DownloadSheet.remove(r) } }) { onTap(ui, row, episode, null) }
             .testTag(if (row == null) "episode-download" else "episode-download-${row.entry.status.id}"),
         contentAlignment = Alignment.Center,
@@ -201,7 +208,7 @@ fun SeasonDownloadLink(seriesId: String, season: Season?, modifier: Modifier = M
     val total = season?.episodes ?: 0
     val missing = (total - have).coerceAtLeast(0)
     TextLink(
-        if (busy) "正在取分集…" else seasonDownloadLink(missing, total),
+        if (busy) "正在加载分集…" else seasonDownloadLink(missing, total),
         {
             if (busy || (total > 0 && missing == 0)) return@TextLink
             busy = true

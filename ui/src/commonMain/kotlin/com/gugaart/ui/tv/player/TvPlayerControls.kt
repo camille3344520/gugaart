@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,12 +23,15 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,11 +59,12 @@ import com.gugaart.ui.data.Art
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.mascot.Byline
 import com.gugaart.ui.mascot.LocalGugaPrefs
+import com.gugaart.ui.player.Fading
 import com.gugaart.ui.player.HeatSpec
 import com.gugaart.ui.player.PlaySession
 import com.gugaart.ui.player.PlayerPanel
+import com.gugaart.ui.player.LingeringLift
 import com.gugaart.ui.player.PlayerSubtitleLift
-import com.gugaart.ui.player.SubtitleLift
 import com.gugaart.ui.player.drawHeatColumns
 import com.gugaart.ui.player.episodeHeadline
 import com.gugaart.ui.player.rememberSeekThumbs
@@ -181,6 +186,9 @@ fun endClock(hour: Int, minute: Int, remainMs: Double, rate: Double): String {
 }
 
 
+fun seasonSize(seasons: List<Int?>, season: Int?): Int = seasons.count { it == season }.takeIf { season != null && it > 0 } ?: seasons.size
+
+
 fun playerTopLine(season: Int?, episodes: Int, line: String?, transcoding: Boolean, resolution: String?): String = listOfNotNull(
     season?.let { "第 $it 季" },
     episodes.takeIf { it > 0 }?.let { "$it 集" },
@@ -238,8 +246,11 @@ internal fun BoxScope.TvPlayerControls(
 
     val thumbs = key(snap.itemId, snap.sourceId) { rememberSeekThumbs() }
     LaunchedEffect(thumbs, seek != null) { if (seek != null) thumbs.prepare(play, g) }
-    if (osd) {
-        SubtitleLift(play, TvOsdSpec.LIFT_CONTROLS)
+
+    val seeks = if (osd) null else seek
+    val strip = remember { mutableDoubleStateOf(TvOsdSpec.LIFT_SEEK) }
+    LingeringLift(play, if (osd) TvOsdSpec.LIFT_CONTROLS else if (seeks != null) strip.doubleValue else 0.0)
+    Fading(osd, Modifier.matchParentSize()) {
         TvLivePlayerTop(clock, snap, art, duration, speed, sleepLeft)
         Scrim(TvOsdSpec.BOTTOM_SCRIM, 0.55f to 0.75f, 1f to 0.95f)
         TvGroup("bar", listOf("osd-bar"))
@@ -250,9 +261,25 @@ internal fun BoxScope.TvPlayerControls(
             TvFocusKind.OnGlass, "osd-bar", label = "进度条", frame = false,
         ) { focused -> TvLiveTimeline(clock, duration, heat, snap, focused, sign = true) }
         TvOsdButtons(snap, controller, rows, fav = { controller.toggleFavorite(); bump() }, bump = bump)
-    } else if (seek != null) {
-        TvSeekStrip(play, snap, duration, heat, seek, thumbs.image(seek.toMs))
     }
+    Fading(seeks != null, Modifier.matchParentSize()) {
+        if (seeks != null) TvSeekStrip(snap, duration, heat, seeks, thumbs.image(seeks.toMs)) { strip.doubleValue = it }
+    }
+}
+
+
+@Composable
+internal fun BoxScope.TvSeekNote(fromMs: Double, toMs: () -> Double) {
+    Row(
+        Modifier.align(Alignment.TopEnd).padding(top = TvOsdSpec.TOP, end = TvOsdSpec.EDGE).background(TvPlayerSpec.DARK.copy(alpha = 0.85f)).padding(horizontal = 24.dp, vertical = 10.dp).testTag("tv-player-seek-note"),
+    ) { SeekWords(toMs(), fromMs) }
+}
+
+
+@Composable
+private fun RowScope.SeekWords(toMs: Double, fromMs: Double) {
+    BasicText(Rules.clock(toMs.toLong()), Modifier.alignByBaseline(), style = Guga.numeral(56.sp), maxLines = 1, softWrap = false)
+    BasicText(seekDeltaLabel(toMs, fromMs), Modifier.padding(start = 18.dp).alignByBaseline(), style = Guga.numeral(30.sp, Guga.colors.dim), maxLines = 1, softWrap = false)
 }
 
 
@@ -273,13 +300,14 @@ private fun Modifier.followPlayhead(frac: Float): Modifier = layout { measurable
 
 
 @Composable
-private fun BoxScope.TvSeekStrip(play: PlaySession, snap: PlayerSnapshot, duration: Double, heat: FloatArray, seek: TvSeek, frame: ImageBitmap?) {
+private fun BoxScope.TvSeekStrip(snap: PlayerSnapshot, duration: Double, heat: FloatArray, seek: TvSeek, frame: ImageBitmap?, lift: (Double) -> Unit) {
     val colors = Guga.colors
 
     val last = remember(snap.itemId, snap.sourceId) { mutableStateOf<ImageBitmap?>(null) }
     if (frame != null) last.value = frame
     val shown = frame ?: last.value
-    SubtitleLift(play, if (shown != null) TvOsdSpec.LIFT_PREVIEW else TvOsdSpec.LIFT_SEEK)
+    val up = if (shown != null) TvOsdSpec.LIFT_PREVIEW else TvOsdSpec.LIFT_SEEK
+    SideEffect { lift(up) }
     Scrim(TvOsdSpec.SEEK_SCRIM, 0.3f to 0.6f, 0.55f to 0.8f, 1f to 0.95f)
     TvTimeline(
         seek.toMs, duration, heat, snap, focused = true, sign = true, ghostMs = seek.fromMs, boxMs = seek.fromMs,
@@ -290,10 +318,7 @@ private fun BoxScope.TvSeekStrip(play: PlaySession, snap: PlayerSnapshot, durati
         Modifier.align(Alignment.BottomStart).padding(bottom = TvOsdSpec.READOUT_BOTTOM).followPlayhead(frac).height(TvOsdSpec.READOUT_H).testTag("tv-player-seek-delta"),
         contentAlignment = Alignment.Center,
     ) {
-        Row(Modifier.wrapContentHeight(unbounded = true)) {
-            BasicText(Rules.clock(seek.toMs.toLong()), Modifier.alignByBaseline(), style = Guga.numeral(56.sp), maxLines = 1, softWrap = false)
-            BasicText(seekDeltaLabel(seek.toMs, seek.fromMs), Modifier.padding(start = 18.dp).alignByBaseline(), style = Guga.numeral(30.sp, colors.dim), maxLines = 1, softWrap = false)
-        }
+        Row(Modifier.wrapContentHeight(unbounded = true)) { SeekWords(seek.toMs, seek.fromMs) }
     }
     if (shown != null) {
         Box(Modifier.align(Alignment.BottomStart).padding(bottom = TvOsdSpec.PREVIEW_BOTTOM).followPlayhead(frac).size(TvOsdSpec.PREVIEW_W, TvOsdSpec.PREVIEW_H).background(TvPlayerSpec.DARK).border(3.dp, colors.ink).testTag("tv-player-preview")) {
@@ -333,7 +358,7 @@ private fun BoxScope.TvPlayerTop(snap: PlayerSnapshot, art: Art, position: Doubl
                 val tvboxLine = remember(snap.itemId, snap.resolved) { tvboxLineName(snap.itemId) }
                 val video = snap.resolved?.mediaSource?.mediaStreams?.firstOrNull { it.type == "Video" }
                 val line = playerTopLine(
-                    snap.item?.parentIndexNumber, snap.episodes.size, tvboxLine, snap.mode == PlaybackMode.Transcode,
+                    snap.item?.parentIndexNumber, seasonSize(snap.episodes.map { it.parentIndexNumber }, snap.item?.parentIndexNumber), tvboxLine, snap.mode == PlaybackMode.Transcode,
                     resolutionLabel(video?.width ?: snap.videoSize?.width, video?.height ?: snap.videoSize?.height),
                 )
                 if (line.isNotEmpty()) BasicText(line, Modifier.padding(top = 4.dp).testTag("tv-player-line"), style = Guga.song(24.sp, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -341,12 +366,14 @@ private fun BoxScope.TvPlayerTop(snap: PlayerSnapshot, art: Art, position: Doubl
         }
 
         val paused = snap.paused && snap.phase == PlayPhase.Ready
+
+        val live = remember(snap.itemId) { com.gugaart.ui.tvbox.TvBoxLives.isChannel(snap.itemId) }
         if (paused) {
             Row(Modifier.height(76.dp).testTag("tv-pause-seat"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (LocalGugaPrefs.current.showMascot) Byline(56.dp, live = false)
                 Column {
                     BasicText("暂停", style = Guga.song(28.sp, FontWeight.Black), maxLines = 1)
-                    BasicText("停在 ${Rules.clock(position.toLong())}", style = Guga.note(22.sp, colors.dim), maxLines = 1)
+                    if (!live) BasicText("进度 ${Rules.clock(position.toLong())}", style = Guga.note(22.sp, colors.dim), maxLines = 1)
                 }
                 Box(Modifier.padding(start = 14.dp).width(1.dp).height(76.dp).background(colors.line))
             }
@@ -354,7 +381,7 @@ private fun BoxScope.TvPlayerTop(snap: PlayerSnapshot, art: Art, position: Doubl
         Column(Modifier.testTag("tv-player-top-right"), horizontalAlignment = Alignment.End) {
             BasicText("${now.first}:${if (now.second < 10) "0" else ""}${now.second}", style = Guga.numeral(40.sp), maxLines = 1)
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(TvOsdSpec.TAIL_GAP)) {
-                val end = if (duration > 0) "${endClock(now.first, now.second, duration - position, rate)} 播完" else null
+                val end = if (live) "直播" else if (duration > 0) "${endClock(now.first, now.second, duration - position, rate)} 结束" else null
                 end?.let { BasicText(it, style = Guga.song(24.sp, color = colors.dim), maxLines = 1) }
                 if (sleep != null) TvTopTail(sleepBadgeText(sleep), colors.spot, TvOsdSpec.SLEEP_W, "tv-player-sleep")
                 else TvSpeedTail(speed)

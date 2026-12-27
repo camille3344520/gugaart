@@ -109,10 +109,10 @@ internal class QuarkUcDrive(
         } else {
             http.get(withQuery(base, *casParams(requestId).toTypedArray()), browserHeaders())
         }
-        val o = parseJsonObject(resp.text) ?: throw PanException(PanException.Reason.Api, "取二维码失败（HTTP ${resp.status}）")
+        val o = parseJsonObject(resp.text) ?: throw PanException(PanException.Reason.Api, "获取二维码失败（HTTP ${resp.status}）")
         val token = o.obj("data").obj("members").str("token")
         if (o.long("status") != CAS_OK || token.isNullOrEmpty()) {
-            throw PanException(PanException.Reason.Api, "取二维码失败：${o.str("message") ?: o.long("status")}")
+            throw PanException(PanException.Reason.Api, "获取二维码失败：${o.str("message") ?: o.long("status")}")
         }
         val jar = LinkedHashMap<String, String>()
         PanCookies.merge(jar, resp.setCookies)
@@ -120,16 +120,16 @@ internal class QuarkUcDrive(
     }
 
     override suspend fun qrPoll(qr: PanQr): PanQrState {
-        if (qr.kind != kind) return PanQrState.Failed("二维码不属于这个网盘")
+        if (qr.kind != kind) return PanQrState.Failed("二维码与当前网盘不符")
         val token = qr.state["token"] ?: return PanQrState.Failed("二维码无效")
         val cookie = qr.state["cookie"].orEmpty()
         val url = withQuery(cfg.casBase + "getServiceTicketByQrcodeToken", *casStamp(), *casParams(randomUuid(random)).toTypedArray(), "token" to token)
         val resp = http.get(url, browserHeaders(cookie))
-        val o = parseJsonObject(resp.text) ?: throw PanException(PanException.Reason.Api, "查扫码状态失败（HTTP ${resp.status}）")
+        val o = parseJsonObject(resp.text) ?: throw PanException(PanException.Reason.Api, "查询扫码状态失败（HTTP ${resp.status}）")
         return when (o.long("status")) {
             CAS_OK -> {
                 val st = o.obj("data").obj("members").str("service_ticket")
-                if (st.isNullOrEmpty()) PanQrState.Failed("登录未完成，重新扫码") else exchangeTicket(st, cookie)
+                if (st.isNullOrEmpty()) PanQrState.Failed("登录未完成，请重新扫码") else exchangeTicket(st, cookie)
             }
             CAS_WAITING -> if (now() > qr.expiresAtMs) PanQrState.Expired else PanQrState.Waiting
             CAS_TOKEN_GONE -> PanQrState.Expired
@@ -143,7 +143,7 @@ internal class QuarkUcDrive(
         val resp = http.get(withQuery(cfg.accountInfo, "st" to st, "lw" to "scan"), browserHeaders(PanCookies.format(jar)))
         PanCookies.merge(jar, resp.setCookies)
         val o = parseJsonObject(resp.text)
-        if (o?.bool("success") != true || jar[LOGIN_COOKIE].isNullOrEmpty()) return PanQrState.Failed("登录未完成，重新扫码")
+        if (o?.bool("success") != true || jar[LOGIN_COOKIE].isNullOrEmpty()) return PanQrState.Failed("登录未完成，请重新扫码")
         val nickname = o.obj("data").str("nickname")?.takeIf { it.isNotBlank() } ?: cfg.defaultNickname
         val credentials = PanCredentials.encodeCookie(kind, PanCookies.format(jar))
         lock.withLock { sessions[credentials] = Session(credentials, jar) }
@@ -211,7 +211,7 @@ internal class QuarkUcDrive(
             original?.let { PanStream(ORIGINAL, it, headers) },
             transcoded.map { (rank, label, url) -> rank to PanStream(label, url, headers) },
         )
-        if (out.isEmpty()) throw failure ?: PanException(PanException.Reason.Api, "没有可播放的地址")
+        if (out.isEmpty()) throw failure ?: PanException(PanException.Reason.Api, "未获取到播放地址")
         return out
     }
 
@@ -271,7 +271,7 @@ internal class QuarkUcDrive(
 
     override suspend fun shareStreams(credentials: String, share: PanShareRef, file: PanFile): List<PanStream> {
         checkShare(share)
-        throw PanException(PanException.Reason.NeedsSave, "${driveName}的分享要先转存")
+        throw PanException(PanException.Reason.NeedsSave, "${driveName}的分享需先转存")
     }
 
     override suspend fun saveAndPlay(credentials: String, share: PanShareRef, file: PanFile): List<PanStream> {
@@ -279,7 +279,7 @@ internal class QuarkUcDrive(
         val s = requireSession(credentials)
         val fid = file.id.substringBefore('|')
         val fidToken = file.id.substringAfter('|', "")
-        if (fid.isEmpty() || fidToken.isEmpty()) throw PanException(PanException.Reason.Api, "分享文件信息不全，请重新打开分享")
+        if (fid.isEmpty() || fidToken.isEmpty()) throw PanException(PanException.Reason.Api, "分享文件信息不完整，请重新打开分享")
         val dir = tempDir(s, create = true)!!
         clearDir(s, dir)
         val taskId = withStoken(s, share) { stoken ->
@@ -293,7 +293,7 @@ internal class QuarkUcDrive(
                 put("scene", "link")
             }.toString()
             val o = call(s, jsonPost(s, api("share/sharepage/save", "__dt" to (1000 + random.nextInt(99_000)).toString(), "__t" to now().toString()), body))
-            o.obj("data").str("task_id") ?: throw PanException(PanException.Reason.Api, "转存失败：${o.str("message") ?: "没有任务号"}")
+            o.obj("data").str("task_id") ?: throw PanException(PanException.Reason.Api, "转存失败：${o.str("message") ?: "缺少任务编号"}")
         }
         val saved = awaitSave(s, taskId)
         return streamsOf(s, saved, true)
@@ -338,7 +338,7 @@ internal class QuarkUcDrive(
             put("dir_init_lock", false)
         }.toString()
         val o = call(s, jsonPost(s, api("file"), body))
-        return o.obj("data").str("fid")?.takeIf { it.isNotEmpty() } ?: throw PanException(PanException.Reason.Api, "建临时目录失败")
+        return o.obj("data").str("fid")?.takeIf { it.isNotEmpty() } ?: throw PanException(PanException.Reason.Api, "创建临时目录失败")
     }
 
 
@@ -382,7 +382,7 @@ internal class QuarkUcDrive(
         }.toString()
         val o = call(s, jsonPost(s, api("share/sharepage/token"), body), share = true)
         val stoken = o.obj("data").str("stoken")?.takeIf { it.isNotEmpty() }
-            ?: throw PanException(PanException.Reason.Api, "打不开分享：${o.str("message") ?: "没有 stoken"}")
+            ?: throw PanException(PanException.Reason.Api, "无法打开分享：${o.str("message") ?: "缺少 stoken"}")
         lock.withLock { stokens[key] = stoken }
         return stoken
     }
@@ -430,7 +430,7 @@ internal class QuarkUcDrive(
         if (s != null) absorb(s, resp)
         val o = parseJsonObject(resp.text)
         if (o == null) {
-            if (resp.status == 401 || resp.status == 403) throw PanException(PanException.Reason.Auth, "登录已失效，重新扫码")
+            if (resp.status == 401 || resp.status == 403) throw PanException(PanException.Reason.Auth, "登录已失效，请重新扫码")
             throw PanException(PanException.Reason.Api, "接口返回异常（HTTP ${resp.status}）")
         }
         val status = o.long("status")
@@ -452,7 +452,7 @@ internal class QuarkUcDrive(
             else -> PanException.Reason.Api
         }
         val text = when (reason) {
-            PanException.Reason.Auth -> "登录已失效，重新扫码"
+            PanException.Reason.Auth -> "登录已失效，请重新扫码"
             else -> message.ifBlank { "接口错误（${code ?: status ?: http}）" }
         }
         return PanException(reason, text)
@@ -484,7 +484,7 @@ internal class QuarkUcDrive(
     }
 
     private suspend fun requireSession(credentials: String): Session =
-        session(credentials) ?: throw PanException(PanException.Reason.Auth, "还没登录$driveName")
+        session(credentials) ?: throw PanException(PanException.Reason.Auth, "未登录$driveName")
 
 
 

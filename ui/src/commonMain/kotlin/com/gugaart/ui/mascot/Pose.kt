@@ -12,7 +12,6 @@ import androidx.compose.ui.unit.Dp
 import com.gugaart.ui.res.Res
 import com.gugaart.ui.res.pose_g01
 import com.gugaart.ui.res.pose_g01b
-import com.gugaart.ui.res.pose_g03
 import com.gugaart.ui.res.pose_g04
 import com.gugaart.ui.res.pose_g07
 import com.gugaart.ui.res.pose_g08
@@ -26,7 +25,6 @@ import com.gugaart.ui.res.pose_g17
 import com.gugaart.ui.res.pose_g19
 import com.gugaart.ui.res.pose_g21
 import org.jetbrains.compose.resources.DrawableResource
-import org.jetbrains.compose.resources.painterResource
 
 
 
@@ -41,7 +39,7 @@ object Poses {
     private val table: Map<String, DrawableResource> = mapOf(
         "G01" to Res.drawable.pose_g01,
         "G01B" to Res.drawable.pose_g01b,
-        "G03" to Res.drawable.pose_g03,
+        "G03" to Res.drawable.pose_g01,
         "G04" to Res.drawable.pose_g04,
         "G07" to Res.drawable.pose_g07,
         "G08" to Res.drawable.pose_g08,
@@ -65,14 +63,22 @@ object Poses {
 
 
     fun spoken(pose: String): String = when (pose) {
-        "摇印刷机" -> "在换片"
-        "摆稿纸" -> "在排片"
-        "看印花稿纸" -> "看着卡住的胶片"
-        "捧白纸" -> "捧着空片单"
-        "举笔" -> "举着笔帮你找"
-        "号外" -> "举着新版通知"
+        "摇印刷机" -> "正在刷新"
+        "摆稿纸" -> "正在加载"
+        "看印花稿纸" -> "播放失败"
+        "捧白纸" -> "暂无内容"
+        "举笔" -> "搜索"
+        "号外" -> "新版本"
+        "拔掉的电源插头" -> "网络断开"
+        "鼓掌" -> "播放完毕"
+        "递钥匙" -> "登录"
+        "拿钥匙歪头" -> "密码错误"
+        "摊手", "打盹" -> ""
         else -> pose
     }
+
+
+    fun description(pose: String): String = listOf("吉祥物", spoken(pose)).filter { it.isNotEmpty() }.joinToString(" · ")
 
 
     fun codeOf(pose: String): String? = when (pose) {
@@ -104,9 +110,9 @@ fun MascotPose(code: String, size: Dp, modifier: Modifier = Modifier, label: Str
         return
     }
     Image(
-        painterResource(res),
+        smallPicture(res, size),
         contentDescription = null,
-        modifier = modifier.size(size).testTag("mascot-pose-$code").semantics { if (label.isNotEmpty()) contentDescription = "咕咕嘎嘎 · ${Poses.spoken(label)}" },
+        modifier = modifier.size(size).testTag("mascot-pose-$code").semantics { if (label.isNotEmpty()) contentDescription = Poses.description(label) },
         contentScale = ContentScale.Fit,
     )
 }

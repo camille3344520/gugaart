@@ -199,14 +199,14 @@ internal fun TvPanelList(sheet: TvPanelSheet, state: TvPanelListState, modifier:
     }
     val above = rows.take(top).count { it.focusable }
     Column(modifier.fillMaxWidth().testTag("tv-panel-page")) {
-        PageHead(sheet.title, sheet.english, if (above > 0) "上面还有 $above 项" else sheet.count)
+        PageHead(sheet.title, sheet.english, if (above > 0) "上方还有 $above 项" else sheet.count)
         for (i in top until (top + shown).coerceAtMost(rows.size)) {
             val e = rows[i]
             key(e.key) { if (e.kind == TvEntryKind.Heading) EntryHeading(e) else EntryRow(e) }
         }
         val below = rows.drop(top + shown).count { it.focusable }
         if (below > 0) Box(Modifier.fillMaxWidth().height(TvPageSpec.ROW_H).padding(start = TvPageSpec.PAD), contentAlignment = Alignment.CenterStart) {
-            BasicText("⌄ 下面还有 $below 项", Modifier.testTag("tv-panel-more"), style = Guga.song(22.sp, color = Guga.colors.dim), maxLines = 1)
+            BasicText("⌄ 下方还有 $below 项", Modifier.testTag("tv-panel-more"), style = Guga.song(22.sp, color = Guga.colors.dim), maxLines = 1)
         }
         footer?.invoke()
     }

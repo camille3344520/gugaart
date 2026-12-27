@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -122,7 +123,7 @@ fun formatBadges(source: MediaSourceInfo?, audioIndex: Int?, caps: AvCaps?): Lis
     val streams = source.mediaStreams
     val out = ArrayList<FormatBadge>(2)
     val video = defaultVideoStream(streams)
-    fun plain() = "这台设备按普通画面显示"
+    fun plain() = "本设备以 SDR 显示"
 
     if ((video?.width ?: 0) >= 3800 || (video?.height ?: 0) >= 2000) out += FormatBadge(AvKind.Uhd4k, "4K 超高清", "ULTRA HD", null, null)
     when (hdrKind(video)) {
@@ -133,15 +134,15 @@ fun formatBadges(source: MediaSourceInfo?, audioIndex: Int?, caps: AvCaps?): Lis
             val note = when {
                 shown == null || shown -> null
 
-                caps.dolbyVision && fallback == "HDR10" -> "这台设备不支持双层，按 HDR10 播放"
-                fallback == "HDR10" && caps.hdr10 -> "这台设备按 HDR10 显示"
-                fallback == "HLG" && caps.hlg -> "这台设备按 HLG 显示"
-                fallback == null && caps.hdr10 -> "这台设备按 HDR 显示"
+                caps.dolbyVision && fallback == "HDR10" -> "本设备不支持双层，以 HDR10 播放"
+                fallback == "HDR10" && caps.hdr10 -> "本设备以 HDR10 显示"
+                fallback == "HLG" && caps.hlg -> "本设备以 HLG 显示"
+                fallback == null && caps.hdr10 -> "本设备以 HDR 显示"
                 else -> plain()
             }
             out += FormatBadge(AvKind.DolbyVision, "杜比视界", "DOLBY VISION", shown, note)
         }
-        "HDR10+" -> out += FormatBadge(AvKind.Hdr10Plus, "HDR10+", null, caps?.hdr10Plus, if (caps == null || caps.hdr10Plus) null else if (caps.hdr10) "这台设备按 HDR10 显示" else plain())
+        "HDR10+" -> out += FormatBadge(AvKind.Hdr10Plus, "HDR10+", null, caps?.hdr10Plus, if (caps == null || caps.hdr10Plus) null else if (caps.hdr10) "本设备以 HDR10 显示" else plain())
         "HDR10" -> out += FormatBadge(AvKind.Hdr10, "HDR10", null, caps?.hdr10, if (caps == null || caps.hdr10) null else plain())
         "HLG" -> out += FormatBadge(AvKind.Hlg, "HLG", null, caps?.hlg, if (caps == null || caps.hlg) null else plain())
         "HDR" -> out += FormatBadge(AvKind.Hdr, "HDR", null, caps?.hdr10, if (caps == null || caps.hdr10) null else plain())
@@ -274,7 +275,10 @@ fun FormatBadgeRow(badges: List<FormatBadge>, scale: Float, modifier: Modifier =
         }
         if (noteLine != null) {
             val size = formatNoteSp(scale, Guga.uiMode == com.gugugaga.ds.theme.UiMode.Tv)
-            BasicText(noteLine, Modifier.padding(top = 5.dp * scale).testTag("format-note"), style = Guga.note(size.sp, colors.dim), maxLines = 2)
+
+            val phone = Guga.uiMode == com.gugugaga.ds.theme.UiMode.Phone
+            val plate = if (phone) Modifier.background(colors.badgePlate).padding(horizontal = 8.dp * scale, vertical = 2.dp * scale) else Modifier
+            BasicText(noteLine, Modifier.padding(top = (if (phone) 4.dp else 5.dp) * scale).testTag("format-note").then(plate), style = Guga.note(size.sp, colors.dim), maxLines = 2)
         }
     }
 }

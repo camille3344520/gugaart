@@ -214,7 +214,7 @@ fun SetScreen(set: Title, day: Int) {
                 Rule(Modifier.padding(top = 12.dp), strong = true)
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("set-facts"), verticalAlignment = Alignment.CenterVertically) {
                     val facts = listOfNotNull(
-                        data.average?.let { "均分" to it },
+                        data.average?.let { "平均分" to it },
                         members.takeIf { it.isNotEmpty() }?.let { "已看" to "$seen / ${it.size}" },
                         data.latestYear?.let { "最新" to it.toString() },
                     )
@@ -228,10 +228,10 @@ fun SetScreen(set: Title, day: Int) {
                 val start = data.startWith
                 PrimaryButton(
                     when {
-                        start == null -> "从第一部看起"
+                        start == null -> "从第一部播放"
                         start.progress > 0f -> "续看 · ${start.name}"
-                        start.id == members.firstOrNull()?.id -> "从第一部看起 · ${start.name}"
-                        else -> "接着看 · ${start.name}"
+                        start.id == members.firstOrNull()?.id -> "从第一部播放 · ${start.name}"
+                        else -> "续看 · ${start.name}"
                     },
                     { start?.let { graph.play(it.id, it.positionSec?.times(1000)) } },
                     Modifier.padding(top = 18.dp).fillMaxWidth(),
@@ -240,7 +240,7 @@ fun SetScreen(set: Title, day: Int) {
                     enabled = start != null,
                 )
                 ActionsRow(
-                    "整套已看",
+                    "全部标记已看",
                     allSeen,
 
                     { for (m in members) if (chrome.isPlayed(m.id, m.played) == allSeen) graph.togglePlayed(chrome, m.id, allSeen) },
@@ -256,7 +256,7 @@ fun SetScreen(set: Title, day: Int) {
                         Skeleton(Modifier.padding(vertical = 14.dp).fillMaxWidth().height(62.dp))
                         Rule()
                     }
-                    members.isEmpty() -> BasicText("没有影片", Modifier.padding(vertical = 24.dp), style = Guga.song(type.caption, color = colors.dim))
+                    members.isEmpty() -> BasicText("暂无影片", Modifier.padding(vertical = 24.dp), style = Guga.song(type.caption, color = colors.dim))
                     else -> members.forEachIndexed { i, m ->
                         val played = chrome.isPlayed(m.id, m.played)
                         MemberRow(i + 1, m, played, { graph.open(m.id) }, { graph.togglePlayed(chrome, m.id, played) })
@@ -291,7 +291,7 @@ private fun MemberRow(number: Int, m: Title, played: Boolean, onClick: () -> Uni
             }
         }
         val tick = rememberPressState()
-        Box(Modifier.width(38.dp).height(48.dp).pressable(tick, label = if (played) "改成未看" else "标记已看", onClick = onTick), contentAlignment = Alignment.CenterEnd) { ProofTick(played) }
+        Box(Modifier.width(38.dp).height(48.dp).pressable(tick, label = if (played) "标记未看" else "标记已看", onClick = onTick), contentAlignment = Alignment.CenterEnd) { ProofTick(played) }
     }
 }
 

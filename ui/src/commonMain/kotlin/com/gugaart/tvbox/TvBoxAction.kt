@@ -167,7 +167,7 @@ object TvBoxAction {
             }
             "__copy__" -> {
                 val content = obj.rawStr("content")?.takeIf { it.isNotEmpty() } ?: ""
-                return TvBoxActionResult(toast = topToast ?: "已复制", special = TvBoxActionSpecial.Copy(content))
+                return TvBoxActionResult(toast = topToast ?: "已复制到剪贴板", special = TvBoxActionSpecial.Copy(content))
             }
             "__refresh_list__" -> {
                 return TvBoxActionResult(toast = topToast, special = TvBoxActionSpecial.RefreshList)

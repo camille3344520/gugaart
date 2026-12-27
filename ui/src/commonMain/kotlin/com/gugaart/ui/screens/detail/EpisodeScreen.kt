@@ -48,6 +48,7 @@ import com.gugaart.ui.data.rememberLoad
 import com.gugaart.ui.data.titleOf
 import com.gugaart.ui.mascot.LocalHour
 import com.gugaart.ui.mascot.rememberNoteVoice
+import com.gugaart.ui.player.episodeLines
 import com.gugaart.ui.screens.BackRow
 import com.gugaart.ui.screens.LocalChrome
 import com.gugaart.ui.screens.LocalPreset
@@ -186,8 +187,10 @@ fun EpisodeScreen(episode: Title, day: Int) {
             ) {
                 Column(Modifier.align(Alignment.BottomStart).padding(horizontal = dimens.margin).padding(bottom = 4.dp).fillMaxWidth()) {
                     SealSlot(fav, Modifier.align(Alignment.End).padding(bottom = 6.dp), size = 44.dp)
-                    Kicker(where + listOfNotNull(no?.let { "第 $it 集" }))
-                    val name = episode.name.ifEmpty { no?.let { "第 $it 集" } ?: "单集" }
+
+                    val said = episodeLines(no, episode.name)
+                    Kicker(where + listOfNotNull(said.number))
+                    val name = said.title.ifEmpty { "单集" }
 
                     val size = if (name.length <= 9) type.title else if (name.length <= 14) type.title * 0.82f else type.title * 0.68f
                     BasicText(name, Modifier.padding(top = 8.dp), style = Guga.song(size, FontWeight.Black, lineHeight = size * 1.28f), maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -199,7 +202,7 @@ fun EpisodeScreen(episode: Title, day: Int) {
                     val facts = listOfNotNull(
                         episode.runtimeSec?.let { "时长" to Rules.minutes(it) },
                         premiereText(episode.premiere)?.let { "首播" to it },
-                        (if (played) "已看" else if (episode.progress > 0f) "看到 ${episode.pct ?: 0}%" else "未看").let { "" to it },
+                        (if (played) "已看" else if (episode.progress > 0f) "已看 ${episode.pct ?: 0}%" else "未看").let { "" to it },
                     )
                     facts.forEachIndexed { i, (label, value) ->
                         if (i > 0) Spacer(Modifier.weight(1f))
@@ -229,7 +232,7 @@ fun EpisodeScreen(episode: Title, day: Int) {
 
                 TrackPickerGroup(sources, picks, { sheet = it }, Modifier.padding(top = 18.dp))
                 if (episode.overview.isEmpty()) {
-                    BasicText("没有简介", Modifier.padding(top = 22.dp).testTag("episode-no-overview"), style = Guga.note(type.lead * 0.94f, colors.faint), maxLines = 1)
+                    BasicText("暂无简介", Modifier.padding(top = 22.dp).testTag("episode-no-overview"), style = Guga.note(type.lead * 0.94f, colors.faint), maxLines = 1)
                 } else {
                     Overview(Rules.fold(episode.overview, PHONE_FOLD_CHARS), Modifier.padding(top = 18.dp))
                 }
@@ -250,19 +253,19 @@ fun EpisodeScreen(episode: Title, day: Int) {
 
                 val n = near.value
                 if (n != null && (n.previous != null || n.next != null)) {
-                    SectionHeader("前后", "NEXT TO IT", Modifier.padding(top = 30.dp))
+                    SectionHeader("相邻分集", "NEXT TO IT", Modifier.padding(top = 30.dp))
                     n.previous?.let { NeighbourRow(it, "上一集") { graph.nav.replace(com.gugugaga.app.nav.Route.Item(com.gugaart.ui.data.RemoteBrowse.wrap(graph.nav, it.id))) } }
                     n.next?.let { NeighbourRow(it, "下一集") { graph.nav.replace(com.gugugaga.app.nav.Route.Item(com.gugaart.ui.data.RemoteBrowse.wrap(graph.nav, it.id))) } }
                 }
                 episode.seriesId?.let { sid ->
                     val press = rememberPressState()
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 86.dp).pressGraphics(press).pressable(press, label = "回到《${episode.seriesName.orEmpty()}》", onClick = { graph.open(sid) }).padding(vertical = 12.dp).testTag("episode-series"),
+                        Modifier.fillMaxWidth().heightIn(min = 86.dp).pressGraphics(press).pressable(press, label = "返回《${episode.seriesName.orEmpty()}》", onClick = { graph.open(sid) }).padding(vertical = 12.dp).testTag("episode-series"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         TitleLogo(episode.seriesName.orEmpty(), episode.art.logo, 104.dp, 54.dp, textOnly = preset.textTitles, baseSize = type.row)
                         Column(Modifier.weight(1f).padding(start = 18.dp)) {
-                            BasicText("回到《${episode.seriesName.orEmpty()}》", style = Guga.song(type.row, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            BasicText("返回《${episode.seriesName.orEmpty()}》", style = Guga.song(type.row, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             episode.seasonNo?.let { BasicText("第 $it 季", Modifier.padding(top = 4.dp), style = Guga.song(type.caption, color = colors.dim), maxLines = 1) }
                         }
                         Icon(GuguIcon.ChevronRight, colors.dim, 14.dp)

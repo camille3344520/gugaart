@@ -42,8 +42,8 @@ fun DesktopItemScreen(id: String, today: Today) {
 
         t.kind == Kind.Episode -> t.seriesId?.let { DesktopSeries(it, today, selected = t) } ?: DesktopMovie(t, today)
         t.kind == Kind.Movie -> DesktopMovie(t, today, ready = item.value != null)
-        t.kind == Kind.Person -> DesktopPerson(t.id, today)
+        t.kind == Kind.Person -> DesktopPerson(t.id)
         t.kind == Kind.BoxSet -> DesktopSet(t, today)
-        else -> DesktopPage { StateView("state-coming", "摆稿纸", "这一场还在筹备", "这一种条目敬请期待。") }
+        else -> DesktopPage { StateView("state-coming", "摆稿纸", "无法显示", "暂不支持此类型的内容") }
     }
 }

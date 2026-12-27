@@ -65,7 +65,7 @@ import kotlinx.coroutines.CancellationException
 
 
 enum class FavTab(val id: String, val label: String) {
-    Titles("titles", "片"), Episodes("ep", "单集"), People("people", "人物"), Sets("sets", "合集");
+    Titles("titles", "影片"), Episodes("ep", "单集"), People("people", "人物"), Sets("sets", "合集");
 
     fun accepts(t: Title): Boolean = when (this) {
         Titles -> t.kind == Kind.Movie || t.kind == Kind.Series
@@ -107,7 +107,7 @@ suspend fun loadFavs(client: EmbyClient, sortKey: String): Favs {
 
 fun favSortLabel(key: String): String = when (key) {
     "added" -> "按收藏时间 ↓"
-    "name" -> "按名字"
+    "name" -> "按名称"
     "rating" -> "按评分 ↓"
     "year" -> "按年份 ↓"
     else -> FAVORITE_SORTS.firstOrNull { it.key == key }?.label ?: key
@@ -121,7 +121,7 @@ fun nextFavSort(key: String): String {
 
 
 fun favEpisodeLine(t: Title): String =
-    listOfNotNull(t.seriesName, t.seasonNo?.let { "第 $it 季" }, if (t.progress > 0f) "看到 ${t.pct ?: 0}%" else if (t.played) "已看" else null).joinToString(" · ")
+    listOfNotNull(t.seriesName, t.seasonNo?.let { "第 $it 季" }, if (t.progress > 0f) "已看 ${t.pct ?: 0}%" else if (t.played) "已看" else null).joinToString(" · ")
 
 
 
@@ -141,7 +141,7 @@ fun FavsScreen() {
 
     val favs = load.value?.let { f -> Favs(f.items.filter { chrome.isFavorite(it.id, true) }) }
     val tab = picked ?: favs?.firstTab ?: FavTab.Titles
-    TitlePage("收藏 · FAVORITES", "收藏", onBack = { graph.nav.backOrHome() }, barTitle = "收藏", action = GuguIcon.ArrowUpDown, actionLabel = "换排序", onAction = { sort = nextFavSort(sort) }, tag = "favs-page") {
+    TitlePage("收藏 · FAVORITES", "收藏", onBack = { graph.nav.backOrHome() }, barTitle = "收藏", action = GuguIcon.ArrowUpDown, actionLabel = "切换排序", onAction = { sort = nextFavSort(sort) }, tag = "favs-page") {
         TabsRow(FavTab.entries.map { t -> PageTab(t.id, t.label, favs?.of(t)?.size) }, tab.id, { picked = FavTab.of(it) }, trailing = favSortLabel(sort), onTrailing = { sort = nextFavSort(sort) })
         Column(Modifier.padding(horizontal = dimens.margin)) {
             when {
@@ -150,11 +150,11 @@ fun FavsScreen() {
                     LoadingView()
                     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(dimens.gutter)) { repeat(3) { Skeleton(Modifier.weight(1f).aspectRatio(2f / 3f)) } }
                 }
-                favs.items.isEmpty() -> StateView("state-favs-empty", "捧白纸", "还没有收藏", null, action = "去片库", onAction = { graph.nav.reset(Route.Home) })
+                favs.items.isEmpty() -> StateView("state-favs-empty", "捧白纸", "暂无收藏", null, action = "返回首页", onAction = { graph.nav.reset(Route.Home) })
                 else -> {
                     val list = favs.of(tab)
                     when {
-                        list.isEmpty() -> BasicText("没有收藏", Modifier.padding(vertical = 28.dp).testTag("favs-tab-empty"), style = Guga.song(type.caption, color = colors.dim))
+                        list.isEmpty() -> BasicText("暂无收藏", Modifier.padding(vertical = 28.dp).testTag("favs-tab-empty"), style = Guga.song(type.caption, color = colors.dim))
                         tab == FavTab.Titles || tab == FavTab.Sets -> for (row in list.chunked(3)) {
                             Row(Modifier.fillMaxWidth().padding(top = 26.dp), horizontalArrangement = Arrangement.spacedBy(dimens.gutter)) {
                                 for (t in row) FavCard(t, { graph.open(t.id) }, Modifier.weight(1f))

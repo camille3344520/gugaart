@@ -84,8 +84,8 @@ class ParsedBackup(
 
 
 enum class BackupError(val text: String) {
-    NotBackup("这不是咕嘎画报的配置备份"),
-    TooNew("备份来自更新的版本，需先升级应用"),
+    NotBackup("不是有效的咕咕嘎嘎备份文件"),
+    TooNew("备份由较新版本创建，请先更新应用"),
     Unreadable("备份文件读取失败"),
 }
 
@@ -127,10 +127,10 @@ class BackupException(val error: BackupError) : Exception(error.text)
 
 data class RestoreSummary(val sections: Int, val serversAdded: Int, val serversKept: Int, val danmakuServers: Int, val tmdb: Boolean) {
     val text: String get() = buildList {
-        add("设置已还原")
+        add("设置已恢复")
         if (danmakuServers > 0) add("弹幕服务器 $danmakuServers 台")
         if (tmdb) add("TMDB 令牌")
-        if (serversAdded > 0) add("新加 $serversAdded 台 Emby 服务器 · 需重新登录")
+        if (serversAdded > 0) add("新增 $serversAdded 台 Emby 服务器 · 需重新登录")
         if (serversKept > 0) add("$serversKept 台已存在")
     }.joinToString(" · ")
 }
@@ -218,12 +218,12 @@ data class WebDavConfig(val url: String, val user: String, val password: String)
 
 
 fun webDavFailure(status: Int?): String = when (status) {
-    null -> "连不上 WebDAV 服务器"
-    401, 403 -> "用户名或密码不对（HTTP $status）"
-    404 -> "没有备份（HTTP 404）"
-    405, 409 -> "文件夹不存在或不能写（HTTP $status）"
-    507 -> "WebDAV 空间满了（HTTP 507）"
-    else -> "WebDAV 服务器回了 HTTP $status"
+    null -> "无法连接 WebDAV 服务器"
+    401, 403 -> "用户名或密码错误（HTTP $status）"
+    404 -> "未找到备份（HTTP 404）"
+    405, 409 -> "文件夹不存在或无写入权限（HTTP $status）"
+    507 -> "WebDAV 空间不足（HTTP 507）"
+    else -> "WebDAV 服务器返回错误（HTTP $status）"
 }
 
 

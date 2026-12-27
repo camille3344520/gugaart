@@ -199,7 +199,7 @@ fun BoxScope.TvSubtitleSearch(
                 TvBestCard(best, s.apply, twoWays = hitActionsOf(best.hit, inPlayer = true, canUpload = s.canUpload, apply = s.apply).size > 1) { pick("sbs-best", best.hit) }
                 Actions("sbs-best")
             }
-            if (hits.isEmpty() && !s.searching) BasicText("没有结果", Modifier.padding(vertical = 10.dp), style = Guga.song(24.sp, color = colors.dim), maxLines = 1)
+            if (hits.isEmpty() && !s.searching) BasicText("无结果", Modifier.padding(vertical = 10.dp), style = Guga.song(24.sp, color = colors.dim), maxLines = 1)
             hits.forEachIndexed { i, h ->
                 TvHitRow(h, i, s.apply, tvHitTag(h, hitActionsOf(h, inPlayer = true, canUpload = s.canUpload, apply = s.apply)), best = best?.takeIf { it.hit.key == h.key }) { pick("sbs-h-$i", h) }
                 Actions("sbs-h-$i")
@@ -256,7 +256,7 @@ private fun TvHitRow(h: SubtitleHit, i: Int, apply: ApplyState?, tag: String?, b
         Row(Modifier.fillMaxWidth().heightIn(min = 92.dp).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 if (best != null) BasicText(
-                    if (best.score.isExactHash) "最合适 · 精确" else "最合适",
+                    if (best.score.isExactHash) "最佳匹配 · 精确" else "最佳匹配",
                     Modifier.padding(bottom = 2.dp).testTag("tv-sub-hit-best"),
                     style = Guga.song(20.sp, FontWeight.Black, if (focused) com.gugaart.ui.theme.GugaColors.SEAL_ON_INK else colors.spot, letterSpacing = 0.2.em),
                     maxLines = 1,
@@ -310,6 +310,6 @@ private fun TvBestCard(best: ScoredHit, apply: ApplyState?, twoWays: Boolean, on
         if (c.reasons.isNotEmpty()) BasicText(c.reasons, Modifier.padding(top = 6.dp), style = Guga.song(22.sp, color = colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
         BasicText(c.meta, Modifier.padding(top = 4.dp), style = Guga.song(21.sp, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (mine != null) BasicText(mine.first, Modifier.padding(top = 8.dp).testTag("tv-sub-best-apply"), style = Guga.song(21.sp, color = if (mine.second) colors.seal else colors.spot), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        TvActionButton("sbs-best", if (best.hit.toEmby) "保存到服务器" else "用上", onUse, Modifier.padding(top = 16.dp).fillMaxWidth().testTag("tv-sub-best-use"), primary = true)
+        TvActionButton("sbs-best", if (best.hit.toEmby) "保存到服务器" else "使用", onUse, Modifier.padding(top = 16.dp).fillMaxWidth().testTag("tv-sub-best-use"), primary = true)
     }
 }

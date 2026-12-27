@@ -48,9 +48,9 @@ fun levelNo(level: Int): String = level.toString().padStart(2, '0')
 
 
 fun rankHead(news: RankNews): Pair<String, String> = when {
-    news.browse -> "称号" to "你现在的称号"
-    news.first -> "称号" to "你有观影称号了"
-    else -> "升级" to "升到第 ${news.level} 级"
+    news.browse -> "称号" to "当前称号"
+    news.first -> "称号" to "获得观影称号"
+    else -> "升级" to "升至第 ${news.level} 级"
 }
 
 
@@ -173,21 +173,21 @@ fun RankSlip(news: RankNews, onClose: () -> Unit = RankBoard::close) {
         Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 BasicText(head, style = Guga.song(type.caption, FontWeight.Bold, colors.spot), maxLines = 1)
-                BasicText(rank?.title ?: "还没有称号", Modifier.padding(top = 6.dp).testTag("rank-title"), style = Guga.song(34.sp, FontWeight.Black, lineHeight = 42.sp), maxLines = 1)
-                BasicText(rank?.line ?: "看完第一部，就是「${Ranks.ALL.first().title}」。", Modifier.padding(top = 8.dp), style = Guga.song(type.caption, color = colors.dim, lineHeight = 20.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                BasicText(rank?.title ?: "暂无称号", Modifier.padding(top = 6.dp).testTag("rank-title"), style = Guga.song(34.sp, FontWeight.Black, lineHeight = 42.sp), maxLines = 1)
+                BasicText(rank?.line ?: "看完 1 部影片后获得「${Ranks.ALL.first().title}」", Modifier.padding(top = 8.dp), style = Guga.song(type.caption, color = colors.dim, lineHeight = 20.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
 
             RankBadge(news.level, 104.dp, Modifier.padding(start = 10.dp))
         }
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.Bottom) {
-            BasicText("看过 ${news.count} 部", style = Guga.song(type.row, FontWeight.Bold), maxLines = 1)
+            BasicText("已看 ${news.count} 部", style = Guga.song(type.row, FontWeight.Bold), maxLines = 1)
             Spacer(Modifier.weight(1f))
             BasicText(Ranks.nextLine(news.count), Modifier.padding(start = 12.dp), style = Guga.song(type.caption, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(2.dp).progressLine(Ranks.progress(news.count), colors.spot, track = colors.line, outside = false).testTag("rank-progress"))
         RankLadder(news.level, Modifier.padding(top = 18.dp))
         BasicText(Ranks.RULE, Modifier.padding(top = 12.dp), style = Guga.song(type.fine, color = colors.faint), maxLines = 2)
-        PrimaryButton(if (news.browse) "好" else "收下", onClose, Modifier.padding(top = 16.dp).testTag("rank-ok"), icon = null)
+        PrimaryButton(if (news.browse) "关闭" else "确定", onClose, Modifier.padding(top = 16.dp).testTag("rank-ok"), icon = null)
     }
 }
 

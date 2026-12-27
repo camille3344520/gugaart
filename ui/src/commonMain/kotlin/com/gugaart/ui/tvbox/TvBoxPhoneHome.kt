@@ -111,7 +111,7 @@ fun TvBoxPhoneHome(today: Today) {
 private fun PhoneDepots(sub: TvBoxSub, state: TvBoxState.Depot) {
     PhonePage(sub.phoneName ?: "订阅", "多仓订阅") {
         if (state.entries.isEmpty()) {
-            PhoneNotice("tvbox-depot-empty", "摊手", "多仓里没有订阅", null, action = "换订阅", onAction = ServerSheet::show)
+            PhoneNotice("tvbox-depot-empty", "摊手", "多仓订阅为空", null, action = "切换订阅", onAction = ServerSheet::show)
         } else {
             val names = remember(state.entries) { TvBoxNames(state.entries.map { it.name }) }
             for ((i, e) in state.entries.withIndex()) PhoneRow(Rules.episodeNo(i + 1), names.label(e.name), null) { TvBoxHub.pickDepot(sub.id, e.url) }
@@ -126,11 +126,11 @@ private fun PhoneNoSite(sub: TvBoxSub, config: TvBoxConfig) {
     val needsSpider = !TvBoxSpiderSwitch.version && TvBoxSpiderSwitch.show(config.sites)
     val searchOnly = TvBoxHub.searchable(config).isNotEmpty()
 
-    PhonePage(sub.phoneName ?: "订阅", if (searchOnly || needsSpider) "" else "0 站") {
+    PhonePage(sub.phoneName ?: "订阅", if (searchOnly || needsSpider) "" else "0 个站点") {
         when {
-            searchOnly -> PhoneNotice("tvbox-search-only", "举笔", "这个订阅在这台上只能搜", "能逛的站点要打开「站点」页的爬虫开关；网盘搜索能用。", action = "去搜索", onAction = { g.nav.navigate(Route.Search()) }, other = "换订阅", onOther = ServerSheet::show)
-            needsSpider -> PhoneNotice("tvbox-need-spider", "摆稿纸", "这个订阅要运行爬虫", null, action = "打开爬虫", onAction = { com.gugaart.tvbox.TvBoxSpiders.setEnabled(true) }, other = "换订阅", onOther = ServerSheet::show)
-            else -> PhoneNotice("tvbox-no-site", "摊手", "这个订阅里没有这台能用的站点", null, action = "换订阅", onAction = ServerSheet::show)
+            searchOnly -> PhoneNotice("tvbox-search-only", "举笔", "此订阅当前仅支持搜索", "在「站点」页开启爬虫后可浏览站点；网盘搜索可直接使用", action = "搜索", onAction = { g.nav.navigate(Route.Search()) }, other = "切换订阅", onOther = ServerSheet::show)
+            needsSpider -> PhoneNotice("tvbox-need-spider", "摆稿纸", "此订阅需开启爬虫", null, action = "开启爬虫", onAction = { com.gugaart.tvbox.TvBoxSpiders.setEnabled(true) }, other = "切换订阅", onOther = ServerSheet::show)
+            else -> PhoneNotice("tvbox-no-site", "摊手", "此订阅没有可用站点", null, action = "切换订阅", onAction = ServerSheet::show)
         }
     }
 }
@@ -259,23 +259,23 @@ private fun PhoneSiteHome(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig
         switching = true
         scope.launch { list.animateScrollToItem(0) }
     }
-    val category = h?.categories?.firstOrNull { it.id == tid }?.name ?: folder ?: if (tid.isEmpty()) "推荐" else "这一类"
+    val category = h?.categories?.firstOrNull { it.id == tid }?.name ?: folder ?: if (tid.isEmpty()) "推荐" else "此分类"
     val fact: PhoneWall = when {
-        config == null -> if (state is TvBoxState.Failed) PhoneWall.Notice("tvbox-failed", "订阅没读出来", state.reason, { TvBoxHub.load(sub.id, force = true) }, "换订阅", ServerSheet::show) else PhoneWall.Waiting("正在读", "订阅")
+        config == null -> if (state is TvBoxState.Failed) PhoneWall.Notice("tvbox-failed", "订阅加载失败", state.reason, { TvBoxHub.load(sub.id, force = true) }, "切换订阅", ServerSheet::show) else PhoneWall.Waiting("正在加载", "订阅")
         want.isEmpty() || firstRoot || h == null && above.isEmpty() -> when {
-            h != null && firstRoot -> PhoneWall.Waiting("正在打开", siteName)
+            h != null && firstRoot -> PhoneWall.Waiting("正在加载", siteName)
             h != null && h.list.isNotEmpty() -> PhoneWall.Wall
-            h != null -> PhoneWall.Notice("tvbox-empty", "${siteName}的首页没有推荐", "从上面挑一个分类看")
-            homeFailed && !homeBusy && homeBlank -> PhoneWall.Notice("tvbox-home-error", "${siteName}的首页是空的", "可能没连上，也可能这个站只能搜", ::fetchHome, "换站", ::openSwitch)
-            homeFailed && !homeBusy -> PhoneWall.Notice("tvbox-home-error", "${siteName}没有回应", "推荐和分类都没取到", ::fetchHome, "换站", ::openSwitch)
-            else -> PhoneWall.Waiting("正在打开", siteName)
+            h != null -> PhoneWall.Notice("tvbox-empty", "${siteName}首页暂无推荐", "请从上方选择分类")
+            homeFailed && !homeBusy && homeBlank -> PhoneWall.Notice("tvbox-home-error", "${siteName}首页暂无内容", "站点可能无法连接，或仅支持搜索", ::fetchHome, "切换站点", ::openSwitch)
+            homeFailed && !homeBusy -> PhoneWall.Notice("tvbox-home-error", "${siteName}无响应", "推荐和分类加载失败", ::fetchHome, "切换站点", ::openSwitch)
+            else -> PhoneWall.Waiting("正在加载", siteName)
         }
-        cat.tid != want || cat.shelf == TvBoxShelf.Loading -> if (tid.isEmpty() && !cat.shownHere) PhoneWall.Waiting("正在打开", siteName) else PhoneWall.Waiting("正在取", category)
-        split && cat.siftedOut && cat.shelf == TvBoxShelf.Empty -> PhoneWall.Notice("tvbox-empty", "「$category」里没有${region.label}的片子", "上面可以换到${region.other.label}")
-        cat.shelf == TvBoxShelf.Failed -> PhoneWall.Notice("tvbox-category-error", "${siteName}没有回应", "没取到「$category」", cat::retry, "换站", ::openSwitch)
+        cat.tid != want || cat.shelf == TvBoxShelf.Loading -> if (tid.isEmpty() && !cat.shownHere) PhoneWall.Waiting("正在加载", siteName) else PhoneWall.Waiting("正在加载", category)
+        split && cat.siftedOut && cat.shelf == TvBoxShelf.Empty -> PhoneWall.Notice("tvbox-empty", "「$category」暂无${region.label}影片", "可在上方切换到${region.other.label}")
+        cat.shelf == TvBoxShelf.Failed -> PhoneWall.Notice("tvbox-category-error", "${siteName}无响应", "「$category」加载失败", cat::retry, "切换站点", ::openSwitch)
 
-        cat.shelf == TvBoxShelf.Empty && (drive || site?.kind == TvBoxSiteKind.SpiderJar) -> PhoneWall.Notice("tvbox-empty", "这一类是空的", "可能没连上，也可能真的没有片子", cat::retry, "换站", ::openSwitch)
-        cat.shelf == TvBoxShelf.Empty -> PhoneWall.Notice("tvbox-empty", "这一类没有片子", null)
+        cat.shelf == TvBoxShelf.Empty && (drive || site?.kind == TvBoxSiteKind.SpiderJar) -> PhoneWall.Notice("tvbox-empty", "此分类暂无内容", "站点可能无法连接，或没有影片", cat::retry, "切换站点", ::openSwitch)
+        cat.shelf == TvBoxShelf.Empty -> PhoneWall.Notice("tvbox-empty", "此分类暂无影片", null)
         else -> PhoneWall.Wall
     }
 
@@ -402,7 +402,7 @@ private fun PhoneSiteHome(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig
             item(key = "head", contentType = "head") {
                 Column(Modifier.fillMaxWidth()) {
                     Spacer(Modifier.height(dimens.statusBar + 8.dp))
-                    PhoneMasthead(if (config != null) siteName else if (readingLate) sub.phoneName ?: "订阅" else "", if (config != null) "${runnable.size} 站" else "", Modifier.padding(horizontal = dimens.margin))
+                    PhoneMasthead(if (config != null) siteName else if (readingLate) sub.phoneName ?: "订阅" else "", if (config != null) "${runnable.size} 个站点" else "", Modifier.padding(horizontal = dimens.margin))
                     PhoneSwitchBar(
                         switching, { switching = !switching },
                         buildList {
@@ -448,12 +448,12 @@ private fun PhoneSiteHome(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig
             when {
 
                 fact is PhoneWall.Waiting && config == null && !withRecent && again == null -> if (late) item(key = "reading", contentType = "notice") {
-                    PhoneNotice("tvbox-loading", "摆稿纸", fact.line, null, busy = fact.line, other = "换订阅", onOther = ServerSheet::show)
+                    PhoneNotice("tvbox-loading", "摆稿纸", fact.line, null, busy = fact.line, other = "切换订阅", onOther = ServerSheet::show)
                 }
                 view is PhoneWall.Notice -> item(key = "notice", contentType = "notice") {
                     PhoneNotice(
                         view.tag, "摊手", view.title, view.line, busy = (fact as? PhoneWall.Waiting)?.line,
-                        action = view.retry?.let { "再试一次" },
+                        action = view.retry?.let { "重试" },
                         onAction = {
                             retried = true
                             view.retry?.invoke()
@@ -505,15 +505,15 @@ private fun PhoneWallTail(busy: Boolean, onRetry: () -> Unit) {
     val colors = Guga.colors
     Column(Modifier.fillMaxWidth().padding(horizontal = Guga.dimens.margin).heightIn(min = 72.dp).testTag("tvbox-tail"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         if (busy) {
-            BasicText("正在取下一页", style = Guga.song(14.sp, color = colors.dim), maxLines = 1)
+            BasicText("正在加载下一页", style = Guga.song(14.sp, color = colors.dim), maxLines = 1)
             Box(Modifier.padding(top = 10.dp).size(160.dp, 2.dp).phoneWaitLine(true))
         } else {
             val press = rememberPressState()
             Row(
-                Modifier.heightIn(min = 48.dp).pressGraphics(press).pressable(press, label = "没取全，重试", onClick = onRetry).testTag("tvbox-tail-retry").padding(horizontal = 24.dp),
+                Modifier.heightIn(min = 48.dp).pressGraphics(press).pressable(press, label = "加载未完成，重试", onClick = onRetry).testTag("tvbox-tail-retry").padding(horizontal = 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BasicText("没取全", style = Guga.song(14.sp, color = colors.dim), maxLines = 1)
+                BasicText("加载未完成", style = Guga.song(14.sp, color = colors.dim), maxLines = 1)
                 Spacer(Modifier.width(14.dp))
                 BasicText("重试", style = Guga.song(16.sp, FontWeight.Black, colors.spot), maxLines = 1)
             }

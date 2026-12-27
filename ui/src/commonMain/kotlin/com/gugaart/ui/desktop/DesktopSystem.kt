@@ -96,6 +96,8 @@ import com.gugugaga.ds.theme.UiMode
 object DesktopSystemSpec {
 
     const val SETTINGS_NAV = 28f
+
+    const val SETTINGS_NAV_SM = 27f
     const val SETTINGS_GAP = 6f
 
     const val HISTORY_THUMB = 16f
@@ -135,8 +137,8 @@ fun DesktopMeScreen(today: Today, tab: String?) {
                 }
                 Column(Modifier.weight(1f)) {
                     BasicText("MEMBER · No. ${subscriberNo(today.volume)}", style = Guga.numeral(rsp(1.05f), colors.spot, letterSpacing = 0.24.em), maxLines = 1)
-                    BasicText("观影卡 · ${session?.userName ?: "影迷"}", Modifier.padding(vertical = Guga.rem(0.4f)), style = Guga.song(rsp(3.4f), FontWeight.Black, letterSpacing = 0.14.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    BasicText("陪你看片第 ${today.volume} 天 · ${session?.serverName ?: ""}", style = Guga.note(rsp(1.4f), colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicText("账号 · ${session?.userName ?: "未登录"}", Modifier.padding(vertical = Guga.rem(0.4f)), style = Guga.song(rsp(3.4f), FontWeight.Black, letterSpacing = 0.14.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicText("已使用 ${today.volume} 天 · ${session?.serverName ?: ""}", style = Guga.note(rsp(1.4f), colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
 
                     me.value?.played?.let { played ->
                         val level = Ranks.levelOf(played)
@@ -146,7 +148,7 @@ fun DesktopMeScreen(today: Today, tab: String?) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RankBadge(level, Guga.rem(3.6f))
-                            BasicText(Ranks.of(level)?.title ?: "还没有称号", Modifier.padding(start = Guga.rem(1f)), style = Guga.song(rsp(1.8f), FontWeight.Black), maxLines = 1)
+                            BasicText(Ranks.of(level)?.title ?: "暂无称号", Modifier.padding(start = Guga.rem(1f)), style = Guga.song(rsp(1.8f), FontWeight.Black), maxLines = 1)
                             BasicText(Ranks.nextLine(played) + " · 全部称号 ›", Modifier.padding(start = Guga.rem(1.2f)), style = Guga.song(rsp(1.3f), color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -189,7 +191,7 @@ fun DesktopMeScreen(today: Today, tab: String?) {
                 Spacer(Modifier.width(Guga.rem(2.2f)))
                 MeSeg("收藏", fav) { fav = true }
                 Spacer(Modifier.weight(1f))
-                val count = if (fav) favs.value?.items?.size?.let { "$it 部 · 收藏的" } else history.value?.size?.let { "$it 条 · 按最后观看时间" }
+                val count = if (fav) favs.value?.items?.size?.let { "$it 部" } else history.value?.size?.let { "$it 条 · 按最后观看时间" }
                 if (count != null) BasicText(count, Modifier.padding(bottom = Guga.rem(0.6f)), style = Guga.note(rsp(1.3f), colors.dim), maxLines = 1)
             }
             Rule(strong = true)
@@ -202,7 +204,7 @@ fun DesktopMeScreen(today: Today, tab: String?) {
 
                         MascotPoseNamed("捧白纸", Guga.rem(16f))
                         Column(Modifier.padding(start = Guga.rem(2.4f)).width(Guga.rem(40f))) {
-                            BasicText("收藏夹还是空的", style = Guga.song(rsp(2.4f), FontWeight.Black, letterSpacing = 0.08.em), maxLines = 1)
+                            BasicText("暂无收藏", style = Guga.song(rsp(2.4f), FontWeight.Black, letterSpacing = 0.08.em), maxLines = 1)
                         }
                     }
                     else -> {
@@ -223,7 +225,7 @@ fun DesktopMeScreen(today: Today, tab: String?) {
                 when {
                     list == null && history.error != null -> ErrorView(history.error!!, history::retry)
                     list == null -> if (history.showSkeleton) LoadingView()
-                    list.isEmpty() -> BasicText("还没有观看记录。", Modifier.padding(vertical = Guga.rem(6f)), style = Guga.song(rsp(1.4f), color = colors.dim), maxLines = 1)
+                    list.isEmpty() -> BasicText("暂无观看记录", Modifier.padding(vertical = Guga.rem(6f)), style = Guga.song(rsp(1.4f), color = colors.dim), maxLines = 1)
                     else -> Column(Modifier.testTag("me-history")) { for (e in list) HistoryLine(e.title) }
                 }
             }
@@ -334,7 +336,7 @@ fun DesktopSettingsScreen(section: String?, today: Today) {
     val pick = pageStateOf(pageState, "pick")
     DesktopPage(Modifier.testTag(if (licenses) "desktop-settings-licenses" else "desktop-settings-${sec.key}")) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Guga.dimens.margin)) {
-            Column(Modifier.width(Guga.rem(if (dWidth() == DWidth.Sm) 22f else DesktopSystemSpec.SETTINGS_NAV)).testTag("settings-nav")) {
+            Column(Modifier.width(Guga.rem(if (dWidth() == DWidth.Sm) DesktopSystemSpec.SETTINGS_NAV_SM else DesktopSystemSpec.SETTINGS_NAV)).testTag("settings-nav")) {
                 Rule(strong = true)
                 for (s in GugaSection.entries) {
                     val on = s == sec
@@ -379,13 +381,13 @@ private fun commandLabel(c: PlayerKeyCommand): String? = when (c) {
     PlayerKeyCommand.Mute -> "静音"
     PlayerKeyCommand.Fullscreen -> "全屏"
     PlayerKeyCommand.Danmaku -> "弹幕开 / 关"
-    is PlayerKeyCommand.Rate -> if (c.dir > 0) "加速一档" else "减速一档"
+    is PlayerKeyCommand.Rate -> if (c.dir > 0) "提高倍速" else "降低倍速"
     PlayerKeyCommand.Next -> "下一集"
     PlayerKeyCommand.Prev -> "上一集"
-    PlayerKeyCommand.NextPeak -> "跳到下一个弹幕高能点"
+    PlayerKeyCommand.NextPeak -> "跳转到下一个弹幕高能点"
     PlayerKeyCommand.Subtitles -> "字幕"
     PlayerKeyCommand.Favorite -> "收藏 / 取消收藏"
-    is PlayerKeyCommand.Fraction -> if (c.f == 0.0) "回到开头" else null
+    is PlayerKeyCommand.Fraction -> if (c.f == 0.0) "跳转到开头" else null
     else -> null
 }
 
@@ -409,7 +411,7 @@ fun playerShortcuts(): List<Shortcut> {
     }
 
     val merged = rows.groupBy({ it.second }, { it.first }).map { (does, caps) -> Shortcut(caps.joinToString(" / "), does) }
-    val digits = if (PlayerKeys.resolve(KeyEventLike("5"), st) is PlayerKeyCommand.Fraction) listOf(Shortcut("0 – 9", "跳到 0 % – 90 %")) else emptyList()
+    val digits = if (PlayerKeys.resolve(KeyEventLike("5"), st) is PlayerKeyCommand.Fraction) listOf(Shortcut("0 – 9", "跳转到 0 % – 90 %")) else emptyList()
 
     return merged + digits + Shortcut("Enter", "跳过片头 / 片尾") + Shortcut("Esc", "收起面板 / 退出全屏 / 返回")
 }
@@ -420,7 +422,7 @@ private fun ShortcutTable(modifier: Modifier = Modifier) {
     val colors = Guga.colors
     val rows = remember { playerShortcuts() }
     Column(modifier.testTag("settings-shortcuts")) {
-        DSec("快捷键", trailing = "播放器里 · ${rows.size} 组")
+        DSec("快捷键", trailing = "播放器 · ${rows.size} 组")
         DGrid(rows, 2, gapX = Guga.dimens.gutter * 2) { r ->
             Column {
                 Row(Modifier.fillMaxWidth().padding(vertical = Guga.rem(1.1f)), verticalAlignment = Alignment.CenterVertically) {
@@ -432,7 +434,7 @@ private fun ShortcutTable(modifier: Modifier = Modifier) {
         }
         val mod = LocalDesktopHost.current.modifier
         BasicText(
-            "别处：${DesktopCommand.Search.hint(mod) ?: "Ctrl K"} 搜索 · ${DesktopCommand.Settings.hint(mod) ?: "Ctrl ,"} 设置 · ${DesktopCommand.Filter.hint(mod) ?: "Ctrl F"} 筛选 · ${DesktopCommand.Servers.hint(mod) ?: "Ctrl Shift S"} 换服务器 · 详情页 V 收藏 / W 标记已看 / [ ] 换季 / Enter 播放",
+            "全局：${DesktopCommand.Search.hint(mod) ?: "Ctrl K"} 搜索 · ${DesktopCommand.Settings.hint(mod) ?: "Ctrl ,"} 设置 · ${DesktopCommand.Filter.hint(mod) ?: "Ctrl F"} 筛选 · ${DesktopCommand.Servers.hint(mod) ?: "Ctrl Shift S"} 服务器 · 详情页 V 收藏 / W 标记已看 / [ ] 切换季 / Enter 播放",
             Modifier.padding(top = Guga.rem(1.4f)), style = Guga.note(rsp(1.15f), colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
 

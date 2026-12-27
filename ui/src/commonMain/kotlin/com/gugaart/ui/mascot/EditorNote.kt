@@ -61,6 +61,7 @@ object BylineSpec {
 
 
 
+
 @Composable
 fun Byline(size: Dp, modifier: Modifier = Modifier, live: Boolean = true) {
     val colors = Guga.colors
@@ -76,10 +77,12 @@ fun Byline(size: Dp, modifier: Modifier = Modifier, live: Boolean = true) {
             }
         }
     }
+    val awake = smallPicture(Res.drawable.pose_g01, size)
+    val asleep = if (live && !reduced) smallPicture(Res.drawable.pose_g01b, size) else awake
     Box(modifier.size(size).clip(CircleShape).border(1.dp, colors.ink.copy(alpha = 0.7f), CircleShape).testTag("mascot-byline")) {
         androidx.compose.foundation.Image(
-            org.jetbrains.compose.resources.painterResource(if (closed) Res.drawable.pose_g01b else Res.drawable.pose_g01),
-            contentDescription = "咕咕嘎嘎",
+            if (closed) asleep else awake,
+            contentDescription = "吉祥物",
             modifier = Modifier.size(size),
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
         )
@@ -134,7 +137,7 @@ fun editorNoteShown(line: String?): Boolean {
 
 
 @Composable
-fun EditorNote(line: String?, modifier: Modifier = Modifier, label: String = "放映手记", english: String = "SCREENING NOTES", voice: NoteVoice? = null, photo: Dp = if (Guga.uiMode == UiMode.Tv) 78.dp else 50.dp, live: Boolean = true) {
+fun EditorNote(line: String?, modifier: Modifier = Modifier, label: String = "提示", english: String = "NOTES", voice: NoteVoice? = null, photo: Dp = if (Guga.uiMode == UiMode.Tv) 78.dp else 50.dp, live: Boolean = true) {
     val prefs = LocalGugaPrefs.current
     if (!prefs.showMascot) return
     val colors = Guga.colors
@@ -142,10 +145,10 @@ fun EditorNote(line: String?, modifier: Modifier = Modifier, label: String = "�
     val text = if (prefs.mascotSpeaks) voice?.spoken ?: line else null
     Row(modifier.fillMaxWidth().testTag("editor-note"), verticalAlignment = Alignment.CenterVertically) {
         Byline(photo, live = live)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            BasicText("$label · $english", Modifier.inked(), style = Guga.note(type.kicker, colors.spot, letterSpacing = 0.2.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (text != null) {
+        if (text != null) {
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                BasicText("$label · $english", Modifier.inked(), style = Guga.note(type.kicker, colors.spot, letterSpacing = 0.2.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicText(text, Modifier.padding(top = 5.dp), style = Guga.song(type.lead * 0.96f, color = colors.dim).copy(fontStyle = FontStyle.Italic), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

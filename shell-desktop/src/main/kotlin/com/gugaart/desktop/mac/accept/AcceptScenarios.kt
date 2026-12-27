@@ -24,7 +24,7 @@ internal object AcceptScenarios {
 
     const val PROBE_TEXT = "http://a.b/c?d=1jfk"
 
-    val NAMES = listOf("window", "input", "keys", "browse", "play", "nowplaying", "menu", "dock", "keychain", "pip", "error-nolib", "subs-first", "sub-switch", "shader", "subtitle-search", "search141", "sub-style", "specials141", "servers150", "sources150", "switchback150", "serversettings150", "remote150", "season151", "v22", "rows", "next-sub", "dmjit")
+    val NAMES = listOf("window", "input", "keys", "browse", "play", "nowplaying", "menu", "dock", "keychain", "pip", "error-nolib", "subs-first", "sub-switch", "shader", "subtitle-search", "search141", "sub-style", "specials141", "servers150", "sources150", "switchback150", "serversettings150", "remote150", "season151", "v22", "rows", "next-sub", "replay", "dmjit")
 
     fun all(host: AcceptHost): List<Scenario> = listOf(
         Scenario("dmjit", "danmaku jitter probe (temp)", emptyList(), 900) { DmJitterProbe.run(it) },
@@ -55,6 +55,7 @@ internal object AcceptScenarios {
         Scenario("v22", "2.2：转成简体、AI 翻译（本机假接口）、预告与花絮、防剧透、应用锁、弹幕避开人物（只在 Mock 上跑）", listOf("P06", "B07"), 600) { AcceptV22.run(it) },
         Scenario("rows", "2.4.0 横排：首页翻页、续看、演职人员、剧照，箭头翻到头再翻回来，触控板横滑（只在 Mock 上跑）", listOf("B01", "B23"), 300) { AcceptRows.rows(it) },
         Scenario("next-sub", "2.4.0 换集：连着看三集，每一集自带的字幕都在放（只在 Mock 上跑）", listOf("P06", "P10"), 240) { AcceptRows.nextSub(it) },
+        Scenario("replay", "2.4.1 放完再放：放到头出结束页，卡片、媒体键、按钮、空格、画中画小窗都从头来，再放完还有结束页（只在 Mock 上跑）", listOf("X11", "P18"), 360) { AcceptReplay.run(it) },
     )
 
 
@@ -430,7 +431,7 @@ internal object AcceptScenarios {
                     shots = listOf(panelShot),
                 )
                 val inPanel = side?.let { listOf(it) + tr.descendants(it) }.orEmpty()
-                val header = inPanel.indexOfFirst { n -> n.texts.any { it.replace(" ", "") == "弹幕源" } }
+                val header = inPanel.indexOfFirst { n -> n.texts.any { it.replace(" ", "") == "弹幕来源" } }
                 link = inPanel.drop(header + 1).firstOrNull { n -> n.visible && (n.texts + n.desc).any { it.isNotBlank() } && (n.texts + n.desc).none { it.contains("换弹幕") } }
             }
             if (link != null) d.click(link)
@@ -544,8 +545,8 @@ internal object AcceptScenarios {
         else c.skip("menubar", "菜单栏七个菜单（X11）", "还没做：主菜单只有 ${menus.size} 项", values = mapOf("菜单" to menus.joinToString(" ")))
 
         d.key(KeyEvent.VK_2, '2', cmd = true)
-        if (d.waitFor(2_000) { d.tree().nodes.any { it.tag == "desktop-tab-on" && "发现" in it.desc } }) c.check("cmd-digit", "⌘1–5 换导航页", Verdict.Pass)
-        else c.skip("cmd-digit", "⌘1–5 换导航页", "还没做：⌘2 不换页")
+        if (d.waitFor(2_000) { d.tree().nodes.any { it.tag == "desktop-tab-on" && "发现" in it.desc } }) c.check("cmd-digit", "⌘1–4 换导航页", Verdict.Pass)
+        else c.skip("cmd-digit", "⌘1–4 换导航页", "还没做：⌘2 不换页")
         c.reset()
 
 
@@ -1162,7 +1163,7 @@ internal object AcceptScenarios {
         if (!entered) { c.back(1_500); return }
         val note = c.waitTag("player-pip-note", 3_000)
         val shNote = d.shot("pip-note", "画中画期间：画面那一格是纸面说明")
-        c.expect("pip-note", "画中画期间主窗口画面那一格是「画面在小窗里 · 回到这里」", note != null && "画面在小窗里" in d.tree().allText(), shots = listOf(shNote))
+        c.expect("pip-note", "画中画期间主窗口画面那一格是「画面在小窗里 · 回到这里」", note != null && "画中画播放中" in d.tree().allText(), shots = listOf(shNote))
 
         eng.pipResetStats()
         fun cpuSec() = ProcessHandle.current().info().totalCpuDuration().map { it.toNanos() / 1e9 }.orElse(Double.NaN)
@@ -1232,8 +1233,8 @@ internal object AcceptScenarios {
             shots = listOf(sh),
         )
 
-        if ("这台设备上没有可用的播放内核" in text) c.check("nolib-copy", "出错页写明「这台设备上没有可用的播放内核」", Verdict.Pass, values = mapOf("字" to text.take(160)))
-        else c.check("nolib-copy", "出错页写明「这台设备上没有可用的播放内核」", Verdict.Fail, "出错页文案不是上游 NO_ENGINE_MESSAGE", values = mapOf("字" to text.take(160)))
+        if ("本设备无可用的播放内核" in text) c.check("nolib-copy", "出错页写明「本设备无可用的播放内核」", Verdict.Pass, values = mapOf("字" to text.take(160)))
+        else c.check("nolib-copy", "出错页写明「本设备无可用的播放内核」", Verdict.Fail, "出错页文案不是上游 NO_ENGINE_MESSAGE 换成的那一句", values = mapOf("字" to text.take(160)))
         c.check("nolib-external", "出错页的「外部播放器」（P23）", Verdict.Skip, "不点：外部播放器的交接要人工试")
         c.back(1_500)
     }
@@ -1247,7 +1248,7 @@ internal object AcceptScenarios {
         val titles = d.mainMenuItems()
 
 
-        val ours = listOf("文件", "编辑", "显示", "片库", "播放", "窗口", "帮助")
+        val ours = listOf("文件", "编辑", "显示", "服务器", "播放", "窗口", "帮助")
         val orderOk = ours.all { it in titles } && titles.count { it == "咕咕嘎嘎" } <= 1 &&
             ours.map { titles.indexOf(it) } == ours.map { titles.indexOf(it) }.sorted() && titles.indexOf("文件") == 1
         c.expect("menu-seven", "菜单栏 = 系统应用菜单 + 我们的七个、没有重复的「咕咕嘎嘎」、顺序对（X11）", orderOk, values = mapOf("菜单" to titles.joinToString(" ")))
@@ -1273,19 +1274,19 @@ internal object AcceptScenarios {
         val libsOk = clickedLib && d.waitFor(3_000) { c.route is Route.Library || d.tree().has("desktop-libs") }
         c.expect("menu-goto-libs", "「显示 › 片库」真的换到片库（X04）", libsOk, values = mapOf("页面" to c.path))
 
-        val reprintOff = d.waitFor(3_000) { d.submenuItems("文件").firstOrNull { it.first == "付印新刊" }?.second == false }
-        c.expect("menu-reprint-grey", "不在首页时「文件 › 付印新刊」不可用（B05）", reprintOff, values = mapOf("页面" to c.path, "付印新刊" to d.submenuItems("文件").firstOrNull { it.first == "付印新刊" }?.second))
+        val reprintOff = d.waitFor(3_000) { d.submenuItems("文件").firstOrNull { it.first == "刷新首页" }?.second == false }
+        c.expect("menu-reprint-grey", "不在首页时「文件 › 付印新刊」不可用（B05）", reprintOff, values = mapOf("页面" to c.path, "刷新首页" to d.submenuItems("文件").firstOrNull { it.first == "刷新首页" }?.second))
 
-        val clickedSearch = d.clickMenuItem("编辑", "搜索片库…")
+        val clickedSearch = d.clickMenuItem("编辑", "搜索媒体库…")
         val searchOk = clickedSearch && d.waitFor(3_000) { c.route is Route.Search }
         c.expect("menu-search", "「编辑 › 搜索片库…」进搜索（X04）", searchOk, values = mapOf("页面" to c.path))
         c.reset()
 
         val atHome = d.waitFor(10_000) { c.route is Route.Home && d.tree().has("desktop-reprint") } &&
-            d.waitFor(3_000) { d.submenuItems("文件").firstOrNull { it.first == "付印新刊" }?.second == true }
+            d.waitFor(3_000) { d.submenuItems("文件").firstOrNull { it.first == "刷新首页" }?.second == true }
         fun vol() = d.tree().textUnder("masthead-volume")?.let(::volumeNumber)
         val v0 = vol()
-        val clickedReprint = atHome && d.clickMenuItem("文件", "付印新刊")
+        val clickedReprint = atHome && d.clickMenuItem("文件", "刷新首页")
         val reprintOk = clickedReprint && d.waitFor(4_000) { (vol() ?: -1) == (v0 ?: -9) + 1 }
         c.expect("menu-reprint", "「文件 › 付印新刊」期号 +1（B05）", reprintOk, values = mapOf("回到首页且已挂上" to atHome, "之前" to v0, "之后" to vol()))
         c.reset()
@@ -1298,7 +1299,7 @@ internal object AcceptScenarios {
         Thread.sleep(1_500)
         val labels = d.dockMenuLabels()
         val resumeCount = labels.count { it.startsWith("继续观看 · ") }
-        val shapeOk = resumeCount <= 3 && labels.takeLast(2) == listOf("搜索…", "付印新刊")
+        val shapeOk = resumeCount <= 3 && labels.takeLast(2) == listOf("搜索…", "刷新首页")
         c.expect("dock-shape", "Dock 菜单 = 继续观看 ≤3 + 搜索 + 付印新刊（X11）", shapeOk && labels.isNotEmpty(), values = mapOf("条目" to labels.joinToString(" | ")))
         if (resumeCount > 0) {
             val clicked = d.clickDockItem(0)
@@ -1385,7 +1386,7 @@ internal object AcceptScenarios {
         Thread.sleep(600)
         val texts = rows().map { d.tree().textUnder(it) }
         c.expect(
-            "servers-dropdown", "点胶囊垂下纸片：三台都在，当前那台第一个；在线的写毫秒，停掉的那台写「连不上」", opened && texts.size >= 3 && texts.any { "连不上" in it && ":$offPort" in it } && texts.first().contains(":$first"),
+            "servers-dropdown", "点胶囊垂下纸片：三台都在，当前那台第一个；在线的写毫秒，停掉的那台写「连不上」", opened && texts.size >= 3 && texts.any { "无法连接" in it && ":$offPort" in it } && texts.first().contains(":$first"),
             values = mapOf("行" to texts.joinToString(" | ")), shots = listOf(d.shot("srv-03-dropdown", "下拉")),
         )
         val second = extra.first().substringAfterLast(':')
@@ -1427,19 +1428,19 @@ internal object AcceptScenarios {
         Thread.sleep(1_200)
 
 
-        val sub = d.nestedMenuItems("片库", "换服务器")
-        val subOk = sub.count { it.first != "添加服务器…" && it.first.isNotBlank() } >= 3 && sub.any { it.third } && sub.any { it.first == "添加服务器…" } && sub.any { "连不上" in it.first }
+        val sub = d.nestedMenuItems("服务器", "切换服务器")
+        val subOk = sub.count { it.first != "添加服务器…" && it.first.isNotBlank() } >= 3 && sub.any { it.third } && sub.any { it.first == "添加服务器…" } && sub.any { "无法连接" in it.first }
         c.expect("servers-menubar-list", "菜单栏「片库 › 换服务器」列出三台、当前那台打勾、停掉的写「连不上」、最后是「添加服务器…」", subOk, values = mapOf("子菜单" to sub.joinToString(" | ") { "${it.first}${if (it.third) "✓" else ""}" }))
         val cur = port()
         val target = sw.entries.value.firstOrNull { !it.isCurrent && it.ping is com.gugaart.ui.servers.PingState.Online }
         val targetLabel = target?.let { e -> com.gugaart.desktop.mac.MacMenuModel.serverItems(sw.entries.value).firstOrNull { it.action == com.gugaart.desktop.mac.MacMenuModel.SERVER_ACTION + e.key }?.label }
-        val clicked = targetLabel != null && d.clickNestedMenuItem("片库", "换服务器", targetLabel)
+        val clicked = targetLabel != null && d.clickNestedMenuItem("服务器", "切换服务器", targetLabel)
         val viaMenu = clicked && d.waitFor(10_000) { port() != cur && port() == target?.address?.substringAfterLast(':')?.takeWhile { it.isDigit() } }
         c.expect("servers-menubar-switch", "点菜单里的另一台：切过去，下拉不打开", viaMenu && !menuOpen(), values = mapOf("点的" to targetLabel, "之前" to cur, "之后" to port()), shots = listOf(d.shot("srv-09-menubar-switch", "菜单栏切换以后")))
         Thread.sleep(1_200)
-        val offLabel = sub.firstOrNull { "连不上" in it.first }?.first
+        val offLabel = sub.firstOrNull { "无法连接" in it.first }?.first
         val before = port()
-        val clickedOff = offLabel != null && d.clickNestedMenuItem("片库", "换服务器", offLabel)
+        val clickedOff = offLabel != null && d.clickNestedMenuItem("服务器", "切换服务器", offLabel)
         val offViaMenu = clickedOff && d.waitFor(8_000) { menuOpen() && d.tree().textUnder("server-note")?.contains(com.gugaart.ui.servers.ServerSwitchCopy.OFFLINE) == true }
         c.expect("servers-menubar-offline", "菜单里点停掉的那台：不切，顶栏的下拉打开、那一行下面写原因", offViaMenu && port() == before, values = mapOf("现在" to port()), shots = listOf(d.shot("srv-10-menubar-offline", "菜单栏点离线的那台")))
         d.key(KeyEvent.VK_ESCAPE)
@@ -2134,7 +2135,7 @@ internal object AcceptScenarios {
         val texts = slipRows(d).map { d.tree().textUnder(it) }
         val sh = d.shot("src-01-list", "详情「源」：本台 4K（推荐）+ 1080p（另一份文件）+ 别台行（名 + 延迟）")
         val rec4k = texts.firstOrNull()?.let { "4K" in it && "推荐" in it } == true
-        val dup1080 = texts.any { "1080" in it && "另一份文件" in it }
+        val dup1080 = texts.any { "1080" in it && "重复条目" in it }
         val others = texts.filter { " ms" in it }
         c.expect(
             "sources-list", "「源」先列本台 4K（推荐）+ 1080p（另一份文件），再接别台行（服务器名 + 延迟）",
@@ -2174,7 +2175,7 @@ internal object AcceptScenarios {
         Thread.sleep(800); closeSlips(c)
         openSourcePick(c)
         d.waitFor(20_000, 300) { slipRows(d).any { "1080" in d.tree().textUnder(it) } }
-        slipRows(d).firstOrNull { "1080" in d.tree().textUnder(it) && "另一份文件" in d.tree().textUnder(it) }?.let { d.click(it) }
+        slipRows(d).firstOrNull { "1080" in d.tree().textUnder(it) && "重复条目" in d.tree().textUnder(it) }?.let { d.click(it) }
         Thread.sleep(600)
         c.waitTag("d-cta", 5_000)?.let { d.click(it) }
         val ff = c.awaitFirstFrame(System.currentTimeMillis())

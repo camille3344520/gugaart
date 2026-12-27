@@ -324,13 +324,13 @@ internal fun TvLineList(
     val pin = tvLinePin(rows, top)
 
     val above = rows.take(if (pin != null) top + 1 else top).count { it.focusable }
-    val aboveText = if (above > 0) "上面还有 $above 项" else null
+    val aboveText = if (above > 0) "上方还有 $above 项" else null
     Column(
         modifier.fillMaxWidth().onFocusChanged { state.hasFocus = it.hasFocus }
             .onPreviewKeyEvent { e -> tvDirOf(e)?.let(state::move) ?: false }.testTag("tv-line-list"),
     ) {
         when (state.page) {
-            TvLinePage.Main -> LineHead("线路", "LINES", if (table.direct) "${table.lineCount} 条" else aboveText ?: if (table.siteCount > 0) "${table.siteCount} 站" else null)
+            TvLinePage.Main -> LineHead("线路", "LINES", if (table.direct) "${table.lineCount} 条" else aboveText ?: if (table.siteCount > 0) "${table.siteCount} 个站点" else null)
             TvLinePage.All -> LineHead("全部线路", "ALL", "${table.lineCount} 条")
             TvLinePage.Shares -> LineHead("网盘分享", "SHARES", "${table.shares.size} 条")
         }
@@ -349,7 +349,7 @@ internal fun TvLineList(
         }
         val below = rows.drop(top + shown).count { it.focusable }
         if (below > 0) Box(Modifier.fillMaxWidth().height(TvLineSpec.ROW_H).padding(start = TvLineSpec.PAD), contentAlignment = Alignment.CenterStart) {
-            BasicText("⌄ 下面还有 $below 项", Modifier.testTag("tv-line-more"), style = Guga.song(22.sp, color = Guga.colors.dim), maxLines = 1)
+            BasicText("⌄ 下方还有 $below 项", Modifier.testTag("tv-line-more"), style = Guga.song(22.sp, color = Guga.colors.dim), maxLines = 1)
         }
     }
 }
@@ -414,7 +414,9 @@ private fun LineRow(r: TvBoxLineRow, onFocus: () -> Unit, onClick: () -> Unit) {
             Modifier.fillMaxWidth().height(TvLineSpec.ROW_H).padding(horizontal = TvLineSpec.PAD).alpha(if (!r.dead) 1f else if (focused) DEAD_ON_INK else GugaColors.UNAVAILABLE_ALPHA),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(TvLineSpec.BOX).then(if (r.selected) Modifier.background(red) else Modifier.border(2.dp, ink.copy(alpha = 0.6f))))
+
+            if (!r.kind.choice) Spacer(Modifier.size(TvLineSpec.BOX))
+            else Box(Modifier.size(TvLineSpec.BOX).testTag("tv-line-box").then(if (r.selected) Modifier.background(red) else Modifier.border(2.dp, ink.copy(alpha = 0.6f))))
             Spacer(Modifier.width(TvLineSpec.PAD))
 
             val auto = r.kind == TvBoxLineKind.Auto

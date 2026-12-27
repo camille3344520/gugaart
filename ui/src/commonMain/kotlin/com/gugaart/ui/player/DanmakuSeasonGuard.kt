@@ -1,10 +1,13 @@
 package com.gugaart.ui.player
 
+import androidx.compose.runtime.mutableStateMapOf
 import com.gugugaga.app.player.PlayerDanmaku
 import com.gugugaga.core.DanmakuMatchInput
 import com.gugugaga.danmaku.match.DanmakuAnime
 import com.gugugaga.danmaku.match.DanmakuPhase
 import com.gugugaga.danmaku.match.MatchCandidate
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlin.math.abs
 
 
@@ -32,7 +35,7 @@ import kotlin.math.abs
 
 object DanmakuSeasonGuard {
 
-    private val inputs = HashMap<String, DanmakuMatchInput>()
+    private val inputs = mutableStateMapOf<String, DanmakuMatchInput>()
 
 
     private val facts = HashMap<String, SeasonFacts>()
@@ -53,6 +56,9 @@ object DanmakuSeasonGuard {
         inputs[itemId] = input
         if (seasonFacts != null) facts[itemId] = seasonFacts
     }
+
+
+    fun known(itemId: String?): Boolean = itemId != null && itemId in inputs
 
 
     fun targetSeason(itemId: String?): Int? = itemId?.let { inputs[it] }?.takeIf { it.kind == "episode" && !it.isSpecial }?.seasonNumber
@@ -95,7 +101,7 @@ object DanmakuSeasonGuard {
 
         if (season < 1 || (season < 2 && (f?.lastSeason ?: 1) < 2)) return false
         val matched = st.title ?: return false
-        if (!checked.add("$itemId|$matched")) return false
+        if ("$itemId|$matched" in checked) return false
         if (!wrongSeason(matched, input.title, season, f?.year, f?.lastSeason)) return false
 
 
@@ -104,14 +110,18 @@ object DanmakuSeasonGuard {
         val hits = queries
             .flatMap { q -> runCatching { d.search(q) }.getOrDefault(emptyList()) }
             .distinctBy { it.animeId }
+
+        currentCoroutineContext().ensureActive()
+        if (userChose == itemId || d.state.phase != DanmakuPhase.Ready || d.state.title != matched) return false
+        checked.add("$itemId|$matched")
         val right = pickSeasonEntry(hits, input.title, season, input.episodeNumber ?: 1, f?.year, f?.episodes, f?.lastSeason)
         if (right != null) {
             corrected.add(itemId)
-            d.pickManual(right)
+            if (!DanmakuFinder.adopt(d, itemId, candidateOf(right))) d.pickManual(right)
             return true
         }
 
-        blocked[itemId] = "没有第 ${season} 季的弹幕"
+        blocked[itemId] = "暂无第 ${season} 季的弹幕"
         d.loadItems(emptyList())
         return true
     }

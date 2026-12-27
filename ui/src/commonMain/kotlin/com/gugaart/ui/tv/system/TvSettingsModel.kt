@@ -42,7 +42,6 @@ import com.gugugaga.app.settings.Secrets
 import com.gugugaga.app.settings.bitrateLabel
 import com.gugugaga.app.settings.codesFromKeys
 import com.gugugaga.app.settings.danmakuPrefs
-import com.gugugaga.app.settings.engineChoices
 import com.gugugaga.app.settings.extraCodes
 import com.gugugaga.app.settings.jsonStrings
 import com.gugugaga.app.settings.keysFromCodes
@@ -213,7 +212,7 @@ fun tvMoved(order: List<String>, held: String, down: Boolean): List<String> {
 }
 
 
-fun tvSecretSummary(value: String): String = if (value.isEmpty()) "未设置" else "已配置 · ${value.length} 个字符"
+fun tvSecretSummary(value: String): String = if (value.isEmpty()) "未配置" else "已配置 · ${value.length} 个字符"
 
 
 private fun num(v: Double): JsonPrimitive = if (v == floor(v) && abs(v) < 1e15) JsonPrimitive(v.toLong()) else JsonPrimitive(v)
@@ -251,7 +250,7 @@ private fun tvHomeRows(prefs: GugaPrefs, store: GugaSettingsStore): List<TvSetti
     fun name(id: String) = HomeRows.LABELS[id] ?: id
     return listOf(
         TvChoice(
-            "homeRows", "首页栏目", shown.joinToString(" › ") { name(it) }.ifEmpty { "都不显示" },
+            "homeRows", "首页栏目", shown.joinToString(" › ") { name(it) }.ifEmpty { "全部隐藏" },
             "${shown.size} 栏",
             order.map { TvPick(name(it)) },
             order.indices.filter { order[it] !in prefs.homeHidden }.toSet(),
@@ -274,7 +273,7 @@ private fun langs(id: String, label: String, options: List<LangOption>, codes: L
     return TvChoice(
         id, label, if (keys.isEmpty()) "跟随文件" else "优先级：" + keys.mapNotNull { k -> options.firstOrNull { it.key == k }?.label }.joinToString(" › "),
         if (keys.isEmpty()) "跟随文件" else "${keys.size} 种",
-        options.map { o -> TvPick(o.label, keys.indexOf(o.key).takeIf { it >= 0 }?.let { "第 ${it + 1} 优先" }) },
+        options.map { o -> TvPick(o.label, keys.indexOf(o.key).takeIf { it >= 0 }?.let { "第 ${it + 1} 位" }) },
         options.indices.filter { options[it].key in keys }.toSet(), english, multi = true,
     ) { write(toggledLangs(options, codes, options[it].key)) }
 }
@@ -317,17 +316,17 @@ fun tvSettingRows(
         val s = g.session.session.value
         val tmdb = listOf(
             TvHead("资料", "METADATA"),
-            TvText("tmdb", "TMDB 令牌", "海报、剧照和分集图用", secrets?.tmdbToken.orEmpty(), "TMDB TOKEN", secret = true) { saveSecret(it, null) },
+            TvText("tmdb", "TMDB 令牌", "用于获取海报、剧照和分集图", secrets?.tmdbToken.orEmpty(), "TMDB TOKEN", secret = true) { saveSecret(it, null) },
         )
         val others = otherServers?.takeIf { s != null }?.let(::tvOtherServerRows) ?: emptyList()
         val synced = trakt?.let(::tvTraktRows) ?: emptyList()
         if (sources != null) listOfNotNull(
             TvHead("订阅", "SUBSCRIPTION"),
-            TvLink("source", "订阅源", "换一份、加一份", sources.name ?: "没在用", sources.openServers),
-            if (sources.name != null) TvLink("sites", "站点", "哪些站能用，逐个试", sources.sites?.let { "$it 个" }.orEmpty(), sources.openSites) else null,
+            TvLink("source", "订阅源", "切换或添加订阅", sources.name ?: "未使用", sources.openServers),
+            if (sources.name != null) TvLink("sites", "站点", "检测站点可用性", sources.sites?.let { "$it 个" }.orEmpty(), sources.openSites) else null,
         ) + tmdb + listOf(
             TvHead("服务器", "EMBY"),
-            TvLink("emby", "Emby 服务器", "也看自己的片库", sources.emby ?: "登录", sources.openEmby),
+            TvLink("emby", "Emby 服务器", "连接 Emby 媒体库", sources.emby ?: "登录", sources.openEmby),
         ) + others + synced
         else listOf(
             TvHead("当前账号", "SIGNED IN"),
@@ -339,15 +338,15 @@ fun tvSettingRows(
         val p = settings.playbackPrefs
         fun put(key: String, v: JsonElement) = g.settings.patch("playback", key to v)
         listOf(
-            TvHead("连着看", "AUTOPLAY"),
+            TvHead("连续播放", "AUTOPLAY"),
             TvToggle("autoPlayNext", "自动播放下一集", null, p.autoPlayNext) { put("autoPlayNext", JsonPrimitive(it)) },
-            TvToggle("creditsAutoNext", "片尾自动播下一集", null, prefs.creditsAutoNext) { on -> store.update { it.copy(creditsAutoNext = on) } },
+            TvToggle("creditsAutoNext", "片尾自动播放下一集", "有片尾标记时，倒计时 10 秒后播放", prefs.creditsAutoNext) { on -> store.update { it.copy(creditsAutoNext = on) } },
 
-            one("stillWatching", "还在看吗", "连播几集后问", com.gugugaga.app.player.PLAYBACK_STILL_WATCHING_CHOICES.map { it to (if (it == 0) "关" else "$it 集") }, com.gugugaga.app.player.PlaybackSettings.of(settings).stillWatchingAfter, "ASK") { put(com.gugugaga.app.player.PLAYBACK_STILL_WATCHING_KEY, JsonPrimitive(it)) },
+            one("stillWatching", "连播提醒", "连播指定集数后询问", com.gugugaga.app.player.PLAYBACK_STILL_WATCHING_CHOICES.map { it to (if (it == 0) "关" else "$it 集") }, com.gugugaga.app.player.PlaybackSettings.of(settings).stillWatchingAfter, "ASK") { put(com.gugugaga.app.player.PLAYBACK_STILL_WATCHING_KEY, JsonPrimitive(it)) },
             TvHead("片头片尾", "INTRO & CREDITS"),
             one("skipMarkers", "跳过片头 / 片尾", null, listOf("off" to "关闭", "button" to "显示按钮", "auto" to "自动跳过"), p.skipMarkers, "SKIP") { put("skipMarkers", JsonPrimitive(it)) },
 
-            TvToggle("onlineMarkers", "在线片头片尾", "没有标记时在线查", com.gugugaga.app.player.PlaybackSettings.of(settings).onlineMarkers) { put("onlineMarkers", JsonPrimitive(it)) },
+            TvToggle("onlineMarkers", "在线片头片尾", "无标记时在线查询", com.gugugaga.app.player.PlaybackSettings.of(settings).onlineMarkers) { put("onlineMarkers", JsonPrimitive(it)) },
             TvHead("快进与倍速", "SEEK & SPEED"),
             one("seekStep", "快进 / 快退步长", null, SEEK_STEP_CHOICES_SEC.map { it to "$it 秒" }, p.seekStepSec, "STEP") { put("seekStepSec", JsonPrimitive(it)) },
             steps("defaultRate", "默认倍速", null, RATE_CHOICES, p.defaultRate, ::scaleText, "SPEED") { put("defaultRate", num(it)) },
@@ -357,7 +356,7 @@ fun tvSettingRows(
         val p = settings.playbackPrefs
         fun put(key: String, v: JsonElement) = g.settings.patch("playback", key to v)
         val android = g.deps.uiMode != UiMode.Desktop
-        val engines = engineChoices(android)
+        val engines = com.gugaart.ui.screens.settings.settingsEngineChoices(android, mac = false)
         listOf(
             TvHead("画面", "PICTURE"),
             TvChoice(
@@ -389,14 +388,14 @@ fun tvSettingRows(
         val effSubLangs = effectiveSubtitleLangs(p.subtitleLangs, prefs.subLangsSeeded)
         val subKeys = keysFromCodes(GUGA_SUBTITLE_LANGS, effSubLangs)
         listOf(
-            TvHead("挑字幕", "PICKING"),
-            one("subtitleDefault", "开播字幕", null, SubtitleDefault.entries.map { it to it.label }, prefs.subtitleDefault, "DEFAULT") { v -> store.update { it.copy(subtitleDefault = v) } },
+            TvHead("字幕选择", "SELECTION"),
+            one("subtitleDefault", "默认字幕", null, SubtitleDefault.entries.map { it to it.label }, prefs.subtitleDefault, "DEFAULT") { v -> store.update { it.copy(subtitleDefault = v) } },
             TvChoice(
                 "subtitleLangs",
                 "首选字幕语言",
-                if (subKeys.isEmpty()) "仅按默认轨" else subKeys.mapNotNull { k -> GUGA_SUBTITLE_LANGS.firstOrNull { it.key == k }?.label }.joinToString(" → "),
+                if (subKeys.isEmpty()) "仅按默认轨" else subKeys.mapNotNull { k -> GUGA_SUBTITLE_LANGS.firstOrNull { it.key == k }?.label }.joinToString(" › "),
                 if (subKeys.isEmpty()) "无" else "${subKeys.size} 种",
-                GUGA_SUBTITLE_LANGS.map { o -> TvPick(o.label, subKeys.indexOf(o.key).takeIf { it >= 0 }?.let { "第 ${it + 1} 优先" }) },
+                GUGA_SUBTITLE_LANGS.map { o -> TvPick(o.label, subKeys.indexOf(o.key).takeIf { it >= 0 }?.let { "第 ${it + 1} 位" }) },
                 GUGA_SUBTITLE_LANGS.indices.filter { GUGA_SUBTITLE_LANGS[it].key in subKeys }.toSet(),
                 "SUBTITLES",
                 multi = true,
@@ -432,14 +431,14 @@ fun tvSettingRows(
             steps("dm-fontScale", "字号", null, stepValues(0.5, 2.0, 0.05), r.fontScale, ::scaleText, "SIZE") { render("fontScale", num(it)) },
             steps("dm-speed", "滚动速度", null, stepValues(0.5, 2.0, 0.05), r.speed, ::scaleText, "SPEED") { render("speed", num(it)) },
             TvChoice(
-                "dm-area", "显示区域", if (areaChoice(r.area) == null) "现在是 ${percentText(r.area)}" else null, AREA_CHOICES.firstOrNull { it.first == areaChoice(r.area) }?.second ?: percentText(r.area),
+                "dm-area", "显示区域", if (areaChoice(r.area) == null) "当前 ${percentText(r.area)}" else null, AREA_CHOICES.firstOrNull { it.first == areaChoice(r.area) }?.second ?: percentText(r.area),
                 AREA_CHOICES.map { TvPick(it.second) }, setOf(AREA_CHOICES.indexOfFirst { it.first == areaChoice(r.area) }).filter { it >= 0 }.toSet(), "AREA",
             ) { render("area", num(AREA_CHOICES[it].first)) },
             TvToggle("dm-scroll", "滚动弹幕", null, r.scroll) { mode("scroll", it) },
             TvToggle("dm-top", "顶部弹幕", null, r.top) { mode("top", it) },
             TvToggle("dm-bottom", "底部弹幕", null, r.bottom) { mode("bottom", it) },
 
-            *(if (com.gugaart.ui.player.PersonMasking.segmenter != null) arrayOf(TvToggle("dm-people", "避开人物", "弹幕不压在人身上；4K 片子带不动时会自己停下", prefs.danmakuAvoidPeople) { on ->
+            *(if (com.gugaart.ui.player.PersonMasking.segmenter != null) arrayOf(TvToggle("dm-people", "避开人物", "弹幕不遮挡人物；设备性能不足时自动暂停", prefs.danmakuAvoidPeople) { on ->
                 if (on) com.gugaart.ui.player.framePace.retry()
                 store.update { it.copy(danmakuAvoidPeople = on) }
             }) else emptyArray()),
@@ -448,7 +447,7 @@ fun tvSettingRows(
             fonts?.danmaku?.let { list ->
                 TvChoice("dm-font", "字体", null, list.currentLabel(), list.map { TvPick(it.label, it.note) }, list.indices.filter { list[it].selected }.toSet(), "FONT") { list[it].pick() }
             } ?: one("dm-font", "字体", null, DanmakuFont.entries.map { it to it.label }, r.font, "FONT") { render("font", JsonPrimitive(it.id)) },
-            TvAction("dm-reset", "恢复默认的弹幕显示", null, "恢复默认", confirm = "再按一次确定：恢复默认") { put("render", DEFAULT_DANMAKU_RENDER_JSON) },
+            TvAction("dm-reset", "恢复默认弹幕显示设置", null, "恢复默认", confirm = "再按一次确定：恢复默认") { put("render", DEFAULT_DANMAKU_RENDER_JSON) },
             TvHead("匹配", "MATCHING"),
             TvToggle("autoMatch", "播放时自动匹配弹幕", null, dm.autoMatch) { put("autoMatch", JsonPrimitive(it)) },
             TvOrder(
@@ -457,24 +456,24 @@ fun tvSettingRows(
                 reset = { put("sourcePriority", jsonStrings(DEFAULT_DANMAKU_SOURCES)) },
             ) { put("sourcePriority", jsonStrings(it)) },
             steps("dm-offset", "时间偏移", null, stepValues(-30.0, 30.0, 0.5), r.offsetMs / 1000.0, { "${if (it > 0) "+" else ""}$it 秒" }, "OFFSET") { render("offsetMs", JsonPrimitive((it * 1000).toInt())) },
-            TvSub(TV_BLOCK_WORDS, "屏蔽词", "带这些词的弹幕不显示", if (r.blockWords.isEmpty()) "没有" else "${r.blockWords.size} 个"),
+            TvSub(TV_BLOCK_WORDS, "屏蔽词", "不显示包含屏蔽词的弹幕", if (r.blockWords.isEmpty()) "无" else "${r.blockWords.size} 个"),
         ) + (if (danmakuServerFirst) emptyList() else servers)
     }
     GugaSection.Appearance -> {
         val ui = settings.uiSettings
         val perf = listOf(PerfPref.Auto to "自动", PerfPref.High to "高", PerfPref.Mid to "中", PerfPref.Low to "低")
         listOf(
-            TvHead("纸面", "PAPER"),
+            TvHead("界面", "INTERFACE"),
             TvToggle("spot", "主题色跟随海报", null, prefs.spotColorFollowsCover) { on -> store.update { it.copy(spotColorFollowsCover = on) } },
             steps("glass", "玻璃强度", null, stepValues(GLASS_STRENGTH_MIN, GLASS_STRENGTH_MAX, 0.1), ui.glassStrength, ::percentText, "GLASS") { g.settings.patch("ui", "glass" to num(it)) },
             one("perf", "材质", null, perf, ui.perf, "MATERIAL") { g.settings.patch("ui", "perf" to JsonPrimitive(it.id)) },
-            one("mascot", "咕咕嘎嘎", null, MascotPref.entries.map { it to it.label }, prefs.mascot, "MASCOT") { m -> store.update { it.copy(mascot = m) } },
+            one("mascot", "吉祥物", null, MascotPref.entries.map { it to it.label }, prefs.mascot, "MASCOT") { m -> store.update { it.copy(mascot = m) } },
             TvHead("首页", "HOME"),
         ) + tvHomeRows(prefs, store) + listOf(
             TvToggle("coverAutoFlip", "封面自动轮播", null, prefs.coverAutoFlip) { on -> store.update { it.copy(coverAutoFlip = on) } },
-            TvToggle("idleHome", "闲置回首页", "10 分钟无操作", prefs.idleHomeFor(g.deps.uiMode)) { on -> store.update { it.copy(idleHome = on) } },
+            TvToggle("idleHome", "闲置返回首页", "10 分钟无操作", prefs.idleHomeFor(g.deps.uiMode)) { on -> store.update { it.copy(idleHome = on) } },
             TvHead("详情页", "DETAIL"),
-            TvToggle("spoilerGuard", "防剧透", "没看过的集不显示简介，分集图打糊", prefs.spoilerGuard) { on -> store.update { it.copy(spoilerGuard = on) } },
+            TvToggle("spoilerGuard", "防剧透", "隐藏未看分集的简介，并模糊分集图", prefs.spoilerGuard) { on -> store.update { it.copy(spoilerGuard = on) } },
         )
     }
     GugaSection.Network -> {
@@ -485,37 +484,37 @@ fun tvSettingRows(
         listOf(
             TvHead("线路", "ROUTE"),
             one("bitrate", "画质上限", "超过时转码", BITRATE_CHOICES_MBPS.map { it to bitrateLabel(it).substringBefore('（') }, p.maxBitrateMbps, "BITRATE") { play("maxBitrateMbps", JsonPrimitive(it)) },
-            TvToggle("multiConnection", "多连接下载", "慢时多开", a.multiConnection) { put("enabled", JsonPrimitive(it)) },
-            TvToggle("cdnPick", "CDN 优选", "慢时换节点", a.cdnPick) { put(com.gugugaga.app.player.ACCEL_CDN_PICK_KEY, JsonPrimitive(it)) },
+            TvToggle("multiConnection", "多连接下载", "低速时增加连接数", a.multiConnection) { put("enabled", JsonPrimitive(it)) },
+            TvToggle("cdnPick", "CDN 优选", "低速时切换节点", a.cdnPick) { put(com.gugugaga.app.player.ACCEL_CDN_PICK_KEY, JsonPrimitive(it)) },
             one("connections", "连接数", null, com.gugugaga.app.player.ACCEL_CONNECTION_CHOICES.map { it to "$it 条" }, a.connections, "CONN") { put(com.gugugaga.app.player.ACCEL_CONNECTIONS_KEY, JsonPrimitive(it)) },
-            one("proxyMode", "线路", null, listOf("auto" to "自动", "direct" to "始终直连", "proxy" to "始终经代理"), a.strmProxyMode, "ROUTE") { put(STRM_PROXY_MODE_KEY, JsonPrimitive(it)) },
+            one("proxyMode", "连接方式", null, listOf("auto" to "自动", "direct" to "始终直连", "proxy" to "始终经代理"), a.strmProxyMode, "ROUTE") { put(STRM_PROXY_MODE_KEY, JsonPrimitive(it)) },
             TvToggle("preferStrm", "优先直连 strm 目标", "跳过 Emby 中转", a.preferStrmTarget) { put("preferStrmTarget", JsonPrimitive(it)) },
             TvHead("缓存", "CACHE"),
 
             one(
-                "cacheMiB", "播放缓存", "重开后生效",
+                "cacheMiB", "播放缓存", "下次播放时生效",
                 com.gugugaga.app.player.PLAYBACK_CACHE_CHOICES.map { it to com.gugugaga.app.player.playbackCacheLabel(it) },
                 com.gugugaga.app.player.PlaybackSettings.of(settings).cacheMiB ?: 0, "CACHE",
             ) { play(com.gugugaga.app.player.PLAYBACK_CACHE_KEY, JsonPrimitive(it)) },
             one(
-                "prebufferSec", "预缓冲", "重开后生效",
+                "prebufferSec", "预缓冲", "下次播放时生效",
                 com.gugugaga.app.player.PLAYBACK_PREBUFFER_CHOICES.map { it to com.gugugaga.app.player.playbackPrebufferLabel(it) },
                 com.gugugaga.app.player.PlaybackSettings.of(settings).prebufferSec ?: 0, "PREBUFFER",
             ) { play(com.gugugaga.app.player.PLAYBACK_PREBUFFER_KEY, JsonPrimitive(it)) },
         ) + (caches?.let(::tvCacheRows) ?: emptyList()) + listOf(
             TvHead("请求头", "HEADERS"),
-            TvText("ua", "User-Agent", "留空 = 内核默认", a.cdnUserAgent, "USER-AGENT", hint = "留空 = 内核默认") { put("cdnUserAgent", JsonPrimitive(it)) },
-            TvText("referer", "Referer", "留空 = 不带", a.cdnReferer, "REFERER", hint = "留空 = 不带") { put("cdnReferer", JsonPrimitive(it)) },
+            TvText("ua", "User-Agent", "留空则使用内核默认值", a.cdnUserAgent, "USER-AGENT", hint = "留空则使用内核默认值") { put("cdnUserAgent", JsonPrimitive(it)) },
+            TvText("referer", "Referer", "留空则不发送", a.cdnReferer, "REFERER", hint = "留空则不发送") { put("cdnReferer", JsonPrimitive(it)) },
         )
     }
     GugaSection.System -> listOfNotNull(
         TvHead("更新", "UPDATE"),
         if (g.updater.enabled) TvAction("about-check", "检查更新", com.gugaart.ui.screens.settings.updateNote(g.deps.appVersion, g.updater.status.value.lastResult), "检查") { com.gugaart.ui.screens.update.UpdateConsent.checkByHand(g) }
-        else TvInfo("about-check", "检查更新", "未开启", "现在是 ${g.deps.appVersion} · 这一版不检查更新"),
+        else TvInfo("about-check", "检查更新", "未开启", "当前版本 ${g.deps.appVersion} · 不支持检查更新"),
     ) + com.gugaart.ui.lock.tvAppLockRows(prefs, store) + (backup?.let {
-        listOf(TvHead("备份与还原", "BACKUP"), TvSub(TV_BACKUP, "WebDAV", "设置、弹幕服务器、Emby 地址", if (it.webdav.complete) "已设置" else "未设置"))
+        listOf(TvHead("备份与恢复", "BACKUP"), TvSub(TV_BACKUP, "WebDAV", "设置、弹幕服务器、Emby 地址", if (it.webdav.complete) "已配置" else "未配置"))
     } ?: emptyList()) + listOf(
-        TvHead("这台设备", "DEVICE"),
+        TvHead("设备信息", "DEVICE"),
 
         TvPanel(TV_LICENSES, "开源许可", "GPL-3.0 · 第三方组件许可证", "查看"),
         TvAction("about-diagnostics", "诊断", null, if (diagOpen) "收起" else "展开") { onToggleDiag() },
@@ -523,11 +522,11 @@ fun tvSettingRows(
         TvInfo("version", "版本", g.deps.appVersion),
         TvInfo("platform", "平台", g.deps.platformLabel),
         TvInfo("device", "设备名称", g.deps.identity.device),
-        TvInfo("deviceId", "设备 ID", g.deps.identity.deviceId.take(8) + "…"),
+        TvInfo("deviceId", "设备 ID", com.gugaart.ui.screens.settings.shownDeviceId(g.deps.identity.deviceId)),
         TvInfo("secure", "令牌存储", g.deps.secureMode()),
         TvInfo("mode", "界面模式", "电视"),
         TvInfo("channel", "更新通道", g.updater.channelLabel),
-        TvAction("cache-queries", "界面数据缓存", if (queriesCleared) "已清理" else null, "清理") {
+        TvAction("cache-queries", "界面数据缓存", if (queriesCleared) "已清除" else null, "清除") {
             g.queries.clear()
             onClearQueries()
         },
@@ -549,12 +548,12 @@ fun tvSubTitle(sub: String): Pair<String, String> = if (sub == TV_BLOCK_WORDS) "
 
 fun tvBlockWordRows(words: List<String>, write: (List<String>) -> Unit): List<TvSetting> =
     listOf(
-        TvText("dm-word-new", "添加屏蔽词", "一次打几个，用逗号分开", "", "MUTED WORDS", hint = "剧透，前方高能", words = true) { typed ->
+        TvText("dm-word-new", "添加屏蔽词", "多个词用逗号分隔", "", "MUTED WORDS", hint = "剧透，前方高能", words = true) { typed ->
             val more = com.gugugaga.app.settings.parseBlockWords(typed).filter { it !in words }.distinct()
             if (more.isNotEmpty()) write(words + more)
         },
     ) + words.mapIndexed { i, w ->
-        TvAction("dm-word-$i", w, null, "删除", confirm = "再按一次确定：删掉") { write(words.filterIndexed { at, _ -> at != i }) }
+        TvAction("dm-word-$i", w, null, "删除", confirm = "再按一次确定：删除") { write(words.filterIndexed { at, _ -> at != i }) }
     }
 
 
@@ -574,11 +573,11 @@ class TvCaches(
 )
 
 private fun tvCacheRows(c: TvCaches): List<TvSetting> {
-    fun size(v: Pair<Int, Long>?, unit: String) = v?.let { (n, b) -> if (n > 0) "已缓存 ${formatBytes(b.toDouble())} · $n $unit" else "没有缓存" }
+    fun size(v: Pair<Int, Long>?, unit: String) = v?.let { (n, b) -> if (n > 0) "已缓存 ${formatBytes(b.toDouble())} · $n $unit" else "暂无缓存" }
     return listOf(
         TvAction("cache-images", "图片缓存", size(c.images, "张"), "清除", run = c.clearImages),
         TvAction("cache-comments", "弹幕缓存", size(c.comments, "集"), "清除", run = c.clearComments),
-        TvAction("cache-search", "搜索历史", if (c.history > 0) "${c.history} 个关键词" else "没有记录", "清除", run = c.clearHistory),
+        TvAction("cache-search", "搜索历史", if (c.history > 0) "${c.history} 个关键词" else "暂无记录", "清空", run = c.clearHistory),
     )
 }
 
@@ -600,14 +599,14 @@ private fun tvDanmakuServerRows(urls: List<String>?, save: (List<String>) -> Uni
     val list = urls.orEmpty()
     val rows = ArrayList<TvSetting>()
     if (list.isEmpty()) {
-        rows += TvText("dm-apiUrl", "弹幕服务器 API 地址", "地址里含令牌", "", "DANMAKU API", hint = "https://…") { save(listOf(it)) }
+        rows += TvText("dm-apiUrl", "弹幕服务器 API 地址", "地址包含令牌", "", "DANMAKU API", hint = "https://…") { save(listOf(it)) }
         return rows
     }
     list.forEachIndexed { i, url ->
         rows += TvText(
             if (i == 0) "dm-apiUrl" else "dm-apiUrl-${i + 1}",
             if (list.size > 1) "弹幕服务器 ${i + 1}" else "弹幕服务器 API 地址",
-            if (i == 0) "地址里含令牌" else "留空 = 删除",
+            if (i == 0) "地址包含令牌" else "留空则删除",
             url, "DANMAKU API", hint = "https://…",
         ) { v -> save(list.toMutableList().also { it[i] = v }) }
     }
@@ -629,22 +628,22 @@ internal fun tvBackupRows(c: com.gugaart.ui.backup.BackupController): List<TvSet
     val rows = ArrayList<TvSetting>()
     val p = c.pending
     if (p != null) {
-        rows += TvAction("bk-apply", "用这份备份覆盖这台设备的设置", com.gugaart.ui.backup.pendingText(p), "还原", confirm = "再按一次确定：覆盖这台设备的设置") { c.apply() }
-        rows += TvAction("bk-cancel", "不还原", null, "取消") { c.cancel() }
+        rows += TvAction("bk-apply", "使用此备份覆盖本设备的设置", com.gugaart.ui.backup.pendingText(p), "恢复", confirm = "再按一次确定：覆盖本设备的设置") { c.apply() }
+        rows += TvAction("bk-cancel", "取消恢复", null, "取消") { c.cancel() }
     }
-    rows += TvText("bk-dav-url", "WebDAV 地址", "存为文件夹里的 gugaart-backup.json", dav.url, "WEBDAV", hint = "https://…") { c.saveWebdav(dav.copy(url = it)) }
+    rows += TvText("bk-dav-url", "WebDAV 地址", "备份文件为所填目录下的 gugaart-backup.json", dav.url, "WEBDAV", hint = "https://…") { c.saveWebdav(dav.copy(url = it)) }
     rows += TvText("bk-dav-user", "WebDAV 用户名", null, dav.user, "USER") { c.saveWebdav(dav.copy(user = it)) }
-    rows += TvText("bk-dav-pass", "WebDAV 密码", "存在系统安全存储里", dav.password, "PASSWORD", secret = true) { c.saveWebdav(dav.copy(password = it)) }
+    rows += TvText("bk-dav-pass", "WebDAV 密码", "保存在系统安全存储中", dav.password, "PASSWORD", secret = true) { c.saveWebdav(dav.copy(password = it)) }
     if (dav.complete) {
         rows += TvAction("bk-dav-up", "备份到 WebDAV", c.message, if (c.busy == "dav-up") "备份中…" else "备份") { if (idle) c.upload() }
-        if (p == null) rows += TvAction("bk-dav-down", "从 WebDAV 还原", null, if (c.busy == "dav-down") "读取中…" else "读取") { if (idle) c.download() }
+        if (p == null) rows += TvAction("bk-dav-down", "从 WebDAV 恢复", null, if (c.busy == "dav-down") "读取中…" else "读取") { if (idle) c.download() }
         rows += TvAction("bk-dav-test", "测试 WebDAV 连接", null, if (c.busy == "dav-test") "测试中…" else "测试") { if (idle) c.testWebdav() }
     } else if (c.message != null) {
         rows += TvInfo("bk-message", "备份", c.message)
     }
     if (c.files != null) {
         rows += TvAction("bk-file-out", "导出到文件", null, "导出") { if (idle) c.exportFile() }
-        rows += TvAction("bk-file-in", "从文件还原", null, "选文件") { if (idle) c.importFile() }
+        rows += TvAction("bk-file-in", "从文件恢复", null, "选择文件") { if (idle) c.importFile() }
     }
     return rows
 }
@@ -680,7 +679,7 @@ internal fun tvTraktRows(t: TvTrakt): List<TvSetting> {
     when (val s = t.state) {
         com.gugaart.ui.trakt.TraktState.Unavailable -> Unit
         com.gugaart.ui.trakt.TraktState.Disconnected -> rows += TvAction("trakt-account", "连接 Trakt", t.message, "连接") { t.connect() }
-        is com.gugaart.ui.trakt.TraktState.Expired -> rows += TvAction("trakt-account", "Trakt 的授权过期了", t.message ?: s.user?.let { "@$it" }, "重新连接") { t.connect() }
+        is com.gugaart.ui.trakt.TraktState.Expired -> rows += TvAction("trakt-account", "Trakt 授权已过期", t.message ?: s.user?.let { "@$it" }, "重新连接") { t.connect() }
         is com.gugaart.ui.trakt.TraktState.Waiting -> rows += TvAction(
             "trakt-account",
             "在手机上打开 ${s.code.verificationUrl.removePrefix("https://")}，输入：${s.code.userCode}",
@@ -689,19 +688,19 @@ internal fun tvTraktRows(t: TvTrakt): List<TvSetting> {
         ) { t.cancel() }
         is com.gugaart.ui.trakt.TraktState.Connected -> {
             rows += TvAction("trakt-account", "已连接 Trakt", s.user?.let { "@$it" }, "断开", confirm = "再按一次确定：断开 Trakt") { t.disconnect() }
-            rows += TvToggle("trakt-scrobble", "看的时候记到 Trakt", t.lastMark, t.prefs.scrobble) { t.setPrefs(t.prefs.copy(scrobble = it)) }
-            rows += TvAction("trakt-sync", "Trakt 看过的同步到 Emby", t.syncMessage ?: "只把未看的标成已看", if (t.syncMessage == "同步中…") "同步中…" else "同步") { if (t.syncMessage != "同步中…") t.sync() }
+            rows += TvToggle("trakt-scrobble", "同步观看进度到 Trakt", t.lastMark, t.prefs.scrobble) { t.setPrefs(t.prefs.copy(scrobble = it)) }
+            rows += TvAction("trakt-sync", "同步 Trakt 已看记录到 Emby", t.syncMessage ?: "仅将未看条目标记为已看", if (t.syncMessage == "同步中…") "同步中…" else "同步") { if (t.syncMessage != "同步中…") t.sync() }
             rows += TvToggle("trakt-autosync", "打开应用时自动同步", null, t.prefs.autoSync) { t.setPrefs(t.prefs.copy(autoSync = it)) }
 
             rows += TvHead("追更日历", "TRAKT CALENDAR")
             val days = t.calendar
             when {
-                days == null -> rows += TvInfo("trakt-cal-loading", "追更日历", "加载中…")
-                days.isEmpty() -> rows += TvInfo("trakt-cal-empty", "追更日历", "两周内没有更新")
+                days == null -> rows += TvInfo("trakt-cal-loading", "追更日历", "正在加载…")
+                days.isEmpty() -> rows += TvInfo("trakt-cal-empty", "追更日历", "两周内暂无更新")
                 else -> for (day in days) for ((i, e) in day.entries.withIndex()) {
                     val line = listOfNotNull(e.season?.let { "第 $it 季" }, e.number?.let { "第 $it 集" }, e.title).joinToString(" · ")
                     val sid = e.seriesId
-                    rows += TvAction("trakt-cal-${day.epochDay}-$i", "${day.label} ${e.time} · ${e.show}", line.ifEmpty { null }, if (sid != null) "打开" else "库里没有") { if (sid != null) t.openSeries(sid) }
+                    rows += TvAction("trakt-cal-${day.epochDay}-$i", "${day.label} ${e.time} · ${e.show}", line.ifEmpty { null }, if (sid != null) "打开" else "未入库") { if (sid != null) t.openSeries(sid) }
                 }
             }
         }
@@ -739,12 +738,12 @@ fun tvSubtitleStyleRows(s: SubStylePrefs, store: GugaSettingsStore, fonts: List<
             "sub-position", "位置", null, s.position.label, SubPosition.entries.map { TvPick(it.label) }, setOf(SubPosition.entries.indexOf(s.position)), "POSITION",
             preview = { i -> s.copy(position = SubPosition.entries[i]) },
         ) { i -> set { it.copy(position = SubPosition.entries[i]) } },
-        TvToggle("sub-overrideAss", "也改 ASS 特效字幕", null, s.overrideAss) { on -> set { it.copy(overrideAss = on) } },
+        TvToggle("sub-overrideAss", "应用于 ASS 特效字幕", null, s.overrideAss) { on -> set { it.copy(overrideAss = on) } },
         TvChoice(
-            "sub-hdrDim", "HDR 片字幕亮度", "只对 HDR 片生效", com.gugaart.ui.data.subHdrText(s.hdrDim),
+            "sub-hdrDim", "HDR 字幕亮度", "仅对 HDR 影片生效", com.gugaart.ui.data.subHdrText(s.hdrDim),
             com.gugaart.ui.data.SUB_HDR_LEVELS.map { TvPick(com.gugaart.ui.data.subHdrText(it)) }, setOf(com.gugaart.ui.data.SUB_HDR_LEVELS.indexOf(s.hdrDim)), "HDR",
         ) { i -> set { it.copy(hdrDim = com.gugaart.ui.data.SUB_HDR_LEVELS[i]) } },
-        TvAction("sub-reset", "恢复默认的字幕样式", null, "恢复默认", confirm = "再按一次确定：恢复默认的字幕样式") { set { SubStylePrefs() } },
+        TvAction("sub-reset", "恢复默认字幕样式", null, "恢复默认", confirm = "再按一次确定：恢复默认字幕样式") { set { SubStylePrefs() } },
     )
 }
 
@@ -752,15 +751,17 @@ fun tvSubtitleStyleRows(s: SubStylePrefs, store: GugaSettingsStore, fonts: List<
 internal fun tvAiRows(g: com.gugugaga.app.AppGraph): List<TvSetting> {
     val c = com.gugaart.ui.subtitle.AiConfigState.config ?: return emptyList()
     fun save(n: com.gugaart.ui.subtitle.AiConfig) {
+        if (!TvAiTest.busy) TvAiTest.message = null
         g.scope.launch { com.gugaart.ui.subtitle.AiConfigState.save(g.deps.secure, n) }
     }
     return listOf(
         TvHead("AI 翻译", "TRANSLATION"),
-        TvText("ai-url", "AI 翻译接口", "OpenAI 兼容；播放器字幕里用", c.url, "AI", hint = "https://api.openai.com/v1") { save(c.copy(url = it)) },
-        TvText("ai-key", "AI 翻译密钥", "存在系统安全存储里", c.key, "KEY", secret = true) { save(c.copy(key = it)) },
+        TvText("ai-url", "AI 翻译接口", "OpenAI 兼容接口，用于播放器字幕", c.url, "AI", hint = "https://api.openai.com/v1") { save(c.copy(url = it)) },
+        TvText("ai-key", "AI 翻译密钥", "保存在系统安全存储中", c.key, "KEY", secret = true) { save(c.copy(key = it)) },
         TvText("ai-model", "AI 翻译模型", null, c.model, "MODEL", hint = "gpt-4o-mini") { save(c.copy(model = it)) },
         TvAction("ai-test", "测试 AI 翻译", TvAiTest.message, if (TvAiTest.busy) "测试中…" else "测试") {
-            if (!TvAiTest.busy && c.complete) {
+            if (!c.complete) TvAiTest.message = tvAiMissing(c)
+            else if (!TvAiTest.busy) {
                 TvAiTest.busy = true
                 g.scope.launch {
                     TvAiTest.message = com.gugaart.ui.screens.settings.testAiConfig(c)
@@ -770,6 +771,10 @@ internal fun tvAiRows(g: com.gugugaga.app.AppGraph): List<TvSetting> {
         },
     )
 }
+
+
+internal fun tvAiMissing(c: com.gugaart.ui.subtitle.AiConfig): String? =
+    listOfNotNull("接口".takeIf { c.url.isBlank() }, "模型".takeIf { c.model.isBlank() }).takeIf { it.isNotEmpty() }?.joinToString("和", "未填写")
 
 
 internal object TvAiTest {

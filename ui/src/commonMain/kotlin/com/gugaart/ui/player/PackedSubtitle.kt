@@ -108,11 +108,11 @@ internal fun DrawPackedSubtitles(play: PlaySession) {
                 val reader = opened?.takeIf { it.first == file }?.second ?: openPatiently(
                     look = { planOf(play, g, play.controller.value)?.let { MkvReader.look(SubtitleSearchBoard.net(), it) } ?: MkvReader.Opening.Other },
                     again = { g.log.add("perf", "内嵌字幕没读回来，第 $it 次") },
-                    givenUp = { play.flash("这条字幕没有读回来，「内核」换成 MPV 就有") },
+                    givenUp = { play.flash("字幕加载失败，可将「内核」切换为 MPV") },
                 ) ?: return@collectLatest
                 opened = file to reader
                 followPacked(reader, track, { play.controller.clock.value.positionMs.toLong() }, { play.controller.value.subtitleDelayMs }) {
-                    play.flash("这条字幕压缩过，EXO 读不出来，「内核」换成 MPV 就有")
+                    play.flash("EXO 不支持此压缩字幕，可将「内核」切换为 MPV")
                 }
             }
         } finally {

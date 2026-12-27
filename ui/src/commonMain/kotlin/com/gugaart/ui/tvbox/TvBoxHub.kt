@@ -223,7 +223,7 @@ object TvBoxHub {
         val using = (before as? TvBoxState.Ready)?.takeIf { readFrom[id] == url }
         if (using == null) states[id] = TvBoxState.Loading
         val told = say && using != null
-        if (told) TvBoxActionState.showToast("正在重新读订阅")
+        if (told) TvBoxActionState.showToast("正在刷新订阅")
         reading[id]?.cancel()
         reading = reading + (id to sc.launch {
             fun wanted() = scope === sc && subs.any { it.id == id && it.configUrl == url }
@@ -235,18 +235,18 @@ object TvBoxHub {
                 shown = (r as? TvBoxLoad.Config)?.config
             }
             val stored = shown != null || states[id] is TvBoxState.Depot
-            var failed = TvBoxState.Failed("读订阅失败")
+            var failed = TvBoxState.Failed("订阅加载失败")
             val fresh: TvBoxLoad? = try {
                 withTimeout(LOAD_TIMEOUT_MS) {
                     patiently { TvBoxConfigLoader.load(url, http) { body, base -> sc.launch { saveLoaded(url, body, base) } } }
                 }
             } catch (e: TimeoutCancellationException) {
                 currentCoroutineContext().ensureActive()
-                failed = TvBoxState.Failed("读订阅超时")
+                failed = TvBoxState.Failed("订阅加载超时")
                 null
             } catch (e: CancellationException) {
                 currentCoroutineContext().ensureActive()
-                failed = TvBoxState.Failed("订阅请求中断")
+                failed = TvBoxState.Failed("订阅加载中断")
                 null
             } catch (e: Exception) {
                 failed = TvBoxState.Failed(failText(e))
@@ -258,13 +258,13 @@ object TvBoxHub {
 
                 fresh == null && stored -> {
                     outdated[id] = true
-                    if (told) TvBoxActionState.showToast("订阅地址连不上，先用上次读到的")
+                    if (told) TvBoxActionState.showToast("订阅刷新失败，已使用缓存")
                 }
                 fresh == null -> states[id] = failed
-                fresh is TvBoxLoad.Config && shown?.let { sameContent(it, fresh.config) } == true -> if (told) TvBoxActionState.showToast("订阅没有变化")
+                fresh is TvBoxLoad.Config && shown?.let { sameContent(it, fresh.config) } == true -> if (told) TvBoxActionState.showToast("订阅无更新")
                 else -> {
                     show(id, url, fresh)
-                    if (told) TvBoxActionState.showToast("订阅更新好了")
+                    if (told) TvBoxActionState.showToast("订阅已更新")
                 }
             }
             if (fresh != null) outdated.remove(id)
@@ -445,16 +445,16 @@ object TvBoxHub {
         return read()
     }
 
-    private const val UNREADABLE = "读不懂这个订阅"
+    private const val UNREADABLE = "无法解析此订阅"
 
     private fun failText(e: Exception): String {
 
         val m = e.message.orEmpty().replace(ADDRESS, "")
         return when {
-            m.contains("timeout", true) || m.contains("timed out", true) -> "连不上订阅地址（超时）"
+            m.contains("timeout", true) || m.contains("timed out", true) -> "订阅地址连接超时"
             m.contains("json", true) || m.contains("decode", true) || m.contains("解析") -> UNREADABLE
 
-            else -> "订阅地址打不开"
+            else -> "无法打开订阅地址"
         }
     }
 
@@ -526,7 +526,7 @@ object TvBoxSpiderSwitch {
 
     fun note(sites: List<TvBoxSite>): String? {
         val n = sites.count { it.kind == com.gugaart.tvbox.TvBoxSiteKind.SpiderJar }
-        return if (n == 0) null else "$n 个是爬虫"
+        return if (n == 0) null else "$n 个爬虫站点"
     }
 
 

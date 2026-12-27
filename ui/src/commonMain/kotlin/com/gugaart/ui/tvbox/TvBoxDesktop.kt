@@ -64,6 +64,7 @@ import com.gugaart.ui.components.HatchPlate
 import com.gugaart.ui.components.LoadingView
 import com.gugaart.ui.components.StateView
 import com.gugaart.ui.components.TitleSwap
+import com.gugaart.ui.components.rememberFrontRow
 import com.gugaart.ui.components.rememberLogoSwap
 import com.gugaart.ui.components.typingTarget
 import com.gugaart.ui.data.Framing
@@ -118,7 +119,7 @@ fun kindLabel(k: TvBoxSiteKind): String = when (k) {
     TvBoxSiteKind.CmsXml, TvBoxSiteKind.CmsJson -> "采集站"
     TvBoxSiteKind.Remote -> "远程站"
     TvBoxSiteKind.PanSearch -> "盘搜"
-    TvBoxSiteKind.MyDrive -> "我的云盘"
+    TvBoxSiteKind.MyDrive -> "我的网盘"
     TvBoxSiteKind.SpiderJar -> "爬虫"
     TvBoxSiteKind.SpiderJs -> "JS 爬虫"
     TvBoxSiteKind.SpiderPy -> "Python 爬虫"
@@ -128,11 +129,11 @@ fun kindLabel(k: TvBoxSiteKind): String = when (k) {
 
 fun unsupportedNote(site: TvBoxSite): String? = when {
     site.usableHere() -> null
-    site.kind == TvBoxSiteKind.SpiderJar && com.gugaart.tvbox.TvBoxSpiders.supported -> "打开上面的爬虫开关"
-    site.kind == TvBoxSiteKind.SpiderJar -> "要在安卓上用"
-    site.kind == TvBoxSiteKind.SpiderJs -> "以后支持"
-    site.kind == TvBoxSiteKind.SpiderPy -> "这台用不了"
-    else -> "这台用不了"
+    site.kind == TvBoxSiteKind.SpiderJar && com.gugaart.tvbox.TvBoxSpiders.supported -> "需开启爬虫"
+    site.kind == TvBoxSiteKind.SpiderJar -> "仅支持 Android"
+    site.kind == TvBoxSiteKind.SpiderJs -> "暂不支持"
+    site.kind == TvBoxSiteKind.SpiderPy -> "暂不支持"
+    else -> "本设备不支持"
 }
 
 private val PANEL_REM = 0.5f
@@ -149,7 +150,7 @@ fun TvBoxDesktopHome(today: Today) {
         }
         is TvBoxState.Failed -> DesktopPage(Modifier.testTag("tvbox-home-failed")) {
             DeskPageHead(sub.name, "TVBOX")
-            StateView("tvbox-failed", "摊手", "订阅没读出来", st.reason, action = "再试一次", onAction = { TvBoxHub.load(sub.id, force = true) })
+            StateView("tvbox-failed", "摊手", "订阅加载失败", st.reason, action = "重试", onAction = { TvBoxHub.load(sub.id, force = true) })
         }
         is TvBoxState.Depot -> TvBoxDepotPicker(sub, st)
         is TvBoxState.Ready -> TvBoxSiteWall(sub, st.config, today)
@@ -161,13 +162,13 @@ fun TvBoxDesktopHome(today: Today) {
 private fun TvBoxDepotPicker(sub: TvBoxSub, st: TvBoxState.Depot) {
     val colors = Guga.colors
     DesktopPage(Modifier.testTag("tvbox-depot")) {
-        DeskPageHead(sub.name, "DEPOT", count = st.entries.size.toString(), unit = "仓", note = "多仓订阅")
+        DeskPageHead(sub.name, "DEPOT", count = st.entries.size.toString(), unit = "个", note = "多仓订阅")
         Column(Modifier.padding(horizontal = Guga.dimens.margin)) {
             for ((i, e) in st.entries.withIndex()) {
                 TvRow(Rules.episodeNo(i + 1), e.name, null, onClick = { TvBoxHub.pickDepot(sub.id, e.url) })
             }
         }
-        if (st.entries.isEmpty()) StateView("tvbox-depot-empty", "摊手", "这个多仓里一仓也没有", null)
+        if (st.entries.isEmpty()) StateView("tvbox-depot-empty", "摊手", "多仓订阅为空", null)
         Spacer(Modifier.height(Guga.rem(2f)))
     }
 }
@@ -216,8 +217,8 @@ private fun TvBoxSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
         DesktopPage(Modifier.testTag("tvbox-no-site")) {
             DeskPageHead(sub.name, "TVBOX", count = config.sites.size.toString(), unit = "个站点")
             val canSearch = TvBoxHub.searchable(config).isNotEmpty()
-            if (canSearch) StateView("tvbox-search-only", "举笔", "这个订阅在这台上只能搜", "站点要在安卓上用", action = "去搜索", onAction = { graph.nav.navigate(Route.Search()) })
-            else StateView("tvbox-no-site", "摊手", "这个订阅里没有这台能用的站点", "${config.sites.size} 个站点都要在安卓上用")
+            if (canSearch) StateView("tvbox-search-only", "举笔", "此订阅当前仅支持搜索", "浏览站点需使用 Android 设备", action = "搜索", onAction = { graph.nav.navigate(Route.Search()) })
+            else StateView("tvbox-no-site", "摊手", "此订阅没有可用站点", "${config.sites.size} 个站点均不支持本设备")
         }
         return
     }
@@ -229,11 +230,11 @@ private fun TvBoxSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
         homeError = null
         home = null
         home = try {
-            withTimeoutOrNull(TvBoxHub.HOME_WAIT_MS) { source?.home() } ?: run { homeError = "站点没有回应"; null }
+            withTimeoutOrNull(TvBoxHub.HOME_WAIT_MS) { source?.home() } ?: run { homeError = "站点无响应"; null }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            homeError = tvboxPlainError(e.message, "站点出错了")
+            homeError = tvboxPlainError(e.message, "站点访问失败")
             null
         }
     }
@@ -291,7 +292,7 @@ private fun TvBoxSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                into.error = "这一页没取到"
+                into.error = "此页加载失败"
             } finally {
                 into.loading = false
             }
@@ -389,8 +390,8 @@ private fun TvBoxSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
 
         if ((tid.isEmpty() || tid == firstHome) && recent.isNotEmpty()) item("recent") {
             Column(Modifier.padding(bottom = Guga.rem(2.4f))) {
-                BasicText("接着看", Modifier.padding(horizontal = dimens.margin).padding(bottom = Guga.rem(1.2f)), style = Guga.song(rsp(1.8f), FontWeight.Black, letterSpacing = 0.08.em))
-                LazyRow(Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(dimens.gutter)) {
+                BasicText("继续观看", Modifier.padding(horizontal = dimens.margin).padding(bottom = Guga.rem(1.2f)), style = Guga.song(rsp(1.8f), FontWeight.Black, letterSpacing = 0.08.em))
+                LazyRow(Modifier.fillMaxWidth(), rememberFrontRow(recent.map { it.item }), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(dimens.gutter)) {
                     items(recent, key = { it.item }) { w ->
                         TvPoster(w.name, w.pic, tvboxSeenWords(w), Guga.rem(14f)) {
                             w.route?.let { graph.nav.navigate(it) }
@@ -401,12 +402,12 @@ private fun TvBoxSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
         }
         when {
             h == null && homeError != null -> item("err") {
-                StateView("tvbox-home-error", "摊手", "这个站点没打开", homeError, action = "再试一次", onAction = { homeTry++ })
+                StateView("tvbox-home-error", "摊手", "站点加载失败", homeError, action = "重试", onAction = { homeTry++ })
             }
             h == null || firstRoot || waiting && shown.isEmpty() -> item("loading") { LoadingView(seed = today.day) }
             shown.isEmpty() && !pages.loading && (want.isEmpty() || !pages.more) -> item("empty") {
-                if (sided && pages.seen.isNotEmpty()) StateView("tvbox-empty", "摊手", "这里没有${region.label}的片子", "上面可以换到${region.other.label}", action = "看${region.other.label}", onAction = { TvBoxRegionPick.pick(region.other) })
-                else StateView("tvbox-empty", "摊手", if (tid.isEmpty()) "这个站点首页没有推荐" else "这一类没有片子", null)
+                if (sided && pages.seen.isNotEmpty()) StateView("tvbox-empty", "摊手", "暂无${region.label}影片", "可在上方切换到${region.other.label}", action = "查看${region.other.label}影片", onAction = { TvBoxRegionPick.pick(region.other) })
+                else StateView("tvbox-empty", "摊手", if (tid.isEmpty()) "站点首页暂无推荐" else "此分类暂无影片", null)
             }
             else -> {
                 items(rows.size, key = { i -> "r$i" }) { i ->
@@ -443,10 +444,10 @@ private fun TvBoxSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
                 item("foot") {
                     val note = when {
                         waiting -> null
-                        pages.loading -> "正在取第 ${pages.page + 1} 页"
+                        pages.loading -> "正在加载第 ${pages.page + 1} 页"
                         pages.error != null -> pages.error!!
-                        want.isNotEmpty() && pages.more -> "往下滚接着取 · 第 ${pages.page} / ${pages.pageCount} 页"
-                        tid.isNotEmpty() -> "一共 ${pages.items.size} 部"
+                        want.isNotEmpty() && pages.more -> "滚动加载更多 · 第 ${pages.page} / ${pages.pageCount} 页"
+                        tid.isNotEmpty() -> "共 ${pages.items.size} 部"
                         else -> null
                     }
                     if (note != null) {
@@ -559,12 +560,12 @@ fun TvBoxDesktopSites(today: Today) {
     DesktopPage(Modifier.testTag("tvbox-sites")) {
         val sites = config?.sites.orEmpty()
         val run = sites.count { it.usableHere() }
-        DeskPageHead("站点", "SITES", count = sites.size.takeIf { it > 0 }?.toString(), unit = if (sites.isNotEmpty()) "个" else null, note = if (sites.isNotEmpty()) "这台能用 $run 个" else null) {
-            DeskChip("重新读订阅", { TvBoxHub.load(sub.id, force = true) }, icon = GuguIcon.RotateCw, tag = "tvbox-reload")
+        DeskPageHead("站点", "SITES", count = sites.size.takeIf { it > 0 }?.toString(), unit = if (sites.isNotEmpty()) "个" else null, note = if (sites.isNotEmpty()) "可用 $run 个" else null) {
+            DeskChip("刷新订阅", { TvBoxHub.load(sub.id, force = true) }, icon = GuguIcon.RotateCw, tag = "tvbox-reload")
         }
         when (val st = TvBoxHub.states[sub.id]) {
             null, TvBoxState.Loading -> LoadingView(seed = today.day)
-            is TvBoxState.Failed -> StateView("tvbox-failed", "摊手", "订阅没读出来", st.reason, action = "再试一次", onAction = { TvBoxHub.load(sub.id, force = true) })
+            is TvBoxState.Failed -> StateView("tvbox-failed", "摊手", "订阅加载失败", st.reason, action = "重试", onAction = { TvBoxHub.load(sub.id, force = true) })
             is TvBoxState.Depot -> StateView("tvbox-depot-hint", "举笔", "多仓订阅", null)
             is TvBoxState.Ready -> Column(Modifier.padding(horizontal = Guga.dimens.margin)) {
 
@@ -574,10 +575,10 @@ fun TvBoxDesktopSites(today: Today) {
                     val why = unsupportedNote(s)
                     val graph = LocalGraph.current
                     val note = listOfNotNull(kindLabel(s.kind), why ?: when {
-                        s.kind == TvBoxSiteKind.PanSearch -> "在搜索里用"
-                        s.kind == TvBoxSiteKind.MyDrive -> "就是下面的网盘"
-                        s.key == current -> "正在用"
-                        else -> "这台能用"
+                        s.kind == TvBoxSiteKind.PanSearch -> "用于搜索"
+                        s.kind == TvBoxSiteKind.MyDrive -> "使用下方网盘"
+                        s.key == current -> "使用中"
+                        else -> "可用"
                     }).joinToString(" · ")
                     TvRow(Rules.episodeNo(i + 1), s.name, note, dim = why != null, noteSpot = why == null, onClick = when {
                         why != null || s.kind == TvBoxSiteKind.MyDrive -> null
@@ -629,18 +630,18 @@ fun TvBoxDesktopDetail(ref: TvBoxRef, today: Today) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = tvboxPlainError(e.message, "站点出错了")
+            error = tvboxPlainError(e.message, "站点访问失败")
             null
         }
     }
     val d = detail
     if (d == null) {
         DesktopPage(Modifier.testTag("tvbox-detail-loading")) {
-            if (error != null) StateView("tvbox-detail-error", "摊手", "这部片没打开", error, action = "再试一次", onAction = { attempt++ })
+            if (error != null) StateView("tvbox-detail-error", "摊手", "影片加载失败", error, action = "重试", onAction = { attempt++ })
             else {
                 LoadingView(seed = today.day)
                 TvBoxElsewhere.progress(ref)?.let { p ->
-                    BasicText("这个站打不开了，正在别的站找 · 问了 ${p.done} / ${p.total} 个", Modifier.padding(top = Guga.rem(1.2f)), style = Guga.note(rsp(1.3f), colors.dim), maxLines = 1)
+                    BasicText("站点不可用，正在查找其他站点 · ${p.done} / ${p.total}", Modifier.padding(top = Guga.rem(1.2f)), style = Guga.note(rsp(1.3f), colors.dim), maxLines = 1)
                 }
             }
         }
@@ -687,8 +688,8 @@ fun TvBoxDesktopDetail(ref: TvBoxRef, today: Today) {
                     if (eps.isNotEmpty()) {
                         val resume = watch?.takeIf { it.line == line && it.episode in eps.indices }
                         val label = when {
-                            resume != null && eps.size > 1 -> "接着看 " + eps[resume.episode].name
-                            resume != null -> "接着看"
+                            resume != null && eps.size > 1 -> "续看 " + eps[resume.episode].name
+                            resume != null -> "续看"
                             else -> "播放"
                         }
                         DeskButton(label, { play(line, resume?.episode ?: 0) }, icon = GuguIcon.Play)
@@ -697,7 +698,7 @@ fun TvBoxDesktopDetail(ref: TvBoxRef, today: Today) {
                         val on = TvBoxFavorites.has(ref)
                         DeskChip(if (on) "已收藏" else "收藏", { if (!TvBoxFavorites.set(ref, !on)) TvBoxActionState.showToast("收藏失败") }, icon = GuguIcon.Heart, strong = on, tag = "tvbox-detail-fav")
                     }
-                    if (d.lines.isEmpty()) BasicText("站点没给能放的线路", style = Guga.note(rsp(1.3f), colors.faint))
+                    if (d.lines.isEmpty()) BasicText("站点未提供可播放线路", style = Guga.note(rsp(1.3f), colors.faint))
                 }
             }
         }
@@ -781,16 +782,16 @@ fun TvBoxDesktopSearch(q: String?, today: Today) {
         val found = sites.mapNotNull { s -> (hits[s.key] as? SiteHits.Done)?.list?.takeIf { it.isNotEmpty() }?.let { s to it } }
         Row(Modifier.padding(horizontal = dimens.margin).padding(top = Guga.rem(1.4f)), verticalAlignment = Alignment.CenterVertically) {
             val line = when {
-                config == null -> "订阅还没读好"
-                sites.isEmpty() -> "这个订阅里没有这台能搜的站点"
-                term.isBlank() -> "一起搜 ${sites.size} 个站点"
-                done < sites.size -> "正在搜 · 回了 $done / ${sites.size} 个站点"
-                else -> "${sites.size} 个站点搜完 · ${found.size} 个有结果" + (hits.values.count { it == SiteHits.Failed }.takeIf { it > 0 }?.let { " · $it 个没回应" } ?: "")
+                config == null -> "订阅尚未加载"
+                sites.isEmpty() -> "此订阅没有可搜索的站点"
+                term.isBlank() -> "可搜索 ${sites.size} 个站点"
+                done < sites.size -> "正在搜索 · $done / ${sites.size} 个站点"
+                else -> "已搜索 ${sites.size} 个站点 · ${found.size} 个有结果" + (hits.values.count { it == SiteHits.Failed }.takeIf { it > 0 }?.let { " · $it 个无响应" } ?: "")
             }
             BasicText(line, style = Guga.note(rsp(1.25f), colors.faint))
         }
         if (term.isNotBlank() && done == sites.size && found.isEmpty() && sites.isNotEmpty()) {
-            StateView("tvbox-search-none", "摊手", "没搜到「$term」", "换个词，或者到「站点」换一个订阅。")
+            StateView("tvbox-search-none", "摊手", "未找到「$term」", "请更换关键词或切换订阅")
         }
         for ((s, list) in found) {
             Spacer(Modifier.height(Guga.rem(3f)))
@@ -845,7 +846,7 @@ private fun TvSearchField(value: String, onChange: (String) -> Unit, onSubmit: (
     ) {
         com.gugugaga.ds.icons.Icon(GuguIcon.Search, colors.ink, Guga.rem(2.8f))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) BasicText("片名，回车搜所有站点", style = Guga.song(rsp(3.6f), FontWeight.Black, colors.faint), maxLines = 1)
+            if (value.isEmpty()) BasicText("输入片名，搜索全部站点", style = Guga.song(rsp(3.6f), FontWeight.Black, colors.faint), maxLines = 1)
             androidx.compose.foundation.text.BasicTextField(
                 value,
                 onChange,

@@ -54,7 +54,7 @@ internal interface MacEngines {
 
 
 
-    fun bindPipPlayback(controller: com.gugugaga.app.player.PlayController) {}
+    fun bindPipPlayback(play: com.gugaart.ui.player.PlaySession) {}
 
 
     fun pipReport(): Map<String, Any?>? = null

@@ -61,6 +61,7 @@ import com.gugaart.ui.components.progressLine
 import com.gugaart.ui.data.GUGA_SUBTITLE_LANGS
 import com.gugaart.ui.data.SubtitleDefault
 import com.gugaart.ui.data.effectiveSubtitleLangs
+import com.gugaart.ui.data.upstreamText
 import com.gugaart.ui.mascot.Byline
 import com.gugaart.ui.mascot.LocalGugaPrefs
 import com.gugaart.ui.theme.Guga
@@ -131,7 +132,7 @@ internal fun AppearanceSection(pick: String?) {
     val settings by g.settings.state.collectAsState()
     val ui = settings.uiSettings
 
-    SettingGroup("纸面", "PAPER")
+    SettingGroup("界面", "INTERFACE")
     SettingRow("主题色跟随海报", tag = "set-spot") {
         OnOff(prefs.spotColorFollowsCover, { on -> store.update { it.copy(spotColorFollowsCover = on) } })
     }
@@ -157,7 +158,7 @@ internal fun AppearanceSection(pick: String?) {
         startOpen = pick == "perf",
     )
 
-    SettingRow("咕咕嘎嘎", tag = "set-mascot") {
+    SettingRow("吉祥物", tag = "set-mascot") {
         Segmented(com.gugaart.ui.data.MascotPref.entries.map { it to it.label }, prefs.mascot, { m -> store.update { it.copy(mascot = m) } })
     }
 
@@ -166,12 +167,12 @@ internal fun AppearanceSection(pick: String?) {
     SettingRow("封面自动轮播", tag = "set-coverAutoFlip") {
         OnOff(prefs.coverAutoFlip, { on -> store.update { it.copy(coverAutoFlip = on) } })
     }
-    if (Guga.uiMode != UiMode.Phone) SettingRow("闲置回首页", note = "10 分钟无操作", tag = "set-idleHome") {
+    if (Guga.uiMode != UiMode.Phone) SettingRow("闲置返回首页", note = "10 分钟无操作", tag = "set-idleHome") {
         OnOff(prefs.idleHomeFor(g.deps.uiMode), { on -> store.update { it.copy(idleHome = on) } })
     }
 
     SettingGroup("详情页", "DETAIL")
-    SettingRow("防剧透", note = "没看过的集不显示简介，分集图打糊", tag = "set-spoilerGuard") {
+    SettingRow("防剧透", note = "隐藏未看分集的简介，并模糊分集图", tag = "set-spoilerGuard") {
         OnOff(prefs.spoilerGuard, { on -> store.update { it.copy(spoilerGuard = on) } })
     }
 }
@@ -185,7 +186,7 @@ private fun HomeRowsSetting(prefs: GugaPrefs, store: GugaSettingsStore, startOpe
     val order = HomeRows.order(prefs.homeRowOrder, rows)
     val shown = HomeRows.shown(prefs, rows)
     var open by remember { mutableStateOf(startOpen) }
-    SettingRow("首页栏目", note = shown.joinToString(" › ") { HomeRows.LABELS[it] ?: it }.ifEmpty { "都不显示" }, tag = "set-homeRows", onClick = { open = !open }) {
+    SettingRow("首页栏目", note = shown.joinToString(" › ") { HomeRows.LABELS[it] ?: it }.ifEmpty { "全部隐藏" }, tag = "set-homeRows", onClick = { open = !open }) {
         ValueChevron("${shown.size} 栏", open)
     }
     if (!open) return
@@ -203,7 +204,7 @@ private fun HomeRowsSetting(prefs: GugaPrefs, store: GugaSettingsStore, startOpe
         }
         Rule()
     }
-    SettingRow("恢复默认") { ActionWord("恢复", { store.update { it.copy(homeRowOrder = null, homeHidden = emptySet()) } }) }
+    SettingRow("恢复默认栏目") { ActionWord("恢复默认", { store.update { it.copy(homeRowOrder = null, homeHidden = emptySet()) } }) }
 }
 
 
@@ -212,9 +213,9 @@ private fun HomeRowsSetting(prefs: GugaPrefs, store: GugaSettingsStore, startOpe
 
 fun engineChainNote(android: Boolean, mac: Boolean, ios: Boolean = false): String = when {
 
-    ios -> "只有 MPVKit，不自动转码"
+    ios -> "仅 MPVKit，不自动转码"
     android -> "ExoPlayer › VLC › mpv › 服务器转码"
-    mac -> "只有 MPVKit，不自动转码"
+    mac -> "仅 MPVKit，不自动转码"
     else -> "mpv › VLC › 服务器转码"
 }
 
@@ -228,7 +229,7 @@ fun settingsEngineChoices(android: Boolean, mac: Boolean, ios: Boolean = false):
     ios -> engineChoices(com.gugugaga.app.player.PlatformKind.MacOS).filter { it.id != "external" }
     mac -> engineChoices(com.gugugaga.app.player.PlatformKind.MacOS)
     else -> engineChoices(android)
-}
+}.map { it.copy(label = upstreamText(it.label)) }
 
 @Composable
 internal fun PlaybackSection() {
@@ -239,12 +240,12 @@ internal fun PlaybackSection() {
     val gugaStore = rememberGugaStore()
     val gp by gugaStore.prefs.collectAsState()
 
-    SettingGroup("连着看", "AUTOPLAY")
+    SettingGroup("连续播放", "AUTOPLAY")
     SettingRow("自动播放下一集", tag = "set-autoPlayNext") { OnOff(p.autoPlayNext, { put("autoPlayNext", JsonPrimitive(it)) }) }
 
-    SettingRow("片尾自动播下一集", tag = "set-creditsAutoNext") { OnOff(gp.creditsAutoNext, { on -> gugaStore.update { it.copy(creditsAutoNext = on) } }) }
+    SettingRow("片尾自动播放下一集", note = "有片尾标记时，倒计时 10 秒后播放", tag = "set-creditsAutoNext") { OnOff(gp.creditsAutoNext, { on -> gugaStore.update { it.copy(creditsAutoNext = on) } }) }
 
-    SettingRow("还在看吗", note = "连播几集后问", tag = "set-stillWatching") {
+    SettingRow("连播提醒", note = "连播指定集数后询问", tag = "set-stillWatching") {
         Segmented(
             com.gugugaga.app.player.PLAYBACK_STILL_WATCHING_CHOICES.map { it to (if (it == 0) "关" else "$it 集") },
             com.gugugaga.app.player.PlaybackSettings.of(settings).stillWatchingAfter,
@@ -257,7 +258,7 @@ internal fun PlaybackSection() {
         Segmented(listOf("off" to "关闭", "button" to "显示按钮", "auto" to "自动跳过"), p.skipMarkers, { put("skipMarkers", JsonPrimitive(it)) })
     }
 
-    if (p.skipMarkers != "off") SettingRow("在线片头片尾", note = "没有标记时在线查", tag = "set-onlineMarkers") {
+    if (p.skipMarkers != "off") SettingRow("在线片头片尾", note = "无标记时在线查询", tag = "set-onlineMarkers") {
         OnOff(com.gugugaga.app.player.PlaybackSettings.of(settings).onlineMarkers, { put("onlineMarkers", JsonPrimitive(it)) })
     }
 
@@ -357,7 +358,7 @@ internal fun NetworkSection(pick: String?) {
     SettingGroup("线路", "ROUTE")
     PickRow(
         "画质上限",
-        if (p.maxBitrateMbps == 0) "不限" else "${p.maxBitrateMbps} Mbps",
+        if (p.maxBitrateMbps == 0) "不限制" else "${p.maxBitrateMbps} Mbps",
         BITRATE_CHOICES_MBPS.map { PickOption(it, bitrateLabel(it)) },
         listOf(p.maxBitrateMbps),
         { play("maxBitrateMbps", JsonPrimitive(it)) },
@@ -366,18 +367,18 @@ internal fun NetworkSection(pick: String?) {
         startOpen = pick == "bitrate",
     )
 
-    SettingRow("多连接下载", note = "慢时多开", tag = "set-strm-multiConnection") {
+    SettingRow("多连接下载", note = "低速时增加连接数", tag = "set-strm-multiConnection") {
         OnOff(a.multiConnection, { put("enabled", JsonPrimitive(it)) })
     }
 
-    if (a.multiConnection) SettingRow("CDN 优选", note = "慢时换节点", tag = "set-strm-cdnPick") {
+    if (a.multiConnection) SettingRow("CDN 优选", note = "低速时切换节点", tag = "set-strm-cdnPick") {
         OnOff(a.cdnPick, { put(com.gugugaga.app.player.ACCEL_CDN_PICK_KEY, JsonPrimitive(it)) })
     }
 
     if (a.multiConnection) SettingRow("连接数", note = null, tag = "set-strm-connections") {
         Segmented(ACCEL_CONNECTION_CHOICES.map { it to "$it" }, a.connections, { put(ACCEL_CONNECTIONS_KEY, JsonPrimitive(it)) })
     }
-    SettingRow("线路", tag = "set-strm-proxyMode") {
+    SettingRow("连接方式", tag = "set-strm-proxyMode") {
         Segmented(listOf("auto" to "自动", "direct" to "始终直连", "proxy" to "始终经代理"), a.strmProxyMode, { put(STRM_PROXY_MODE_KEY, JsonPrimitive(it)) })
     }
     SettingRow("优先直连 strm 目标", note = "跳过 Emby 中转", tag = "set-strm-preferStrm") {
@@ -394,7 +395,7 @@ internal fun NetworkSection(pick: String?) {
         com.gugugaga.app.player.PLAYBACK_CACHE_CHOICES.map { PickOption(it, com.gugugaga.app.player.playbackCacheLabel(it)) },
         listOf(cacheMiB),
         { play(com.gugugaga.app.player.PLAYBACK_CACHE_KEY, JsonPrimitive(it)) },
-        note = if (android && !ios) "重开后生效" else null,
+        note = if (android && !ios) "下次播放时生效" else null,
         tag = "set-cacheMiB",
         startOpen = pick == "cache",
     )
@@ -406,7 +407,7 @@ internal fun NetworkSection(pick: String?) {
         com.gugugaga.app.player.PLAYBACK_PREBUFFER_CHOICES.map { PickOption(it, com.gugugaga.app.player.playbackPrebufferLabel(it)) },
         listOf(prebufferSec),
         { play(com.gugugaga.app.player.PLAYBACK_PREBUFFER_KEY, JsonPrimitive(it)) },
-        note = if (android && !ios) "重开后生效" else null,
+        note = if (android && !ios) "下次播放时生效" else null,
         tag = "set-prebufferSec",
         startOpen = pick == "prebuffer",
     )
@@ -428,7 +429,7 @@ internal fun NetworkSection(pick: String?) {
     }
     SettingRow(
         "图片缓存",
-        note = images?.let { (n, b) -> if (n > 0) "已缓存 ${formatBytes(b.toDouble())} · $n 张" else "没有缓存" },
+        note = images?.let { (n, b) -> if (n > 0) "已缓存 ${formatBytes(b.toDouble())} · $n 张" else "暂无缓存" },
         tag = "cache-images",
     ) {
         ActionWord("清除", {
@@ -440,7 +441,7 @@ internal fun NetworkSection(pick: String?) {
     }
     SettingRow(
         "弹幕缓存",
-        note = comments?.let { (n, b) -> if (n > 0) "已缓存 ${formatBytes(b.toDouble())} · $n 集" else "没有缓存" },
+        note = comments?.let { (n, b) -> if (n > 0) "已缓存 ${formatBytes(b.toDouble())} · $n 集" else "暂无缓存" },
         tag = "cache-comments",
     ) {
         ActionWord("清除", {
@@ -450,8 +451,8 @@ internal fun NetworkSection(pick: String?) {
             }
         }, enabled = (comments?.first ?: 0) > 0)
     }
-    SettingRow("搜索历史", note = if (historyCount > 0) "$historyCount 个关键词" else "没有记录", tag = "cache-search") {
-        ActionWord("清除", { history.clear(); historyCount = 0 }, enabled = historyCount > 0)
+    SettingRow("搜索历史", note = if (historyCount > 0) "$historyCount 个关键词" else "暂无记录", tag = "cache-search") {
+        ActionWord("清空", { history.clear(); historyCount = 0 }, enabled = historyCount > 0)
     }
 
 
@@ -459,7 +460,7 @@ internal fun NetworkSection(pick: String?) {
         val store = rememberGugaStore()
         val prefs by store.prefs.collectAsState()
         SettingGroup("下载", "DOWNLOADS")
-        SettingRow("只用 Wi-Fi 下载", tag = "set-download-wifi") {
+        SettingRow("仅通过 Wi-Fi 下载", tag = "set-download-wifi") {
             OnOff(prefs.downloadWifiOnly, { on ->
                 store.update { it.copy(downloadWifiOnly = on) }
                 com.gugaart.ui.download.Downloads.setWifiOnly(on)
@@ -468,10 +469,10 @@ internal fun NetworkSection(pick: String?) {
     }
 
     SettingGroup("请求头", "HEADERS")
-    SettingRow("User-Agent", note = "留空 = 内核默认")
-    InputLine(a.cdnUserAgent, { put("cdnUserAgent", JsonPrimitive(it)) }, "未设置", tag = "set-strm-ua")
-    SettingRow("Referer", note = "留空 = 不带")
-    InputLine(a.cdnReferer, { put("cdnReferer", JsonPrimitive(it)) }, "未设置", tag = "set-strm-referer")
+    SettingRow("User-Agent", note = "留空则使用内核默认值")
+    InputLine(a.cdnUserAgent, { put("cdnUserAgent", JsonPrimitive(it)) }, "未配置", tag = "set-strm-ua")
+    SettingRow("Referer", note = "留空则不发送")
+    InputLine(a.cdnReferer, { put("cdnReferer", JsonPrimitive(it)) }, "未配置", tag = "set-strm-referer")
 }
 
 
@@ -490,11 +491,11 @@ internal fun SubsSection(pick: String?) {
     val p = settings.playbackPrefs
     fun put(key: String, v: JsonElement) = g.settings.patch("playback", key to v)
 
-    SettingGroup("挑字幕", "PICKING")
+    SettingGroup("字幕选择", "SELECTION")
     val store = rememberGugaStore()
     val gp by store.prefs.collectAsState()
     PickRow(
-        "开播字幕",
+        "默认字幕",
         gp.subtitleDefault.label,
         SubtitleDefault.entries.map { PickOption(it.id, it.label) },
         listOf(gp.subtitleDefault.id),
@@ -513,7 +514,7 @@ internal fun SubsSection(pick: String?) {
             put("subtitleLangs", jsonStrings(toggledLangs(GUGA_SUBTITLE_LANGS, effSubLangs, it)))
             if (!gp.subLangsSeeded) store.update { prev -> prev.copy(subLangsSeeded = true) }
         },
-        note = if (subKeys.isEmpty()) "仅按默认轨" else subKeys.mapNotNull { k -> GUGA_SUBTITLE_LANGS.firstOrNull { it.key == k }?.label }.joinToString(" → "),
+        note = if (subKeys.isEmpty()) "仅按默认轨" else subKeys.mapNotNull { k -> GUGA_SUBTITLE_LANGS.firstOrNull { it.key == k }?.label }.joinToString(" › "),
         tag = "set-subtitleLangs",
         multi = true,
         startOpen = pick == "sub",
@@ -586,7 +587,7 @@ internal fun DanmakuSection(pick: String?) {
     SettingRow("不透明度", tag = "set-dm-opacity") {
         Stepper(percentText(r.opacity), { render("opacity", num(stepRange(r.opacity, 0.05, 0.1, 1.0, -1))) }, { render("opacity", num(stepRange(r.opacity, 0.05, 0.1, 1.0, 1))) }, canMinus = r.opacity > 0.101, canPlus = r.opacity < 0.999)
     }
-    SettingRow("显示区域", note = areaChoice(r.area).let { if (it == null) "现在是 ${percentText(r.area)}" else null }, tag = "set-dm-area") {
+    SettingRow("显示区域", note = areaChoice(r.area).let { if (it == null) "当前 ${percentText(r.area)}" else null }, tag = "set-dm-area") {
         Segmented(AREA_CHOICES, areaChoice(r.area) ?: -1.0, { render("area", num(it)) })
     }
     SettingRow("同屏上限", tag = "set-dm-maxOnScreen") {
@@ -609,7 +610,7 @@ internal fun DanmakuSection(pick: String?) {
     if (com.gugaart.ui.player.PersonMasking.segmenter != null) {
         val peopleStore = rememberGugaStore()
         val peoplePrefs by peopleStore.prefs.collectAsState()
-        SettingRow("避开人物", note = "弹幕不压在人身上", tag = "set-dm-people") {
+        SettingRow("避开人物", note = "弹幕不遮挡人物", tag = "set-dm-people") {
             OnOff(peoplePrefs.danmakuAvoidPeople, { on ->
                 if (on) com.gugaart.ui.player.framePace.retry()
                 peopleStore.update { it.copy(danmakuAvoidPeople = on) }
@@ -639,7 +640,7 @@ internal fun DanmakuSection(pick: String?) {
     )
     SettingRow("粗细", tag = "set-dm-weight") { Segmented(DanmakuWeight.entries.map { it to it.label }, r.weight, { render("weight", JsonPrimitive(it.id)) }) }
     var blockText by remember { mutableStateOf(r.blockWords.joinToString("，")) }
-    SettingRow("恢复默认的弹幕显示", tag = "set-dm-reset") {
+    SettingRow("恢复默认弹幕显示设置", tag = "set-dm-reset") {
         ActionWord("恢复默认", {
             put("render", DEFAULT_DANMAKU_RENDER_JSON)
             blockText = ""
@@ -667,7 +668,7 @@ internal fun DanmakuSection(pick: String?) {
             }
             Rule()
         }
-        SettingRow("恢复默认顺序") { ActionWord("恢复", { put("sourcePriority", jsonStrings(DEFAULT_DANMAKU_SOURCES)) }) }
+        SettingRow("恢复默认顺序") { ActionWord("恢复默认", { put("sourcePriority", jsonStrings(DEFAULT_DANMAKU_SOURCES)) }) }
     }
     SettingRow("时间偏移", tag = "set-dm-offset") {
         Stepper(
@@ -723,13 +724,13 @@ private fun DanmakuServerRows() {
     }
     if (urls == null || urls.isEmpty()) {
 
-        SecretRow("弹幕服务器 API 地址", "地址里含令牌", urls?.let { "" }, "set-dm-apiUrl", probe = { g.danmaku.probe(it) }, plain = true) { v -> save(listOf(v)) }
+        SecretRow("弹幕服务器 API 地址", "地址包含令牌", urls?.let { "" }, "set-dm-apiUrl", probe = { g.danmaku.probe(it) }, plain = true) { v -> save(listOf(v)) }
         return
     }
     urls.forEachIndexed { i, url ->
         SecretRow(
             if (urls.size > 1) "弹幕服务器 ${i + 1}" else "弹幕服务器 API 地址",
-            if (i == 0) "地址里含令牌" else null,
+            if (i == 0) "地址包含令牌" else null,
             url,
             if (i == 0) "set-dm-apiUrl" else "set-dm-apiUrl-${i + 1}",
             probe = { g.danmaku.probe(it) },
@@ -778,7 +779,7 @@ private fun SecretRow(label: String, note: String?, stored: String?, tag: String
 
                 if (probeState != DanmakuProbeVisual.Testing) { probeState = DanmakuProbeVisual.Idle; probeError = null }
             },
-            if (stored.isNullOrEmpty()) "填在这里" else "",
+            if (stored.isNullOrEmpty()) "请输入" else "",
             Modifier.weight(1f),
             secret = !shown,
             tag = "$tag-input",
@@ -825,10 +826,18 @@ private fun SecretRow(label: String, note: String?, stored: String?, tag: String
     if (verdict != null) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, bottom = 8.dp).testTag("$tag-verdict"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(if (verdict.ok && !verdict.warning) GuguIcon.CircleCheck else GuguIcon.TriangleAlert, if (verdict.ok && !verdict.warning) colors.ink else colors.seal, 14.dp)
-            BasicText(verdict.text, style = Guga.note(Guga.type.caption * 1.04f, colors.ink), maxLines = 2)
+            BasicText(upstreamText(verdict.text), style = Guga.note(Guga.type.caption * 1.04f, colors.ink), maxLines = 2)
         }
     }
 }
+
+
+internal fun shownDeviceId(id: String): String {
+    val end = (if (id.startsWith(DEVICE_ID_LEAD)) DEVICE_ID_LEAD.length else 0) + 8
+    return if (id.length <= end) id else id.take(end) + "…"
+}
+
+private const val DEVICE_ID_LEAD = "gugaart-"
 
 
 
@@ -839,7 +848,16 @@ internal fun AccountSection(pick: String?) {
     val scope = rememberCoroutineScope()
     val session by g.session.session.collectAsState()
     val revision by g.session.revision.collectAsState()
-    val saved by produceState<com.gugugaga.app.session.SavedServers?>(null, revision) { value = g.session.saved() }
+    val saved by produceState<com.gugugaga.app.session.SavedServers?>(null, revision) {
+
+        value = try {
+            g.session.saved()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            value
+        }
+    }
     var confirmOut by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
@@ -897,13 +915,13 @@ internal fun AccountSection(pick: String?) {
     val list = saved
     if (sources && s == null && list?.servers.isNullOrEmpty()) {
         SettingGroup("服务器", "EMBY")
-        SettingRow("Emby 服务器", note = "也看自己的片库", tag = "add-account", onClick = { g.nav.navigate(Route.Login(switch = true)) }) { ValueChevron("登录") }
+        SettingRow("Emby 服务器", note = "连接 Emby 媒体库", tag = "add-account", onClick = { g.nav.navigate(Route.Login(switch = true)) }) { ValueChevron("登录") }
         return
     }
     SettingGroup("已保存", "SAVED")
     when {
         list == null -> BasicText("读取中…", Modifier.padding(vertical = 18.dp), style = Guga.song(Guga.type.caption, color = colors.faint))
-        list.servers.isEmpty() -> BasicText("没有已保存的账号", Modifier.padding(vertical = 18.dp), style = Guga.song(Guga.type.caption, color = colors.faint))
+        list.servers.isEmpty() -> BasicText("暂无已保存的账号", Modifier.padding(vertical = 18.dp), style = Guga.song(Guga.type.caption, color = colors.faint))
         else -> for (server in list.servers) {
             for (account in server.accounts) {
                 val active = list.active?.serverId == server.id && list.active?.userId == account.userId
@@ -914,7 +932,7 @@ internal fun AccountSection(pick: String?) {
                     tag = "saved-$key",
                 ) {
                     when {
-                        active -> ValueText("当前")
+                        active -> ValueText("使用中")
                         failed == key -> ActionWord("重新登录", { g.nav.navigate(Route.Login(switch = true, user = account.userName)) })
                         else -> ActionWord(if (busy == key) "切换中…" else "切换", {
                             scope.launch {
@@ -934,7 +952,7 @@ internal fun AccountSection(pick: String?) {
                 }
             }
 
-            if (server.accounts.isEmpty()) SettingRow(server.name, note = "没有账号", onClick = { g.nav.navigate(Route.Login(switch = true, server = com.gugugaga.core.apiBaseOf(server.address))) }) { ValueChevron("登录") }
+            if (server.accounts.isEmpty()) SettingRow(server.name, note = "暂无账号", onClick = { g.nav.navigate(Route.Login(switch = true, server = com.gugugaga.core.apiBaseOf(server.address))) }) { ValueChevron("登录") }
         }
     }
     SettingRow("添加账号", tag = "add-account", onClick = { g.nav.navigate(Route.Login(switch = true)) }) { ValueChevron(null) }
@@ -954,10 +972,10 @@ private fun SourceRows() {
     val sub = com.gugaart.ui.tvbox.TvBoxHub.active
     SettingGroup("订阅", "SUBSCRIPTION")
     SettingRow(
-        "订阅源", note = "换一份、加一份", tag = "set-source",
+        "订阅源", note = "切换或添加订阅", tag = "set-source",
         onClick = { if (desktop) com.gugaart.ui.desktop.DesktopServerMenu.toggle() else com.gugaart.ui.servers.ServerSheet.show() },
-    ) { ValueChevron(sub?.name ?: "没在用") }
-    if (sub != null) SettingRow("站点", note = "哪些站能用，逐个试", tag = "set-sites", onClick = { g.nav.navigate(Route.Settings(SETTINGS_SITES)) }) {
+    ) { ValueChevron(sub?.name ?: "未使用") }
+    if (sub != null) SettingRow("站点", note = "检测站点可用性", tag = "set-sites", onClick = { g.nav.navigate(Route.Settings(SETTINGS_SITES)) }) {
         ValueChevron(com.gugaart.ui.tvbox.TvBoxHub.config(sub.id)?.sites?.size?.let { "$it 个" })
     }
 }
@@ -970,7 +988,7 @@ private fun TmdbGroup() {
     val secrets by g.secrets.state.collectAsState()
     LaunchedEffect(Unit) { g.secrets.load() }
     SettingGroup("资料", "METADATA")
-    SecretRow("TMDB 令牌", "海报、剧照和分集图用", secrets?.tmdbToken, "set-tmdb") { v -> scope.launch { g.secrets.save(tmdbToken = v) } }
+    SecretRow("TMDB 令牌", "用于获取海报、剧照和分集图", secrets?.tmdbToken, "set-tmdb") { v -> scope.launch { g.secrets.save(tmdbToken = v) } }
 }
 
 
@@ -988,7 +1006,7 @@ internal fun SystemSection(open: String? = null) {
         if (LocalGugaPrefs.current.showMascot) Byline(52.dp, live = false)
         Column(Modifier.padding(start = 14.dp)) {
             BasicText("咕咕嘎嘎", style = Guga.song(type.section, FontWeight.Black, letterSpacing = 0.3.em), maxLines = 1)
-            BasicText("${g.deps.appVersion} · ${if (g.updater.enabled) g.updater.channelLabel else "咕嘎画报 · EMBY"}", Modifier.padding(top = 3.dp), style = Guga.note(type.caption, colors.dim), maxLines = 1)
+            BasicText("${g.deps.appVersion} · ${if (g.updater.enabled) g.updater.channelLabel else "第三方 Emby 客户端"}", Modifier.padding(top = 3.dp), style = Guga.note(type.caption, colors.dim), maxLines = 1)
         }
     }
     Rule()
@@ -997,14 +1015,14 @@ internal fun SystemSection(open: String? = null) {
     if (g.updater.enabled) {
         SettingRow("检查更新", note = updateNote(g.deps.appVersion, status.lastResult), tag = "about-check") { ActionWord("检查", { com.gugaart.ui.screens.update.UpdateConsent.checkByHand(g) }) }
     } else {
-        SettingRow("检查更新", note = "现在是 ${g.deps.appVersion} · 这一版不检查更新", tag = "about-check") { ValueText("未开启") }
+        SettingRow("检查更新", note = "当前版本 ${g.deps.appVersion} · 不支持检查更新", tag = "about-check") { ValueText("未开启") }
     }
 
 
     com.gugaart.ui.lock.AppLockGroup()
     BackupGroup(startOpen = open == SettingsPart.BACKUP)
 
-    SettingGroup("这台设备", "DEVICE")
+    SettingGroup("设备信息", "DEVICE")
 
     SettingRow("开源许可", note = "GPL-3.0 · 第三方组件许可证", tag = "about-licenses", onClick = { g.nav.navigate(Route.Settings(OpenSourceLicenses.KEY)) }) { ValueChevron(null) }
 
@@ -1021,12 +1039,12 @@ internal fun SystemSection(open: String? = null) {
         ) {
             InfoRow("平台", g.deps.platformLabel)
             InfoRow("设备名称", g.deps.identity.device)
-            InfoRow("设备 ID", g.deps.identity.deviceId.take(8) + "…")
+            InfoRow("设备 ID", shownDeviceId(g.deps.identity.deviceId))
             InfoRow("令牌存储", g.deps.secureMode())
             InfoRow("界面模式", when (g.deps.uiMode) { UiMode.Phone -> "手机"; UiMode.Desktop -> "电脑"; UiMode.Tv -> "电视" })
             if (g.updater.enabled) InfoRow("更新通道", g.updater.channelLabel)
-            SettingRow("界面数据缓存", note = if (cleared) "已清理" else null, tag = "cache-queries") {
-                ActionWord("清理", { g.queries.clear(); cleared = true }, enabled = !cleared)
+            SettingRow("界面数据缓存", note = if (cleared) "已清除" else null, tag = "cache-queries") {
+                ActionWord("清除", { g.queries.clear(); cleared = true }, enabled = !cleared)
             }
         }
     }
@@ -1035,8 +1053,8 @@ internal fun SystemSection(open: String? = null) {
     SettingRow("恢复默认设置", tag = "reset-settings") { ActionWord("恢复默认", { confirmReset = true }) }
     if (confirmReset) {
         ConfirmSheet(
-            title = "重置所有设置？",
-            confirm = "重置",
+            title = "恢复默认设置？",
+            confirm = "恢复默认",
             onConfirm = { g.settings.reset(); confirmReset = false },
             onDismiss = { confirmReset = false },
             danger = true,
@@ -1048,4 +1066,4 @@ internal fun SystemSection(open: String? = null) {
 
 
 
-fun updateNote(version: String, lastResult: String): String = listOf("现在是 $version", lastResult).filter { it.isNotEmpty() }.joinToString(" · ")
+fun updateNote(version: String, lastResult: String): String = listOf("当前版本 $version", upstreamText(com.gugaart.ui.update.UpdateStall.current(lastResult, version))).filter { it.isNotEmpty() }.joinToString(" · ")

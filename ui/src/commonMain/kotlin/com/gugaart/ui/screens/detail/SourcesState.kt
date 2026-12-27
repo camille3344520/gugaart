@@ -117,11 +117,11 @@ fun sourceSpecLine(s: PlaySource, caps: AvCaps? = DeviceAv.caps): String {
 
 fun serverMissWord(p: OtherServerProgress): String? = when (p.state) {
     ServerSearchState.Searching -> null
-    ServerSearchState.Found -> "没有这部片".takeIf { p.found == 0 }
-    ServerSearchState.NotFound -> "没有这部片"
-    ServerSearchState.Offline -> "连不上"
-    ServerSearchState.TimedOut -> "无应答"
-    ServerSearchState.NeedsLogin -> "要重新登录"
+    ServerSearchState.Found -> "未找到".takeIf { p.found == 0 }
+    ServerSearchState.NotFound -> "未找到"
+    ServerSearchState.Offline -> "无法连接"
+    ServerSearchState.TimedOut -> "无响应"
+    ServerSearchState.NeedsLogin -> "需重新登录"
 }
 
 
@@ -175,7 +175,7 @@ class SourcesState(
 
     val crossServer: Boolean get() = servers.isNotEmpty() || hasOtherServers
 
-    val sectionTitle: String get() = if (crossServer) "源" else "版本"
+    val sectionTitle: String get() = if (crossServer) "片源" else "版本"
 
     val sectionEnglish: String get() = if (crossServer) "SOURCES" else "VERSIONS"
 
@@ -208,7 +208,7 @@ class SourcesState(
 
     fun rowText(s: PlaySource): SourceRowText {
         val title = sourceTitle(s, caps())
-        val server = if (hasOtherServers) s.serverName.trim().ifEmpty { if (s.kind == SourceKind.OtherServer) "别的服务器" else "本台" } else null
+        val server = if (hasOtherServers) s.serverName.trim().ifEmpty { if (s.kind == SourceKind.OtherServer) "其他服务器" else "当前服务器" } else null
         val h = health[s.serverId]
         return SourceRowText(
             if (server != null) "$server · $title" else title,
@@ -379,7 +379,7 @@ fun SourceTags(row: SourceRowText, size: TextUnit, line: Dp, modifier: Modifier 
     val colors = Guga.colors
     Row(modifier.padding(start = if (leadingGap) gap else 0.dp), horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
         if (row.recommended) OutlineTag("推荐", size, line, if (onInk) GugaColors.SEAL_ON_INK else colors.spot, Modifier.testTag("source-tag-recommended"))
-        if (row.duplicate) OutlineTag("另一份文件", size, line, if (onInk) colors.onInk.copy(alpha = 0.72f) else colors.dim, Modifier.testTag("source-tag-duplicate"))
+        if (row.duplicate) OutlineTag("重复条目", size, line, if (onInk) colors.onInk.copy(alpha = 0.72f) else colors.dim, Modifier.testTag("source-tag-duplicate"))
     }
 }
 

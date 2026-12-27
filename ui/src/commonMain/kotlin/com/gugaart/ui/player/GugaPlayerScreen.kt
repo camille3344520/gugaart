@@ -71,7 +71,7 @@ fun GugaPlayerScreen(route: Route.Play) {
     if (play == null) {
         Box(Modifier.fillMaxSize().background(Guga.colors.paper)) {
             Column(Modifier.fillMaxSize().padding(top = Guga.dimens.statusBar + 50.dp)) {
-                StateView("state-no-player", "摆稿纸", "这台设备上放不了", "没有播放内核", action = "回上一页", onAction = { g.nav.backOrHome() })
+                StateView("state-no-player", "摆稿纸", "本设备无法播放", "无可用播放内核", action = "返回", onAction = { g.nav.backOrHome() })
             }
             BackRow("", solid = true, onBack = { g.nav.backOrHome() })
         }

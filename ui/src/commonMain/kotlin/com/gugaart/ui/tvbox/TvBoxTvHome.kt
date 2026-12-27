@@ -24,9 +24,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -84,10 +82,12 @@ import com.gugaart.ui.tv.TvMenuAction
 import com.gugaart.ui.tv.TvPageHeader
 import com.gugaart.ui.tv.TvRow
 import com.gugaart.ui.tv.TvRowState
+import com.gugaart.ui.tv.TvScrollColumn
 import com.gugaart.ui.tv.TvServerPanel
 import com.gugaart.ui.tv.TvSpec
 import com.gugaart.ui.tv.TvStateView
 import com.gugaart.ui.tv.detail.TvSecHead
+import com.gugaart.ui.tv.moveHomeFocus
 import com.gugaart.ui.tv.rememberTvLitChip
 import com.gugaart.ui.tv.tv
 import com.gugaart.ui.wide.LocalWideNav
@@ -120,6 +120,9 @@ private const val STORED_LATE_MS = 1_000L
 
 private const val STALE_ALPHA = 0.3f
 
+
+private const val RECENT_FRAMES = 60
+
 @Composable
 fun TvBoxTvHome(today: Today) {
     val sub = TvBoxHub.active ?: return
@@ -140,14 +143,14 @@ private fun TvBoxReading(sub: TvBoxSub, state: TvBoxState?, today: Today) {
     if (state is TvBoxState.Failed) {
         Column(Modifier.fillMaxSize()) {
             TvPageHeader(sub.shownName ?: "订阅", "TVBOX", today)
-            TvStateView("tvbox-tv-failed", "摊手", "订阅没读出来", state.reason, action = "再试一次", onAction = { TvBoxHub.load(sub.id, force = true) })
+            TvStateView("tvbox-tv-failed", "摊手", "订阅加载失败", state.reason, action = "重试", onAction = { TvBoxHub.load(sub.id, force = true) })
         }
         return
     }
     val late = rememberLate(true, readingLateMs(sub))
     Column(Modifier.fillMaxSize().testTag("tvbox-tv-loading")) {
         TvPageHeader(if (late) sub.shownName ?: "订阅" else "", "TVBOX", today)
-        if (late) TvStateView("tvbox-tv-loading", "摆稿纸", "正在读订阅", null, action = "换订阅", onAction = { TvServerPanel.show() })
+        if (late) TvStateView("tvbox-tv-loading", "摆稿纸", "正在加载订阅", null, action = "切换订阅", onAction = { TvServerPanel.show() })
     }
 }
 
@@ -157,10 +160,10 @@ private fun TvBoxDepots(sub: TvBoxSub, state: TvBoxState.Depot, today: Today) {
     Column(Modifier.fillMaxSize().testTag("tvbox-tv-depot")) {
         TvPageHeader(sub.shownName ?: "订阅", "DEPOT", today, trailing = "多仓订阅")
         if (state.entries.isEmpty()) {
-            TvStateView("tvbox-tv-depot-empty", "摊手", "多仓里没有订阅", null, action = "换订阅", onAction = { TvServerPanel.show() })
+            TvStateView("tvbox-tv-depot-empty", "摊手", "多仓订阅为空", null, action = "切换订阅", onAction = { TvServerPanel.show() })
         } else {
             val names = remember(state.entries) { TvBoxNames(state.entries.map { it.name }) }
-            Column(Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 24.dp).verticalScroll(rememberScrollState())) {
+            TvScrollColumn(Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 24.dp, bottom = TvSpec.BOTTOM)) {
                 for ((i, e) in state.entries.withIndex()) TvLineRow("depot-$i", Rules.episodeNo(i + 1), names.label(e.name), null, default = i == 0) { TvBoxHub.pickDepot(sub.id, e.url) }
             }
         }
@@ -176,9 +179,9 @@ private fun TvBoxNoSite(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
     Column(Modifier.fillMaxSize().testTag("tvbox-tv-no-site")) {
         TvPageHeader(sub.shownName ?: "订阅", "TVBOX", today)
         when {
-            TvBoxHub.searchable(config).isNotEmpty() -> TvStateView("tvbox-tv-search-only", "举笔", "这个订阅在这台上只能搜", "能逛的站点要打开「站点」页的爬虫开关；网盘搜索能用。", action = "去搜索", onAction = { g.nav.navigate(Route.Search()) })
-            needsSpider -> TvStateView("tvbox-tv-need-spider", "摆稿纸", "这个订阅要运行爬虫", null, action = "打开爬虫", onAction = { com.gugaart.tvbox.TvBoxSpiders.setEnabled(true) })
-            else -> TvStateView("tvbox-tv-no-site", "摊手", "这个订阅里没有这台能用的站点", null, action = "去站点", onAction = { nav.tab = WideTab.Libs })
+            TvBoxHub.searchable(config).isNotEmpty() -> TvStateView("tvbox-tv-search-only", "举笔", "此订阅当前仅支持搜索", "在「站点」页开启爬虫后可浏览站点；网盘搜索可直接使用", action = "搜索", onAction = { g.nav.navigate(Route.Search()) })
+            needsSpider -> TvStateView("tvbox-tv-need-spider", "摆稿纸", "此订阅需开启爬虫", null, action = "开启爬虫", onAction = { com.gugaart.tvbox.TvBoxSpiders.setEnabled(true) })
+            else -> TvStateView("tvbox-tv-no-site", "摊手", "此订阅没有可用站点", null, action = "查看站点", onAction = { nav.tab = WideTab.Libs })
         }
     }
 }
@@ -317,25 +320,25 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
 
     val toSites = { nav.tab = WideTab.Libs }
     val switchable = runnable.count { !tvboxSiteNote(it.name) } > 1
-    val category = trail.names.lastOrNull() ?: h?.categories?.firstOrNull { it.id == tid }?.name ?: if (tid.isEmpty()) "推荐" else "这一类"
+    val category = trail.names.lastOrNull() ?: h?.categories?.firstOrNull { it.id == tid }?.name ?: if (tid.isEmpty()) "推荐" else "此分类"
     var sitesOpen by remember { mutableStateOf(false) }
     val fact: WallView = when {
-        config == null -> if (state is TvBoxState.Failed) WallView.Notice("tvbox-tv-failed", "订阅没读出来", state.reason, { TvBoxHub.load(sub.id, force = true) }, "换订阅", { TvServerPanel.show() }) else WallView.Waiting("正在读", "订阅")
+        config == null -> if (state is TvBoxState.Failed) WallView.Notice("tvbox-tv-failed", "订阅加载失败", state.reason, { TvBoxHub.load(sub.id, force = true) }, "切换订阅", { TvServerPanel.show() }) else WallView.Waiting("正在加载", "订阅")
         want.isEmpty() || firstRoot || h == null && trail.isEmpty -> when {
-            h != null && firstRoot -> WallView.Waiting("正在打开", siteName)
+            h != null && firstRoot -> WallView.Waiting("正在加载", siteName)
             h != null && h.list.isNotEmpty() -> WallView.Wall
-            h != null -> WallView.Notice("tvbox-tv-empty", "${siteName}的首页没有推荐", "从上面挑一个分类看")
-            homeFailed && !homeBusy && homeBlank -> WallView.Notice("tvbox-tv-home-error", "${siteName}的首页是空的", "可能没连上，也可能这个站只能搜", ::fetchHome, "换站", toSites)
-            homeFailed && !homeBusy -> WallView.Notice("tvbox-tv-home-error", "${siteName}没有回应", "推荐和分类都没取到", ::fetchHome, "换站", toSites)
-            else -> WallView.Waiting("正在打开", siteName)
+            h != null -> WallView.Notice("tvbox-tv-empty", "${siteName}首页暂无推荐", "请从上方选择分类")
+            homeFailed && !homeBusy && homeBlank -> WallView.Notice("tvbox-tv-home-error", "${siteName}首页暂无内容", "站点可能无法连接，或仅支持搜索", ::fetchHome, "切换站点", toSites)
+            homeFailed && !homeBusy -> WallView.Notice("tvbox-tv-home-error", "${siteName}无响应", "推荐和分类加载失败", ::fetchHome, "切换站点", toSites)
+            else -> WallView.Waiting("正在加载", siteName)
         }
-        cat.tid != want || cat.shelf == TvBoxShelf.Loading -> if (tid.isEmpty() && !cat.shownHere) WallView.Waiting("正在打开", siteName) else WallView.Waiting("正在取", category)
+        cat.tid != want || cat.shelf == TvBoxShelf.Loading -> if (tid.isEmpty() && !cat.shownHere) WallView.Waiting("正在加载", siteName) else WallView.Waiting("正在加载", category)
 
-        split && cat.siftedOut && cat.shelf == TvBoxShelf.Empty -> WallView.Notice("tvbox-tv-empty", "「$category」里没有${region.label}的片子", "上面可以换到${region.other.label}")
-        cat.shelf == TvBoxShelf.Failed -> WallView.Notice("tvbox-tv-category-error", "${siteName}没有回应", "没取到「$category」", cat::retry, "换站", toSites)
+        split && cat.siftedOut && cat.shelf == TvBoxShelf.Empty -> WallView.Notice("tvbox-tv-empty", "「$category」暂无${region.label}影片", "可在上方切换到${region.other.label}")
+        cat.shelf == TvBoxShelf.Failed -> WallView.Notice("tvbox-tv-category-error", "${siteName}无响应", "「$category」加载失败", cat::retry, "切换站点", toSites)
 
-        cat.shelf == TvBoxShelf.Empty && (drive || site?.kind == TvBoxSiteKind.SpiderJar) -> WallView.Notice("tvbox-tv-empty", "这一类是空的", "可能没连上，也可能真的没有片子", cat::retry, "换站", toSites)
-        cat.shelf == TvBoxShelf.Empty -> WallView.Notice("tvbox-tv-empty", "这一类没有片子", null)
+        cat.shelf == TvBoxShelf.Empty && (drive || site?.kind == TvBoxSiteKind.SpiderJar) -> WallView.Notice("tvbox-tv-empty", "此分类暂无内容", "站点可能无法连接，或没有影片", cat::retry, "切换站点", toSites)
+        cat.shelf == TvBoxShelf.Empty -> WallView.Notice("tvbox-tv-empty", "此分类暂无影片", null)
         else -> WallView.Wall
     }
 
@@ -440,7 +443,9 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
     }
 
     val recentRow = remember { TvRowState() }
-    fun toRecent() = g.focus.request("recent-" + (recent.firstOrNull { it.item == recentRow.leadKey } ?: recent.getOrNull(recentRow.lead) ?: recent.first()).item)
+
+    fun recentKey() = "recent-" + recent[recentRow.standsAt(recent.map { it.item })].item
+    fun toRecent() = g.focus.request(recentKey())
 
     val chips = rememberLazyListState()
     val lit = rememberTvLitChip(chips)
@@ -450,20 +455,34 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
         return lit.go(if (at >= 0) before + (if (firstHome == null) 1 else 0) + at else if (firstHome == null) before else -1, chipKey)
     }
 
+    var wallTop by remember { mutableIntStateOf(0) }
+
+    fun waitForRecent(): Boolean {
+        val presses = g.focus.keyPresses
+        wallTop++
+        scope.launch {
+            repeat(RECENT_FRAMES) {
+                if (g.focus.keyPresses != presses || toRecent()) return@launch
+                withFrameNanos { }
+            }
+        }
+        return true
+    }
+
     fun forget(w: TvBoxWatch) {
         val i = recent.indexOfFirst { it.item == w.item }
         val next = recent.getOrNull(i + 1) ?: recent.getOrNull(i - 1)
         TvBoxHistory.remove(w.item)
         scope.launch {
             repeat(20) {
-                if (if (next != null) g.focus.request("recent-" + next.item) else toLit()) return@launch
+
+                if (!g.focus.isAttached("recent-" + w.item) && (if (next != null) g.focus.request("recent-" + next.item) else toLit())) return@launch
                 withFrameNanos { }
             }
         }
     }
 
 
-    var wallTop by remember { mutableIntStateOf(0) }
     val inWall = wallFocused && g.focus.lastFocusedKey?.startsWith("tvb-") == true
     TvBack(!trail.isEmpty || inWall || !atHome(tid)) {
         when {
@@ -492,7 +511,7 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
                 Modifier.fillMaxWidth().padding(top = CHIPS_TOP).onPreviewKeyEvent { e ->
 
                     e.key == Key.DirectionDown && e.type == KeyEventType.KeyDown && when {
-                        withRecent -> toRecent()
+                        withRecent -> toRecent() || waitForRecent()
 
                         view is WallView.Notice && view.retry != null -> g.focus.request(view.tag + "-action")
                         else -> false
@@ -509,7 +528,7 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
                 val line = waiting && wall != null && late
                 if (switchable) item("switch") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TvChip("换站", false, { sitesOpen = true }, key = SWITCH_KEY, trailing = runnable.count { !tvboxSiteNote(it.name) }.toString())
+                        TvChip("切换站点", false, { sitesOpen = true }, key = SWITCH_KEY, trailing = runnable.count { !tvboxSiteNote(it.name) }.toString())
                         Box(Modifier.padding(start = 14.dp).size(1.5.dp, 30.dp).background(Guga.colors.line))
                     }
                 }
@@ -586,13 +605,13 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
                     }
                     val head: (@Composable () -> Unit)? = when {
                         withRecent -> ({
-                            TvBoxHomeHead(recent, category.takeIf { tid.isNotEmpty() } ?: "推荐", recentRow, ::toLit, ::resume) { w, t ->
+                            TvBoxHomeHead(recent, category.takeIf { tid.isNotEmpty() } ?: "推荐", recentRow, ::toLit, { from, to -> moveHomeFocus(g, "recent-$from", "recent-${to.item}") }, ::resume) { w, t ->
                                 TvLongPressMenu.openOnly(
                                     t,
                                     listOf(
                                         TvMenuAction("detail", "查看详情", GuguIcon.Info) { g.nav.navigate(Route.Item(w.item)) },
                                         TvMenuAction("restart", "从头播放", GuguIcon.Play) { w.playRef?.let { g.nav.navigate(Route.Play(it.routeId, startMs = 0L)) } },
-                                        TvMenuAction("forget", "从记录移除", GuguIcon.X) { forget(w) },
+                                        TvMenuAction("forget", "从观看记录移除", GuguIcon.X) { forget(w) },
                                     ),
                                 )
                             }
@@ -603,7 +622,7 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
                     TvBoxWall(
                         wall?.titles.orEmpty(), wall?.remarks.orEmpty(), onNearEnd = { if (wall != null && !waiting) cat.more() }, defaultFirst = !withRecent && !waiting,
                         tail = if (tailShown) ({ TvWallTail(cat.moreBusy, cat::retry) }) else null, onOpen = openVod,
-                        header = head, up = { if (withRecent) null else if (g.focus.isAttached(chipKey) || !toLit()) chipKey else TV_GRID_HANDED },
+                        header = head, up = { if (withRecent) recentKey() else if (g.focus.isAttached(chipKey) || !toLit()) chipKey else TV_GRID_HANDED },
                         wall = siteKey + "|" + wallTid, board = board, toTop = wallTop, dim = { if (wall != null) fade.value else 1f },
                     )
                 }
@@ -636,7 +655,7 @@ private fun atRoot(want: String, h: TvHome?, cats: List<com.gugaart.tvbox.TvCate
 @Composable
 internal fun TvRegionChip(region: TvBoxRegion, onSwitch: () -> Unit) {
     val colors = Guga.colors
-    TvFocusable(onSwitch, Modifier.testTag("tv-region"), TvFocusKind.Chip, REGION_KEY, false, "现在看${region.label}，按确定看${region.other.label}") { focused ->
+    TvFocusable(onSwitch, Modifier.testTag("tv-region"), TvFocusKind.Chip, REGION_KEY, false, "当前${region.label}，按确定键切换到${region.other.label}") { focused ->
         Row(
             Modifier.then(if (focused) Modifier else Modifier.border(1.5.dp, colors.faint)).height(52.dp).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -700,7 +719,7 @@ internal fun rememberLate(on: Boolean, ms: Long): Boolean {
 
 
 @Composable
-private fun TvBoxHomeHead(recent: List<TvBoxWatch>, wall: String, row: TvRowState, up: () -> Boolean, onPlay: (TvBoxWatch) -> Unit, onMenu: (TvBoxWatch, Title) -> Unit) {
+private fun TvBoxHomeHead(recent: List<TvBoxWatch>, wall: String, row: TvRowState, up: () -> Boolean, onHeir: (Any, TvBoxWatch) -> Unit, onPlay: (TvBoxWatch) -> Unit, onMenu: (TvBoxWatch, Title) -> Unit) {
     val g = LocalGraph.current
     val titles = rememberTvBoxWatchTitles(g, recent)
 
@@ -708,8 +727,8 @@ private fun TvBoxHomeHead(recent: List<TvBoxWatch>, wall: String, row: TvRowStat
 
     Box(Modifier.fillMaxWidth().height(TvBoxHomeSpec.HEAD_H).wrapContentHeight(Alignment.Top, unbounded = true)) {
         Column(Modifier.fillMaxWidth()) {
-            TvSecHead("接着看", "CONTINUE", Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = TvBoxHomeSpec.HEAD_TOP), trailing = "${recent.size} 部", small = true)
-            TvRow(recent, back.padding(top = TvBoxHomeSpec.HEAD_GAP), row, gap = TvBoxHomeSpec.CARD_GAP, tag = "tvbox-tv-recent", key = { it.item }) { i, w, _ ->
+            TvSecHead("继续观看", "CONTINUE", Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = TvBoxHomeSpec.HEAD_TOP), trailing = "${recent.size} 部", small = true)
+            TvRow(recent, back.padding(top = TvBoxHomeSpec.HEAD_GAP), row, gap = TvBoxHomeSpec.CARD_GAP, tag = "tvbox-tv-recent", key = { it.item }, onHeir = onHeir) { i, w, _ ->
                 TvBoxWatchCard(w, titles[i], default = i == 0, onClick = { onPlay(w) }, onLongClick = { onMenu(w, titles[i]) })
             }
             TvSecHead(wall, "", Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = TvBoxHomeSpec.WALL_GAP), small = true)
@@ -770,8 +789,8 @@ internal fun TvCellWords(what: String, verb: String? = null, action: String? = n
 
 @Composable
 private fun TvWallTail(busy: Boolean, onRetry: () -> Unit) {
-    TvFocusable({ if (!busy) onRetry() }, Modifier.testTag("tvbox-tv-tail"), TvFocusKind.Card, TAIL_KEY, label = if (busy) "正在取下一页" else "没取全，重试") { _ ->
-        TvDashedCell { if (busy) TvCellWords("下一页", verb = "正在取", busy = true) else TvCellWords("没取全", action = "重试") }
+    TvFocusable({ if (!busy) onRetry() }, Modifier.testTag("tvbox-tv-tail"), TvFocusKind.Card, TAIL_KEY, label = if (busy) "正在加载下一页" else "加载未完成，重试") { _ ->
+        TvDashedCell { if (busy) TvCellWords("下一页", verb = "正在加载", busy = true) else TvCellWords("加载未完成", action = "重试") }
     }
 }
 
@@ -788,7 +807,7 @@ private fun TvWallNotice(n: WallView.Notice, busy: String?, default: Boolean, on
                 else BasicText(n.line.orEmpty(), style = Guga.song(28.sp, color = colors.dim, lineHeight = 42.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (n.retry != null) Row(Modifier.padding(top = 26.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                TvButton("再试一次", { if (busy == null) onRetry() }, key = n.tag + "-action", default = default)
+                TvButton("重试", { if (busy == null) onRetry() }, key = n.tag + "-action", default = default)
                 if (n.other != null) TvButton(n.other, n.onOther, key = n.tag + "-other")
             }
         }

@@ -208,7 +208,7 @@ fun AppGraph.hideFromResume(chrome: PageChrome, id: String) {
         } catch (e: Exception) {
             chrome.resumeHidden.remove(id)
             val unsupported = (e as? com.gugugaga.core.EmbyException)?.status == 404
-            com.gugaart.ui.components.AppTip.show(if (unsupported) "没能从继续观看移除 · 这台服务器不支持" else "没能从继续观看移除 · 稍后再试")
+            com.gugaart.ui.components.AppTip.show(if (unsupported) "移除失败 · 服务器不支持此操作" else "移除失败 · 请稍后重试")
         }
     }
 }

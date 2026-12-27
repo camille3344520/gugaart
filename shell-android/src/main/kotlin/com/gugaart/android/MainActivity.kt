@@ -275,6 +275,8 @@ class MainActivity : ComponentActivity() {
         layer.install(root)
         SubtitleStacker(layer).install()
 
+        if (tv && Build.VERSION.SDK_INT < 33) PanelCadence(layer).install()
+
         val host = AndroidEngineHost(this, layer, passthrough = { appGraph?.deps?.let { com.gugaart.ui.data.audioPassthroughOf(it.local, it.platformLabel) } ?: true }).also { engineHost = it }
         val platform = AndroidPlayerPlatform(this, host, tv).also { player = it }
 
@@ -379,7 +381,7 @@ class MainActivity : ComponentActivity() {
 
                     com.gugaart.ui.backup.LocalBackupFiles provides backupFiles.takeIf { !tv },
 
-                    com.gugaart.ui.player.LocalPlaySessionSink provides (if (tv) null else { s: com.gugaart.ui.player.PlaySession -> PlaybackService.controller = s.controller }),
+                    com.gugaart.ui.player.LocalPlaySessionSink provides (if (tv) null else { s: com.gugaart.ui.player.PlaySession -> PlaybackService.play = s }),
                 ) {
 
                     if (!tv) {
@@ -621,7 +623,7 @@ class MainActivity : ComponentActivity() {
                             android.hardware.biometrics.BiometricPrompt.Builder(this@MainActivity)
                                 .setTitle(reason)
                                 .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK)
-                                .setNegativeButton("用密码", mainExecutor) { _, _ -> done(false) }
+                                .setNegativeButton("使用密码", mainExecutor) { _, _ -> done(false) }
                                 .build()
                                 .authenticate(cancel, mainExecutor, object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
                                     override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) = done(true)
@@ -756,7 +758,10 @@ class MainActivity : ComponentActivity() {
             reducedMotion = { systemReducedMotion() },
             productName = "咕咕嘎嘎",
 
-            updateHost = if (BuildConfig.DEBUG) null else com.gugaart.ui.update.GithubUpdate.wrap(com.gugugaga.app.update.AndroidUpdateHost(this, tv)),
+            updateHost = if (BuildConfig.DEBUG) null else com.gugaart.ui.update.GithubUpdate.wrap(
+                com.gugugaga.app.update.AndroidUpdateHost(this, tv),
+                com.gugaart.ui.update.GithubUpdate.androidAssetKey(tv, BuildConfig.TVBOX_ENABLED),
+            ),
             updateConfig = if (BuildConfig.DEBUG) com.gugugaga.app.update.UpdateConfig(versionName = BuildConfig.VERSION_NAME, versionCode = BuildConfig.VERSION_CODE)
             else com.gugaart.ui.update.GithubUpdate.config(
                 BuildConfig.VERSION_NAME,

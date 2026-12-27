@@ -60,6 +60,7 @@ import com.gugaart.ui.Today
 import com.gugaart.ui.components.Masthead
 import com.gugaart.ui.components.StateView
 import com.gugaart.ui.screens.LocalPreset
+import com.gugaart.ui.screens.play
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.wide.LocalWideNav
 import com.gugaart.ui.wide.WideNav
@@ -143,6 +144,17 @@ class TvShellState {
 
 
     internal var pageArt: com.gugaart.ui.tv.detail.TvPageArt? = null
+
+    internal var playedCard: com.gugaart.ui.data.Title? = null
+
+
+    fun playCard(g: AppGraph, t: com.gugaart.ui.data.Title) {
+        playedCard = t
+        g.play(t.id, t.positionSec?.times(1000))
+    }
+
+
+    internal var addsServer by mutableStateOf(false)
 
     var sideTone: androidx.compose.ui.graphics.Color? by mutableStateOf(null)
 
@@ -389,6 +401,29 @@ internal fun tvRescueFocus(graph: AppGraph, tv: TvShellState) {
 }
 
 
+internal fun moveHomeFocus(g: AppGraph, from: String, to: String) {
+    val home = homeFocusEntry(g) ?: return
+    if (g.focusMemory.recall(home) == from) g.focusMemory.remember(home, to)
+}
+
+
+private fun homeFocusEntry(g: AppGraph): Long? {
+    val at = g.nav.routes().lastIndexOf(Route.Home)
+    return if (at < 0) null else g.nav.entryKeys()[at] * 8L + WideTab.Home.ordinal
+}
+
+
+
+
+
+
+internal fun resetToHome(g: AppGraph) {
+    val key = if (com.gugaart.ui.tvbox.TvBoxHub.active == null) null else homeFocusEntry(g)?.let(g.focusMemory::recall)?.takeIf(g.focus::isAttached)
+    g.nav.reset(Route.Home)
+    if (key != null) homeFocusEntry(g)?.let { g.focusMemory.remember(it, key) }
+}
+
+
 
 
 
@@ -619,7 +654,7 @@ private fun TvPageOf(page: com.gugaart.ui.presswork.IssuePage, today: Today, tvb
         }
         is Route.Settings -> if (tvbox && route.section == com.gugaart.ui.screens.settings.SETTINGS_SITES) com.gugaart.ui.tvbox.TvBoxTvSites(today) else TvSettingsScreen(route.section, today)
         Route.Servers, is Route.Login -> TvLoginScreen(today)
-        else -> TvComing(today, "这一页")
+        else -> TvComing(today, "此页面")
     }
 }
 
@@ -705,5 +740,5 @@ fun TvPage(title: String, english: String, today: Today, modifier: Modifier = Mo
 
 @Composable
 fun TvComing(today: Today, name: String) {
-    TvPage(name, "COMING", today) { StateView("state-coming", "摆稿纸", "这一场还在筹备", "「$name」敬请期待。") }
+    TvPage(name, "COMING", today) { StateView("state-coming", "摆稿纸", "功能开发中", "「$name」暂未开放") }
 }

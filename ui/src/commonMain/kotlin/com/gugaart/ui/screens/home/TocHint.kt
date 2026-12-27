@@ -36,9 +36,9 @@ const val TOC_HINT_STATE = "tochint"
 
 
 fun tocHintLine(mode: UiMode): String = when (mode) {
-    UiMode.Phone -> "头一回来？续看在上头，新片往下翻。"
-    UiMode.Desktop -> "头一回来？滚一下滚轮就是片单，点页脚那一排也行。"
-    UiMode.Tv -> "头一回来？按遥控器的下键，下面就是片单。"
+    UiMode.Phone -> "向下滑动可浏览片单"
+    UiMode.Desktop -> "向下滚动或点击页脚可浏览片单"
+    UiMode.Tv -> "按遥控器下键可浏览片单"
 }
 
 

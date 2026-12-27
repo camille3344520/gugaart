@@ -78,9 +78,9 @@ object PhoneItemMenu {
                     MenuRow(if (t.progress > 0f) "续看" else "播放", { close(); g.play(t.id, t.positionSec?.times(1000)) }, Modifier.testTag("phone-menu-play"), icon = GuguIcon.Play)
                     if (t.progress > 0f) MenuRow("从头播放", { close(); g.play(t.id, 0L) }, icon = GuguIcon.RotateCcw)
                 }
-                MenuRow(if (t.kind == Kind.Episode) "打开这部剧" else "查看详情", { close(); g.open(if (t.kind == Kind.Episode) t.seriesId ?: t.id else t.id) }, icon = GuguIcon.Info)
+                MenuRow(if (t.kind == Kind.Episode) "查看剧集" else "查看详情", { close(); g.open(if (t.kind == Kind.Episode) t.seriesId ?: t.id else t.id) }, icon = GuguIcon.Info)
                 MenuRow(if (fav) "取消收藏" else "收藏", { g.toggleFavorite(chrome, favId, fav); close() }, icon = GuguIcon.Heart)
-                if (t.kind != Kind.BoxSet) MenuRow(if (seen) "标成没看" else "标记已看", { g.togglePlayed(chrome, t.id, seen); close() }, icon = GuguIcon.Check)
+                if (t.kind != Kind.BoxSet) MenuRow(if (seen) "标记未看" else "标记已看", { g.togglePlayed(chrome, t.id, seen); close() }, icon = GuguIcon.Check)
 
                 if (playable && t.progress > 0f && !seen) MenuRow("从继续观看移除", { g.hideFromResume(chrome, t.id); close() }, Modifier.testTag("phone-menu-hide-resume"), icon = GuguIcon.X)
 
@@ -104,7 +104,7 @@ object PhoneItemMenu {
             } else {
                 Column(Modifier.testTag("phone-menu-del-confirm")) {
                     BasicText("确定删除？", Modifier.padding(top = 8.dp), style = Guga.song(Guga.type.row, FontWeight.Black, colors.seal), maxLines = 1)
-                    BasicText("会从服务器删除媒体文件，无法撤销。", Modifier.padding(top = 6.dp, bottom = 8.dp), style = Guga.song(Guga.type.lead * 0.94f, color = colors.dim), maxLines = 2)
+                    BasicText("将从服务器删除媒体文件，且无法恢复", Modifier.padding(top = 6.dp, bottom = 8.dp), style = Guga.song(Guga.type.lead * 0.94f, color = colors.dim), maxLines = 2)
                     MenuRow("取消", { if (!busy) stage = "menu" }, Modifier.testTag("phone-menu-del-cancel"), icon = GuguIcon.X)
                     MenuRow(if (busy) "正在删除…" else "删除文件", {
                         if (!busy) {

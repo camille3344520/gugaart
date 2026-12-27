@@ -15,9 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -166,11 +165,11 @@ fun TvLibsScreen(today: Today) {
     Column(Modifier.fillMaxSize().testTag("tv-libs")) {
         TvPageHeader("片库", today = today, trailing = data?.let { d -> "${d.libraries.size} 个媒体库" + d.libraries.mapNotNull { it.titles }.takeIf { it.isNotEmpty() }?.let { " · ${it.sum()} 部" }.orEmpty() })
         when {
-            data == null && load.error != null -> TvStateView("tv-libs-error", "摊手", load.error!!, null, action = "再试一次", onAction = load::retry)
-            data == null -> if (load.showSkeleton) TvStateView("tv-libs-loading", "摆稿纸", "正在排片", MascotLines.pick("wall.loading", hour = LocalHour.current, seed = today.day))
-            data.libraries.isEmpty() -> TvStateView("tv-libs-empty", "捧白纸", "这台服务器上还没有媒体库", null)
+            data == null && load.error != null -> TvStateView("tv-libs-error", "摊手", load.error!!, null, action = "重试", onAction = load::retry)
+            data == null -> if (load.showSkeleton) TvStateView("tv-libs-loading", "摆稿纸", "正在加载", MascotLines.pick("wall.loading", hour = LocalHour.current, seed = today.day))
+            data.libraries.isEmpty() -> TvStateView("tv-libs-empty", "捧白纸", "服务器暂无媒体库", null)
             else -> Box(Modifier.fillMaxSize()) {
-                Column(Modifier.padding(start = TvSpec.LEFT, top = 26.dp, bottom = TvSpec.BOTTOM).width(TvBrowseSpec.LIBS_W).verticalScroll(rememberScrollState())) {
+                TvScrollColumn(Modifier.padding(start = TvSpec.LEFT, top = 26.dp, bottom = TvSpec.BOTTOM).width(TvBrowseSpec.LIBS_W)) {
                     for ((i, lib) in data.libraries.withIndex()) {
                         TvFocusable(
                             onClick = { g.nav.navigate(Route.Library(lib.id)) },
@@ -211,8 +210,8 @@ fun TvLibsScreen(today: Today) {
                             Modifier.padding(top = 34.dp, bottom = 18.dp).fillMaxWidth().drawBehind { drawLine(colors.line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }.padding(top = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
-                            BasicText("最新入库", Modifier.alignByBaseline(), style = Guga.song(30.sp, FontWeight.Black), maxLines = 1)
-                            BasicText(if (lib.kind == "boxsets") "这一库的合集" else "最近添加的${four.size.let { if (it == 4) "四" else it.toString() }}部", Modifier.alignByBaseline(), style = Guga.note(22.sp, colors.dim), maxLines = 1)
+                            BasicText(if (lib.kind == "boxsets") "此媒体库的合集" else "最近添加", Modifier.alignByBaseline(), style = Guga.song(30.sp, FontWeight.Black), maxLines = 1)
+                            if (lib.kind != "boxsets") BasicText("${four.size} 部", Modifier.alignByBaseline(), style = Guga.note(22.sp, colors.dim), maxLines = 1)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                             for (t in four) Column(Modifier.width(160.dp)) {
@@ -245,7 +244,7 @@ private fun TvWallEnd(load: Load<*>, modifier: Modifier = Modifier, whenDone: Bo
     Box(modifier.height(TvFocusSpec.BUTTON_HEIGHT).testTag("tv-wall-end"), contentAlignment = Alignment.CenterStart) {
         if (end == WallEnd.Cut || (end == WallEnd.More && asked)) {
             TvButton(
-                if (end == WallEnd.Cut) "没取全 · 重试" else "正在取更多……",
+                if (end == WallEnd.Cut) "加载未完成 · 重试" else "正在加载更多…",
                 {
                     if (load.cutShort) {
                         asked = true
@@ -255,7 +254,7 @@ private fun TvWallEnd(load: Load<*>, modifier: Modifier = Modifier, whenDone: Bo
                 key = WALL_MORE,
             )
         } else if (end == WallEnd.More || whenDone) {
-            BasicText(if (end == WallEnd.Done) "— 到底了 —" else "正在取更多……", style = Guga.note(27.sp, if (end == WallEnd.Done) colors.dim else colors.dim), maxLines = 1)
+            BasicText(if (end == WallEnd.Done) "— 没有更多 —" else "正在加载更多…", style = Guga.note(27.sp, if (end == WallEnd.Done) colors.dim else colors.dim), maxLines = 1)
         }
     }
 }
@@ -296,7 +295,7 @@ private fun TvPosterWall(titles: List<Title>, columns: Int, keyPrefix: String, l
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TvWallLoading(seed: Int) {
+private fun TvWallLoading() {
     val colors = Guga.colors
     Box(Modifier.fillMaxSize().testTag("tv-wall-loading")) {
         FlowRow(Modifier.padding(start = TvSpec.LEFT, top = 40.dp).width(TvBrowseSpec.wallWidth(TvBrowseSpec.COLUMNS) + 2.dp), horizontalArrangement = Arrangement.spacedBy(TvSpec.POSTER_GAP), verticalArrangement = Arrangement.spacedBy(TvSpec.ROW_GAP)) {
@@ -308,12 +307,17 @@ private fun TvWallLoading(seed: Int) {
             }
         }
         Row(
-            Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 766.dp).fillMaxWidth().background(colors.paper).drawBehind { drawLine(colors.line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }.padding(top = 20.dp).height(200.dp),
+            Modifier.align(Alignment.BottomStart).padding(start = TvSpec.LEFT, end = TvSpec.RIGHT).fillMaxWidth().drawBehind {
+
+                val over = 4.dp.toPx()
+                drawRect(colors.paper, Offset(-over, 0f), Size(size.width + over * 2, size.height))
+                drawLine(colors.line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
+            }.padding(top = 20.dp).height(174.dp),
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(26.dp),
         ) {
             MascotPoseNamed("摆稿纸", 150.dp)
-            BasicText(MascotLines.pick("wall.loading", hour = LocalHour.current, seed = seed) ?: "正在排片……", Modifier.padding(top = 50.dp), style = Guga.song(28.sp, color = colors.dim), maxLines = 1)
+            BasicText("正在加载…", Modifier.padding(top = 50.dp), style = Guga.song(28.sp, color = colors.dim), maxLines = 1)
         }
     }
 }
@@ -328,7 +332,7 @@ fun TvLibraryScreen(id: String, today: Today) {
     when {
         list == null && libs.error == null -> Column(Modifier.fillMaxSize()) { TvPageHeader("片库", today = today) }
         lib?.kind == "boxsets" -> TvCollsScreen(today, id)
-        else -> TvWallScreen(lib ?: LibraryEntry(id, "片库", null, null), today)
+        else -> TvWallScreen(lib ?: LibraryEntry(id, "媒体库", null, null), today)
     }
 }
 
@@ -396,7 +400,7 @@ private fun TvWallScreen(lib: LibraryEntry, today: Today) {
             today = today,
             trailing = when {
                 total == null -> null
-                filter.count > 0 -> "筛出 ${shown?.size ?: 0} 部 · 共 $total 部"
+                filter.count > 0 -> "筛选结果 ${shown?.size ?: 0} 部 · 共 $total 部"
                 else -> "$total 部 · 按${sort.label} · 全部题材"
             },
         )
@@ -415,13 +419,13 @@ private fun TvWallScreen(lib: LibraryEntry, today: Today) {
         }
         Box(Modifier.fillMaxSize()) {
             when {
-                loading -> if (preset.state == "loading" || load.showSkeleton) TvWallLoading(today.day)
-                all == null -> TvStateView("tv-wall-error", "摊手", load.error!!, null, action = "再试一次", onAction = load::retry)
-                all.isEmpty() -> TvStateView("tv-wall-empty", "捧白纸", "这个库还是空的", null)
+                loading -> if (preset.state == "loading" || load.showSkeleton) TvWallLoading()
+                all == null -> TvStateView("tv-wall-error", "摊手", load.error!!, null, action = "重试", onAction = load::retry)
+                all.isEmpty() -> TvStateView("tv-wall-empty", "捧白纸", "媒体库暂无内容", null)
                 shown.isNullOrEmpty() -> Column(Modifier.padding(top = 200.dp).padding(end = if (panel) TvBrowseSpec.FILTER_W + 80.dp else 0.dp)) {
                     TvStateView(
                         "tv-wall-none", "摊手",
-                        "「${(listOf(sort.label) + filter.genres + filter.decades.map { it.label } + filter.states.map { it.label }).joinToString(" · ")}」一部都没有",
+                        "「${(listOf(sort.label) + filter.genres + filter.decades.map { it.label } + filter.states.map { it.label }).joinToString(" · ")}」无结果",
                         MascotLines.pick("wall.none", hour = LocalHour.current, seed = today.day),
                         action = if (panel) null else "清除筛选", onAction = { filter = WallFilter() },
                     )
@@ -484,9 +488,9 @@ fun TvCollsScreen(today: Today, libraryId: String? = null) {
     Column(Modifier.fillMaxSize().testTag("tv-colls")) {
         TvPageHeader("合集", today = today, trailing = sets?.let { s -> "${s.size} 套" + s.mapNotNull { it.count }.takeIf { it.isNotEmpty() }?.let { " · 共 ${it.sum()} 部" }.orEmpty() })
         when {
-            sets == null && load.error != null -> TvStateView("tv-colls-error", "摊手", load.error!!, null, action = "再试一次", onAction = load::retry)
-            sets == null -> if (load.showSkeleton) TvWallLoading(today.day)
-            sets.isEmpty() -> TvStateView("tv-colls-empty", "捧白纸", "还没有合集", null)
+            sets == null && load.error != null -> TvStateView("tv-colls-error", "摊手", load.error!!, null, action = "重试", onAction = load::retry)
+            sets == null -> if (load.showSkeleton) TvWallLoading()
+            sets.isEmpty() -> TvStateView("tv-colls-empty", "捧白纸", "暂无合集", null)
             else -> TvPosterWall(sets, TvBrowseSpec.COLUMNS, "set-", sub = { it.count?.let { n -> "$n 部" } })
         }
     }

@@ -104,6 +104,21 @@ if (packagingBuild && (mockAccountUrl != null || providers.gradleProperty("gugaa
 
 
 
+
+
+
+
+
+object MpvOrigin {
+    const val PUBLIC = "https://github.com/shinchiro/mpv-winbuild-cmake (build scripts), https://github.com/mpv-player/mpv (source code)"
+    val PUBLIC_URL = Regex("""https://(github\.com|gitlab\.com|sourceforge\.net|mpv\.io)/[\w./#+-]*""")
+    val LOCAL_PATH = Regex("""(?<![A-Za-z0-9])[A-Za-z]:(\\|/(?!/))|\\|/(Users|home|root)/""")
+
+    fun source(old: Any?): String = (old as? String)?.trim()?.takeIf { PUBLIC_URL.matches(it) } ?: PUBLIC
+
+    fun version(old: Any?): String = (old as? String)?.trim()?.takeIf { it.isNotEmpty() && !LOCAL_PATH.containsMatchIn(it) } ?: "unknown (run mpv.exe --version)"
+}
+
 abstract class PrepareMpvTask : DefaultTask() {
     @get:Optional @get:InputDirectory @get:PathSensitive(PathSensitivity.NONE) abstract val sourceDir: DirectoryProperty
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val noticeFile: RegularFileProperty
@@ -143,8 +158,8 @@ abstract class PrepareMpvTask : DefaultTask() {
         @Suppress("UNCHECKED_CAST")
         val old = File(src, "BUNDLE.json").takeIf { it.isFile }?.let { runCatching { groovy.json.JsonSlurper().parse(it) as Map<String, Any?> }.getOrNull() }
         val bundle = linkedMapOf<String, Any?>(
-            "version" to (old?.get("version") ?: "unknown (run mpv.exe --version)"),
-            "source" to (old?.get("source") ?: "upstream apps/desktop/resources/mpv"),
+            "version" to MpvOrigin.version(old?.get("version")),
+            "source" to MpvOrigin.source(old?.get("source")),
             "files" to files,
             "size" to File(target, "mpv.exe").length(),
             "sha256" to sha,
@@ -297,7 +312,7 @@ compose.desktop {
                     extraKeysRawXml = listOf(
                         "CFBundleDisplayName" to "<string>咕咕嘎嘎</string>",
 
-                        "NSLocalNetworkUsageDescription" to "<string>用来在同一个网络里找到可以投屏的电视。</string>",
+                        "NSLocalNetworkUsageDescription" to "<string>用于连接局域网中的 Emby 服务器，以及发现可投屏的电视。</string>",
 
                         "NSRequiresAquaSystemAppearance" to "<false/>",
                     ).joinToString("\n") { (k, v) -> "  <key>$k</key>\n  $v" }

@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,8 +33,10 @@ import com.gugaart.ui.screens.LocalChrome
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.tv.TvBack
 import com.gugaart.ui.tv.TvButton
+import com.gugaart.ui.tv.TvFocusSpec
 import com.gugaart.ui.tv.TvPageHeader
 import com.gugaart.ui.tv.TvPerfTiming
+import com.gugaart.ui.tv.TvScrollColumn
 import com.gugaart.ui.tv.TvServerPanel
 import com.gugaart.ui.tv.TvSpec
 import com.gugaart.ui.tv.TvStateView
@@ -48,7 +48,6 @@ import com.gugaart.ui.tv.detail.TvGroups
 import com.gugaart.ui.tv.detail.TvGroupsRoot
 import com.gugaart.ui.tv.detail.TvScreens
 import com.gugaart.ui.tv.detail.TvSealSlot
-import com.gugaart.ui.tv.fadeEnds
 import com.gugaart.ui.tv.openRail
 import com.gugaart.ui.tv.tv
 import com.gugaart.ui.wide.LocalUnderPlayer
@@ -264,7 +263,7 @@ fun TvBoxTvDetail(ref: TvBoxRef, today: Today) {
     val settings = config && (failed || nothing)
     val page = rememberTvBoxSettingsPage(settings).takeIf { settings }
     val lead = when {
-        page != null -> "手机和电视连同一个网络，扫右边的码，在网页里改。改好了按「好了」。"
+        page != null -> "手机与电视连接同一网络，扫描右侧二维码，在网页中修改后选择「完成」"
         failed -> tvboxPlainError(error)
         d == null || synopsis.isNotEmpty() -> synopsis
         else -> tvboxFacts(d.actor)?.let { "主演　$it" } ?: tvboxFacts(d.director)?.let { "导演　$it" } ?: ""
@@ -272,11 +271,11 @@ fun TvBoxTvDetail(ref: TvBoxRef, today: Today) {
 
     val seeking = if (d == null) TvBoxElsewhere.progress(ref) else null
     val facts = when {
-        page != null -> "这一项在手机上改"
-        seeking != null -> "这个站打不开了，正在别的站找 · 问了 ${seeking.done} / ${seeking.total} 个"
-        failed -> "这部片没打开"
-        d == null -> if (waiting) "正在打开" else ""
-        nothing -> "站点没给能放的线路"
+        page != null -> "请在手机上修改此项"
+        seeking != null -> "站点不可用，正在查找其他站点 · ${seeking.done} / ${seeking.total}"
+        failed -> "影片加载失败"
+        d == null -> if (waiting) "正在加载" else ""
+        nothing -> "站点未提供可播放线路"
         !listed -> ""
         else -> remember(list, d) {
 
@@ -304,14 +303,14 @@ fun TvBoxTvDetail(ref: TvBoxRef, today: Today) {
 
     val at = (resume?.number ?: watch?.takeIf { (d == null || held) && !it.done }?.no)?.let { TvBoxHistory.positionMs(ref.item.episodeNo(it)) }
     val label = when {
-        page != null -> "好了"
-        failed -> "再试一次"
-        nothing -> "去搜这部片"
-        finished && series -> "重看 " + resume.label
+        page != null -> "完成"
+        failed -> "重试"
+        nothing -> "搜索此影片"
+        finished && series -> "重新播放 " + resume.label
         ready -> button.label
         watch == null || watch.done -> "播放"
-        tvboxSeenEpisode(watch) != null -> "接着看 " + tvboxSeenEpisode(watch)
-        else -> if (at != null) "接着看" else "播放"
+        tvboxSeenEpisode(watch) != null -> "续看 " + tvboxSeenEpisode(watch)
+        else -> if (at != null) "续看" else "播放"
     }
     val looking = rememberLate(d != null && !ready && !nothing, WAIT_MS)
     val table = work?.let { rememberTvBoxLineTable(it) } ?: TvBoxLineTable.EMPTY
@@ -352,23 +351,23 @@ fun TvBoxTvDetail(ref: TvBoxRef, today: Today) {
                     },
                     icon = if (page != null) GuguIcon.Check else if (failed) GuguIcon.RotateCcw else if (nothing) GuguIcon.Search else GuguIcon.Play, primary = true, default = true,
                     sub = when {
-                        early == G.PLAY -> "读好就放"
+                        early == G.PLAY -> "加载后播放"
                         failed || nothing -> null
                         at != null -> Rules.clock(at)
-                        looking -> "正在找来源"
+                        looking -> "正在查找来源"
                         else -> null
                     },
                     progress = watch?.durationMs?.takeIf { it > 0 && at != null }?.let { at!!.toFloat() / it } ?: 0f,
                 )
-                if (failed && !settings && title.isNotEmpty()) TvActionButton(G.SEARCH, "去搜这部片", { g.nav.navigate(Route.Search(title)) }, icon = GuguIcon.Search)
-                if (restartable) TvActionButton(G.RESTART, "从头看", { play(G.RESTART) }, icon = GuguIcon.RotateCcw, sub = "读好就放".takeIf { early == G.RESTART })
+                if (failed && !settings && title.isNotEmpty()) TvActionButton(G.SEARCH, "搜索此影片", { g.nav.navigate(Route.Search(title)) }, icon = GuguIcon.Search)
+                if (restartable) TvActionButton(G.RESTART, "从头播放", { play(G.RESTART) }, icon = GuguIcon.RotateCcw, sub = "加载后播放".takeIf { early == G.RESTART })
                 if (keepable) {
                     val kept = TvBoxFavorites.has(ref)
                     TvActionButton(G.FAV, "收藏", { if (!TvBoxFavorites.set(ref, !kept)) TvBoxActionState.showToast("收藏失败") }, icon = GuguIcon.Heart) { TvSealSlot(kept, it) }
                 }
                 if (choosable) TvActionButton(
                     G.LINES, "线路", { picking = true }, Modifier.weight(1f, fill = false), icon = GuguIcon.Layers,
-                    sub = locked?.let { tvboxLockLabel(list, it.key) } ?: listOf("自动", table.rows.firstOrNull()?.note.orEmpty().removePrefix("现在").trim()).filter { it.isNotEmpty() }.joinToString(" · "),
+                    sub = locked?.let { tvboxLockLabel(list, it.key) } ?: listOf("自动", table.rows.firstOrNull()?.note.orEmpty().removePrefix("当前").trim()).filter { it.isNotEmpty() }.joinToString(" · "),
                 )
             } else TvBoxEpisodesScreen(
                 title, list, resume, finished, work?.status, grid, today, art, foreign, G.EXTRAS,
@@ -443,7 +442,7 @@ private fun TvBoxTvPanFolder(ref: TvBoxRef, today: Today) {
             error = panProblem(e)
             null
         } catch (_: Exception) {
-            error = "目录没打开"
+            error = "目录加载失败"
             null
         }
     }
@@ -452,12 +451,11 @@ private fun TvBoxTvPanFolder(ref: TvBoxRef, today: Today) {
     Column(Modifier.fillMaxSize().testTag("tvbox-tv-pan-folder")) {
         TvPageHeader(title, if (place.share != null) "SHARE" else "CLOUD", today, trailing = files?.let { "${it.size} 项" })
         val list = files
-        val rows = rememberScrollState()
         when {
-            list == null && error != null -> TvStateView("tvbox-tv-pan-error", "摊手", "目录没打开", error, action = "再试一次", onAction = { attempt++ })
-            list == null -> TvStateView("tvbox-tv-pan-loading", "摆稿纸", "正在打开", null)
-            list.isEmpty() -> TvStateView("tvbox-tv-pan-empty", "摊手", "这个目录是空的", null)
-            else -> Column(Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 18.dp).fadeEnds(rows, Guga.colors.paper).verticalScroll(rows)) {
+            list == null && error != null -> TvStateView("tvbox-tv-pan-error", "摊手", "目录加载失败", error, action = "重试", onAction = { attempt++ })
+            list == null -> TvStateView("tvbox-tv-pan-loading", "摆稿纸", "正在加载", null)
+            list.isEmpty() -> TvStateView("tvbox-tv-pan-empty", "摊手", "目录为空", null)
+            else -> TvScrollColumn(Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 18.dp)) {
                 val vids = list.filter { it.isVideo }
                 for ((i, f) in list.withIndex()) {
                     val vi = vids.indexOf(f)
@@ -478,8 +476,8 @@ private fun TvBoxTvPanFolder(ref: TvBoxRef, today: Today) {
                     }
                     if (confirm != null && confirm == vi && f.isVideo) {
                         Column(Modifier.padding(start = 106.dp, top = 12.dp, bottom = 24.dp)) {
-                            BasicText("要先转存到网盘根目录的「gugaart-temp」，放下一部时清掉上一部。", style = Guga.song(24.sp, lineHeight = 38.sp), maxLines = 3)
-                            Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            BasicText("需先转存到网盘根目录的「gugaart-temp」，播放下一部影片时自动删除", style = Guga.song(24.sp, lineHeight = 38.sp), maxLines = 3)
+                            Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
                                 TvButton("转存并播放", { PanAccounts.allowSave(place.kind); confirm = null; play(vi) }, key = "save-yes", default = true)
                                 TvButton("取消", { confirm = null }, key = "save-no")
                             }

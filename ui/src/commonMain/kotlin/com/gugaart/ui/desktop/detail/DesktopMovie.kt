@@ -55,6 +55,7 @@ import com.gugaart.ui.desktop.DesktopContextMenu
 import com.gugaart.ui.mascot.EditorNote
 import com.gugaart.ui.mascot.LocalHour
 import com.gugaart.ui.mascot.MascotLines
+import com.gugaart.ui.mascot.editorNoteShown
 import com.gugaart.ui.mascot.rememberNoteVoice
 import com.gugaart.ui.screens.LocalChrome
 import com.gugaart.ui.screens.LocalPreset
@@ -220,7 +221,7 @@ fun DesktopMovie(movie: Title, today: Today, ready: Boolean = true) {
                 Column(Modifier.typeset(1).padding(top = Guga.rem(2.8f)).zIndex(1f).testTag("d-pickers")) {
                     Rule(strong = true)
                     val rows = sources.sources
-                    val versions = rows.map { versionOption(sources.rowText(it)) }.ifEmpty { listOf(PickOption("默认版本", "没有媒体信息")) }
+                    val versions = rows.map { versionOption(sources.rowText(it)) }.ifEmpty { listOf(PickOption("默认版本", "暂无媒体信息")) }
 
                     PickRow(
                         sources.sectionTitle, versions, rows.indexOfFirst(sources::isSelected).coerceIn(0, versions.lastIndex), openPick == "ver",
@@ -231,9 +232,10 @@ fun DesktopMovie(movie: Title, today: Today, ready: Boolean = true) {
                     PickRow("字幕", subs, picks.sub.coerceIn(0, subs.lastIndex), openPick == "sub", { openPick = if (openPick == "sub") null else "sub" }, { picks.sub = it; openPick = null })
                 }
                 DOverview(movie.overview, Modifier.typeset(2).padding(top = Guga.rem(3.6f)))
-                Column(Modifier.padding(top = Guga.rem(3.2f))) {
+                val note = movieNote(movie, hour, today.day)
+                if (editorNoteShown(note)) Column(Modifier.padding(top = Guga.rem(3.2f))) {
                     Rule()
-                    EditorNote(movieNote(movie, hour, today.day), Modifier.padding(vertical = Guga.rem(1.4f)), label = "看点", english = "HIGHLIGHTS", voice = voice, photo = Guga.rem(5.2f))
+                    EditorNote(note, Modifier.padding(vertical = Guga.rem(1.4f)), label = "观看进度", english = "PROGRESS", voice = voice, photo = Guga.rem(5.2f))
                     Rule()
                 }
                 if (width == DWidth.Sm) facts(Modifier.padding(top = Guga.rem(3.2f)).fillMaxWidth())

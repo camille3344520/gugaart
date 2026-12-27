@@ -1,5 +1,6 @@
 package com.gugaart.ios
 
+import com.gugaart.ui.player.showsPaused
 import com.gugugaga.app.player.ClockSnapshot
 import com.gugugaga.app.player.PlayController
 import com.gugugaga.app.player.PlayPhase
@@ -64,7 +65,7 @@ internal data class IosNowPlayingState(
 
         fun of(snap: PlayerSnapshot, clock: ClockSnapshot): IosNowPlayingState? {
             if (snap.itemId.isEmpty() || snap.title.isEmpty() || snap.phase == PlayPhase.Error) return null
-            return IosNowPlayingState(snap.itemId, snap.title, snap.subtitle, clock.durationMs, clock.positionMs, clock.paused, clock.buffering, clock.rate, snap.next != null, snap.prev != null)
+            return IosNowPlayingState(snap.itemId, snap.title, snap.subtitle, clock.durationMs, clock.positionMs, showsPaused(snap, clock), clock.buffering, clock.rate, snap.next != null, snap.prev != null)
         }
 
 
@@ -92,7 +93,10 @@ internal object IosNowPlaying {
     private fun nowMs(): Long = (NSDate().timeIntervalSince1970 * 1000).toLong()
 
 
-    fun attach(controller: PlayController) {
+
+
+
+    fun attach(controller: PlayController, play: () -> Unit, toggle: () -> Unit, seek: (Double) -> Unit) {
         if (attached === controller) return
         detach()
         attached = controller
@@ -101,13 +105,13 @@ internal object IosNowPlaying {
             if (attached === controller) block()
             return MPRemoteCommandHandlerStatusSuccess
         }
-        cc.playCommand.addTargetWithHandler { mine { controller.play() } }
+        cc.playCommand.addTargetWithHandler { mine { play() } }
         cc.pauseCommand.addTargetWithHandler { mine { controller.pause() } }
-        cc.togglePlayPauseCommand.addTargetWithHandler { mine { controller.togglePlay() } }
+        cc.togglePlayPauseCommand.addTargetWithHandler { mine { toggle() } }
         cc.nextTrackCommand.addTargetWithHandler { mine { controller.playNext() } }
         cc.previousTrackCommand.addTargetWithHandler { mine { controller.playPrev() } }
         cc.changePlaybackPositionCommand.addTargetWithHandler { ev ->
-            mine { (ev as? MPChangePlaybackPositionCommandEvent)?.let { controller.seekTo(it.positionTime * 1000.0) } }
+            mine { (ev as? MPChangePlaybackPositionCommandEvent)?.let { seek(it.positionTime * 1000.0) } }
         }
         job = scope.launch {
             var last: IosNowPlayingState? = null

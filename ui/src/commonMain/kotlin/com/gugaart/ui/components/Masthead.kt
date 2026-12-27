@@ -35,10 +35,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.gugaart.ui.mascot.smallPicture
 import com.gugaart.ui.res.Res
-import com.gugaart.ui.res.pose_g03
+import com.gugaart.ui.res.pose_g01
 import com.gugaart.ui.theme.Guga
-import org.jetbrains.compose.resources.painterResource
 
 
 const val EMBLEM_PER_CAP = 1.15f
@@ -118,7 +118,7 @@ fun Masthead(
                 val emblem = with(LocalDensity.current) { (type.masthead.toPx() * EMBLEM_PER_CAP).toDp() }
                 MastheadWordmark(Guga.song(type.masthead, FontWeight.Black, colors.ink), type.masthead.value * MASTHEAD_TRACKING_EM) {
                     Image(
-                        painterResource(Res.drawable.pose_g03),
+                        smallPicture(Res.drawable.pose_g01, emblem),
                         contentDescription = null,
                         modifier = Modifier.size(emblem).clip(CircleShape).border(1.dp, colors.ink, CircleShape),
                     )

@@ -57,7 +57,7 @@ object ItemManage {
 
 
     suspend fun delete(g: AppGraph, t: Title): String? {
-        val client = com.gugaart.ui.data.RemoteBrowse.contentClient(g) ?: return "没有登录"
+        val client = com.gugaart.ui.data.RemoteBrowse.contentClient(g) ?: return "未登录"
         return try {
             client.deleteItem(t.id)
             deleted[t.id] = true
@@ -73,7 +73,7 @@ object ItemManage {
     }
 
     private suspend fun run(g: AppGraph, ok: String, call: suspend com.gugugaga.core.EmbyClient.() -> Unit): String {
-        val client = com.gugaart.ui.data.RemoteBrowse.contentClient(g) ?: return "没有登录"
+        val client = com.gugaart.ui.data.RemoteBrowse.contentClient(g) ?: return "未登录"
         return try {
             client.call()
             ok

@@ -1,5 +1,6 @@
 package com.gugaart.desktop.mac
 
+import com.gugaart.ui.player.showsPaused
 import com.gugugaga.app.player.ClockSnapshot
 import com.gugugaga.app.player.PlayController
 import com.gugugaga.app.player.PlayPhase
@@ -95,7 +96,7 @@ internal object NowPlayingInfo {
             subtitle = snap.subtitle,
             durationMs = clock.durationMs,
             positionMs = clock.positionMs,
-            paused = clock.paused,
+            paused = showsPaused(snap, clock),
             buffering = clock.buffering,
             rate = clock.rate,
             canNext = snap.next != null,
@@ -142,20 +143,26 @@ internal class MacNowPlaying(
     private var attached: PlayController? = null
     private var job: Job? = null
 
+
     @Synchronized
-    fun attach(controller: PlayController) {
+    fun attach(
+        controller: PlayController,
+        play: () -> Unit = controller::play,
+        toggle: () -> Unit = controller::togglePlay,
+        seek: (Double) -> Unit = controller::seekTo,
+    ) {
         if (attached === controller) return
         detach()
         attached = controller
         center.commands { c ->
             onEventThread {
                 if (attached === controller) when (c) {
-                    RemoteCommand.Play -> controller.play()
+                    RemoteCommand.Play -> play()
                     RemoteCommand.Pause -> controller.pause()
-                    RemoteCommand.Toggle -> controller.togglePlay()
+                    RemoteCommand.Toggle -> toggle()
                     RemoteCommand.Next -> controller.playNext()
                     RemoteCommand.Previous -> controller.playPrev()
-                    is RemoteCommand.Seek -> controller.seekTo(c.positionMs)
+                    is RemoteCommand.Seek -> seek(c.positionMs)
                 }
             }
         }

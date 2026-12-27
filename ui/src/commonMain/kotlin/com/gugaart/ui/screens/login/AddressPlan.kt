@@ -35,7 +35,7 @@ data class AddressPlan(
 )
 
 
-const val MSG_SCHEME_UNSUPPORTED = "只支持 http:// 和 https:// 开头的地址"
+const val MSG_SCHEME_UNSUPPORTED = "仅支持 http:// 和 https:// 地址"
 
 private val SCHEME = Regex("^\\s*([a-z][a-z0-9+.-]*)://", RegexOption.IGNORE_CASE)
 
@@ -70,7 +70,7 @@ fun addressPreview(plan: AddressPlan?): String {
     if (plan == null) return ""
     plan.error?.let { return it }
     val first = plan.urls.firstOrNull() ?: return ""
-    val retry = plan.urls.getOrNull(1)?.let { "　连不上再试 ${it.substringBefore("://")}" }.orEmpty()
-    val creds = if (plan.strippedCredentials) "　· 已去掉地址里的账号密码" else ""
+    val retry = plan.urls.getOrNull(1)?.let { "　失败时改用 ${it.substringBefore("://")}" }.orEmpty()
+    val creds = if (plan.strippedCredentials) "　· 已移除地址中的账号和密码" else ""
     return "将连接 $first$retry$creds"
 }

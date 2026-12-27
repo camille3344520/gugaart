@@ -397,7 +397,7 @@ fun DesktopLibraryScreen(id: String, today: Today) {
 
         list == null -> Box(Modifier.fillMaxSize())
         lib?.kind == "boxsets" -> DesktopCollsScreen(today, id)
-        else -> DesktopWall(lib ?: LibraryEntry(id, "片库", null, null), today)
+        else -> DesktopWall(lib ?: LibraryEntry(id, "媒体库", null, null), today)
     }
 }
 
@@ -542,7 +542,7 @@ private fun DesktopWall(lib: LibraryEntry, today: Today) {
                         count = total?.toString(),
                         unit = if (total != null) "部" else null,
 
-                        note = all?.size?.takeIf { !wall.complete && total != null && it < total }?.let { if (wall.cutShort) "只取到 $it 部" else "先排出 $it 部" },
+                        note = all?.size?.takeIf { !wall.complete && total != null && it < total }?.let { if (wall.cutShort) "仅加载 $it 部" else "已加载 $it 部" },
                     ) {
                         Kbd(DesktopCommand.Filter.hint(LocalDesktopHost.current.modifier) ?: "Ctrl F")
                         tools(panel)
@@ -649,7 +649,7 @@ private fun DesktopWall(lib: LibraryEntry, today: Today) {
                     BasicText(
                         c.toString(),
                         Modifier.then(
-                            if (has) Modifier.pressable(press, label = "跳到 $c", focusable = false) {
+                            if (has) Modifier.pressable(press, label = "跳转到 $c", focusable = false) {
                                 val row = rows.indexOfFirst { r -> r.any { indexLetter(it.name) == c } }
                                 if (row >= 0) scope.launch { list.animateScrollToItem(row + headItems) }
                             } else Modifier,
@@ -695,7 +695,7 @@ private fun WallBar(on: Boolean, open: Boolean, name: String, count: Int?, onPan
                 if (count != null) BasicText("$count 部", style = Guga.note(rsp(1.4f), colors.dim), maxLines = 1)
                 Row(Modifier.weight(1f).clipToBounds(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(0.8f))) { tags() }
                 tools()
-                DeskChip("回顶", onTop, icon = GuguIcon.ChevronUp, height = DeskBrowseSpec.TOOL, tag = "wall-top")
+                DeskChip("返回顶部", onTop, icon = GuguIcon.ChevronUp, height = DeskBrowseSpec.TOOL, tag = "wall-top")
             }
             AnimatedVisibility(open, Modifier.onSizeChanged { onPanelHeight(it.height) }, enter = expandVertically(), exit = shrinkVertically()) { panel() }
             DisposableEffect(Unit) { onDispose { onPanelHeight(0) } }
@@ -721,8 +721,8 @@ private fun WallFilterSheet(all: List<Title>, found: Int, filter: WallFilter, on
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = Guga.rem(2.2f), bottom = Guga.rem(2f)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.6f))) {
-            BasicText("筛到 $found 部", style = Guga.song(rsp(1.3f), color = colors.dim), maxLines = 1)
-            DeskLink("清空筛选", {
+            BasicText("筛选结果 $found 部", style = Guga.song(rsp(1.3f), color = colors.dim), maxLines = 1)
+            DeskLink("清除筛选", {
                 onFilter(filter.copy(genres = emptySet(), decades = emptySet()))
                 onRating(null)
             })
@@ -745,10 +745,10 @@ private fun WallEndLine(wall: Load<*>, whenDone: Boolean = true) {
 
     Row(Modifier.fillMaxWidth().padding(top = Guga.rem(1.6f)).height(Guga.rem(3f)).testTag("wall-end"), horizontalArrangement = Arrangement.spacedBy(Guga.rem(.6f), Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
         when (end) {
-            WallEnd.Done -> BasicText("— 到底了 —", style = note, maxLines = 1)
-            WallEnd.More -> BasicText("正在取更多……", style = note, maxLines = 1)
+            WallEnd.Done -> BasicText("— 没有更多 —", style = note, maxLines = 1)
+            WallEnd.More -> BasicText("正在加载更多…", style = note, maxLines = 1)
             WallEnd.Cut -> {
-                BasicText("没取全", style = note, maxLines = 1)
+                BasicText("加载未完成", style = note, maxLines = 1)
                 BasicText("·", style = note, maxLines = 1)
                 DeskLink("重试", wall::retry)
             }
@@ -870,7 +870,7 @@ private fun ListRow(number: Int, t: Title) {
         BasicText(t.officialRating ?: "—", Modifier.weight(LIST_WEIGHTS[6]), style = Guga.song(rsp(1.3f), color = if (t.officialRating != null) colors.ink else colors.dim), maxLines = 1)
         Box(Modifier.weight(LIST_WEIGHTS[7])) {
             val tick = rememberPressState()
-            Box(Modifier.size(Guga.rem(2.4f)).pressGraphics(tick).deskFocusRing(tick).pressable(tick, label = if (seen) "标成没看" else "标记已看") { graph.togglePlayed(chrome, t.id, seen) }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(Guga.rem(2.4f)).pressGraphics(tick).deskFocusRing(tick).pressable(tick, label = if (seen) "标记未看" else "标记已看") { graph.togglePlayed(chrome, t.id, seen) }, contentAlignment = Alignment.Center) {
                 ProofTick(seen, size = Guga.rem(1.4f))
             }
         }
@@ -1025,7 +1025,7 @@ fun DesktopSearchScreen(q: String?, today: Today) {
         ) {
             Icon(GuguIcon.Search, colors.ink, Guga.rem(2.8f))
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) BasicText("片名、拼音首字母、演员", style = Guga.song(rsp(3.6f), FontWeight.Black, colors.faint), maxLines = 1)
+                if (query.isEmpty()) BasicText("片名、演员、拼音首字母", style = Guga.song(rsp(3.6f), FontWeight.Black, colors.faint), maxLines = 1)
                 BasicTextField(
                     query,
                     {
@@ -1122,7 +1122,7 @@ fun DesktopSearchScreen(q: String?, today: Today) {
 
                         val others = if (starBest) people.drop(1) else people
                         if (others.isEmpty()) return
-                        DeskSection(if (starBest) "名字像的演员" else "演员", Modifier.padding(top = top).testTag("desktop-search-people")) { SectionNote("${others.size} 位") }
+                        DeskSection(if (starBest) "相关演员" else "演员", Modifier.padding(top = top).testTag("desktop-search-people")) { SectionNote("${others.size} 位") }
                         for (row in others.take(columns * 2).chunked(columns)) {
                             Row(Modifier.padding(bottom = Guga.rem(2f)), horizontalArrangement = Arrangement.spacedBy(dimens.gutter)) {
                                 for (p in row) PersonCell(p.person, cell, p.range) { openHit(p.person.id) }
@@ -1140,14 +1140,14 @@ fun DesktopSearchScreen(q: String?, today: Today) {
                                 PersonCell(star, Guga.rem(15f), people.firstOrNull()?.range) { openHit(star.id) }
                                 Column(Modifier.padding(bottom = Guga.rem(3f))) {
                                     BasicText("演员", style = Guga.note(rsp(1.3f), colors.spot), maxLines = 1)
-                                    BasicText(if (works.isNotEmpty()) "片库里 ${works.size} 部作品" else "片库里的人物", Modifier.padding(top = Guga.rem(0.4f)), style = Guga.song(rsp(1.6f), color = colors.dim), maxLines = 1)
+                                    BasicText(if (works.isNotEmpty()) "媒体库中 ${works.size} 部作品" else "媒体库中的人物", Modifier.padding(top = Guga.rem(0.4f)), style = Guga.song(rsp(1.6f), color = colors.dim), maxLines = 1)
                                 }
                             }
                         } else if (submitted && best != null) {
                             DeskSection("最佳匹配")
                             BestMatch(best, { e -> openHit(e.id) }) { openHit(best.title.id) }
                         } else {
-                            DeskSection("联想") { SectionNote("↓ 选一条 · Enter 打开") }
+                            DeskSection("搜索建议") { SectionNote("↓ 选择 · Enter 打开") }
                             for ((i, h) in suggestions.withIndex()) SuggestRow(h, i == picked) { openHit(h.id) }
                         }
                         if (aside) {
@@ -1199,7 +1199,7 @@ fun DesktopSearchScreen(q: String?, today: Today) {
 private fun DesktopOtherServers(other: com.gugaart.ui.screens.search.OtherSearchView, modifier: Modifier = Modifier, onOpen: (String) -> Unit) {
     val colors = Guga.colors
     Column(modifier.fillMaxWidth().testTag("search-other")) {
-        DeskSection("其它服务器") { SectionNote("${other.hits.size} 部") }
+        DeskSection("其他服务器") { SectionNote("${other.hits.size} 部") }
         for (h in other.hits) {
             val t = h.title
             val press = rememberPressState()
@@ -1324,7 +1324,7 @@ fun DesktopDiscoverScreen(today: Today) {
     val data = load.value
     val feature = lucky.value?.takeIf { dip > 0 } ?: data?.top?.firstOrNull()
     val poster = rememberImage(feature?.art?.poster, keepPrevious = true)
-    val featureLabel = if (lucky.value != null && dip > 0) "随手挑" else "高分"
+    val featureLabel = if (lucky.value != null && dip > 0) "随机推荐" else "高分榜"
     LaunchedEffect(poster, feature?.id) { chrome.spot = poster?.spot() }
     val scroll = rememberScrollState()
     val anchors = remember { mutableStateMapOf<String, Float>() }
@@ -1353,7 +1353,7 @@ fun DesktopDiscoverScreen(today: Today) {
 
         if (data.top.isNotEmpty()) {
             Column(Modifier.padding(top = dimens.sectionGap).padding(horizontal = dimens.margin).anchor("chart")) {
-                DeskSection("高分榜") { SectionNote("评分前 $TOP_POOL 部里随机 $CHART_SIZE 部") }
+                DeskSection("高分榜") { SectionNote("评分前 $TOP_POOL 部中随机 $CHART_SIZE 部") }
                 val cols = if (win.width.value >= DeskSpec.XL_FROM) 3 else 2
                 val perCol = (data.top.size + cols - 1) / cols
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(dimens.gutter * 2)) {
@@ -1434,7 +1434,7 @@ private fun DiscoverFeature(t: Title, label: String, height: Dp, scrollPx: () ->
                 Row(Modifier.padding(top = Guga.rem(2f)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.8f))) {
 
                     if (t.kind == Kind.Movie) DeskButton("播放", { graph.play(t.id, t.positionSec?.times(1000)) }, note = t.runtimeSec?.let { Rules.minutes(it) })
-                    else DeskButton("去看这一部", { graph.open(t.id) }, icon = null, note = t.count?.let { "全 $it 集" })
+                    else DeskButton("查看剧集", { graph.open(t.id) }, icon = null, note = t.count?.let { "全 $it 集" })
                     DeskLink("详情", { graph.open(t.id) })
                     DeskLink("换一部", onLucky, icon = GuguIcon.RotateCcw)
                 }
@@ -1496,7 +1496,7 @@ private fun DesktopSearchIdle(index: com.gugaart.ui.screens.search.SearchIndex?,
     Row(Modifier.padding(horizontal = dimens.margin).fillMaxWidth().testTag("desktop-search-idle"), horizontalArrangement = Arrangement.spacedBy(dimens.gutter * 2)) {
         Column(Modifier.weight(DeskBrowseSpec.SEARCH_LEFT)) {
             if (recents.isNotEmpty()) {
-                DeskSection("最近搜过") { SectionNote("清空", onClear) }
+                DeskSection("最近搜索") { SectionNote("清空", onClear) }
                 for ((i, r) in shownRecents.withIndex()) {
                     val press = rememberPressState()
                     val hover = rememberHover()
@@ -1516,7 +1516,7 @@ private fun DesktopSearchIdle(index: com.gugaart.ui.screens.search.SearchIndex?,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         BasicText(r.term, Modifier.weight(1f), style = Guga.song(rsp(1.8f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (titles.isNotEmpty() && count != null) BasicText(if (count > 0) "$count 条" else "没有", style = Guga.note(rsp(1.25f), colors.dim), maxLines = 1)
+                        if (titles.isNotEmpty() && count != null) BasicText(if (count > 0) "$count 条" else "无结果", style = Guga.note(rsp(1.25f), colors.dim), maxLines = 1)
                     }
                 }
             }
@@ -1524,13 +1524,13 @@ private fun DesktopSearchIdle(index: com.gugaart.ui.screens.search.SearchIndex?,
         }
         Column(Modifier.weight(DeskBrowseSpec.SEARCH_RIGHT)) {
             if (cloud.isNotEmpty()) {
-                DeskSection("随便搜搜")
+                DeskSection("搜索推荐")
                 com.gugaart.ui.screens.search.SearchCloud(cloud, onPick, Triple(rsp(1.5f), rsp(2.2f), rsp(3.0f)), gap = Guga.rem(1.2f))
                 Spacer(Modifier.height(Guga.rem(3.2f)))
             }
             val genres = remember(titles) { genreCounts(titles).filter { com.gugaart.ui.screens.search.isRealGenre(it.first) }.take(12) }
             if (genres.isNotEmpty()) {
-                DeskSection("按题材翻")
+                DeskSection("按题材浏览")
                 for (row in genres.chunked(4)) {
                     Row(Modifier.fillMaxWidth()) {
                         for ((name, n) in row) {

@@ -137,8 +137,8 @@ fun marginScroll(offset: Float, size: Float, container: Float, margin: Float): F
 private fun BoxScope.ArrowPair(scroll: ScrollState, slack: Int, top: Dp, inset: Dp, size: Dp, tag: String, turn: (forward: Boolean) -> Unit) {
     val back by remember(scroll, slack) { derivedStateOf { scroll.maxValue != Int.MAX_VALUE && scroll.value > slack } }
     val ahead by remember(scroll, slack) { derivedStateOf { scroll.maxValue != Int.MAX_VALUE && scroll.value < scroll.maxValue - slack } }
-    PageArrow(back, GuguIcon.ChevronLeft, "往左翻", size, Modifier.align(Alignment.TopStart).offset(x = inset, y = top), "$tag-prev") { turn(false) }
-    PageArrow(ahead, GuguIcon.ChevronRight, "往右翻", size, Modifier.align(Alignment.TopEnd).offset(x = -inset, y = top), "$tag-next") { turn(true) }
+    PageArrow(back, GuguIcon.ChevronLeft, "向左翻页", size, Modifier.align(Alignment.TopStart).offset(x = inset, y = top), "$tag-prev") { turn(false) }
+    PageArrow(ahead, GuguIcon.ChevronRight, "向右翻页", size, Modifier.align(Alignment.TopEnd).offset(x = -inset, y = top), "$tag-next") { turn(true) }
 }
 
 
