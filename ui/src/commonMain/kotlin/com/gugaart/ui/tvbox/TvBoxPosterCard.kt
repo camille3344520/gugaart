@@ -156,6 +156,7 @@ internal fun TvBoxPosterCard(
     onClick: () -> Unit,
     default: Boolean = false,
     raw: Boolean = title.kind == Kind.Other,
+    onLongClick: (() -> Unit)? = null,
     onFocus: (() -> Unit)? = null,
 ) {
     val shown = if (title.kind == Kind.Other) poster else rememberStandInPoster(poster, title.name, title.year)
@@ -173,7 +174,7 @@ internal fun TvBoxPosterCard(
             Unit
         }
     }
-    TvFocusable(onClick, Modifier.width(TvKitSpec.POSTER_W).testTag("tv-poster"), TvFocusKind.Card, key, default, title.name, press = press, origin = LIFT, onFocus = gotFocus, frame = false, leaf = true) { _ ->
+    TvFocusable(onClick, Modifier.width(TvKitSpec.POSTER_W).testTag("tv-poster"), TvFocusKind.Card, key, default, title.name, onLongClick = onLongClick, press = press, origin = LIFT, onFocus = gotFocus, frame = false, leaf = true) { _ ->
         TvRegisterMark(press) { picture[0] }
         Column {
             Box(

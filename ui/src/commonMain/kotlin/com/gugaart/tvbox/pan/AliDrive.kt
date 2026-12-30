@@ -118,7 +118,7 @@ internal class AliDrive(
             s.persisted = PanCredentials.encodeAli(s.creds)
             sessions[s.persisted] = s
         }
-        return PanAccount(kind, nicknameOf(s), s.persisted)
+        return PanAccount(kind, nicknameOf(s), s.persisted, named = s.creds.nickname.isNotBlank())
     }
 
 
@@ -132,7 +132,7 @@ internal class AliDrive(
             if (e.reason == PanException.Reason.Auth) return null
             throw e
         }
-        return PanAccount(kind, nicknameOf(s), lock.withLock { s.persisted })
+        return PanAccount(kind, nicknameOf(s), lock.withLock { s.persisted }, named = s.creds.nickname.isNotBlank())
     }
 
     private fun nicknameOf(s: Session): String = s.creds.nickname.ifBlank { "阿里云盘用户" }

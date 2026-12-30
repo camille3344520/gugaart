@@ -63,7 +63,8 @@ object PhoneItemMenu {
         val seen = chrome.isPlayed(t.id, t.played)
         val playable = t.kind == Kind.Movie || t.kind == Kind.Episode
 
-        SheetHost({ if (busy) Unit else if (stage == "del") stage = "menu" else close() }, tag = "phone-item-menu") {
+        val secret = com.gugaart.ui.lock.rememberPrivateMenu(t)
+        SheetHost({ if (busy) Unit else if (secret?.asking != null) secret.back() else if (stage == "del") stage = "menu" else close() }, tag = "phone-item-menu") {
             SlipHeader("选项", "OPTIONS")
             BasicText(
                 if (t.kind == Kind.Episode && t.seriesName != null) "${t.seriesName} · ${t.episodeNo?.let { "第 $it 集 " }.orEmpty()}${t.name}" else t.name,
@@ -73,7 +74,12 @@ object PhoneItemMenu {
                 overflow = TextOverflow.Ellipsis,
             )
             Rule(Modifier.padding(top = 12.dp, bottom = 4.dp))
-            if (stage == "menu") {
+            if (secret?.asking != null) Column(Modifier.testTag("phone-menu-private-ask")) {
+                BasicText(com.gugaart.ui.lock.PrivateCopy.ASK, Modifier.padding(top = 8.dp, bottom = 8.dp), style = Guga.song(Guga.type.row, FontWeight.Black), maxLines = 1)
+                MenuRow(com.gugaart.ui.lock.PrivateCopy.HERE, { secret.hide(false, ::close) }, Modifier.testTag("phone-menu-private-here"), icon = GuguIcon.Lock)
+                MenuRow(com.gugaart.ui.lock.PrivateCopy.EVERYWHERE, { secret.hide(true, ::close) }, Modifier.testTag("phone-menu-private-all"), icon = GuguIcon.Lock)
+                MenuRow("取消", secret::back, icon = GuguIcon.X)
+            } else if (stage == "menu") {
                 if (playable) {
                     MenuRow(if (t.progress > 0f) "续看" else "播放", { close(); g.play(t.id, t.positionSec?.times(1000)) }, Modifier.testTag("phone-menu-play"), icon = GuguIcon.Play)
                     if (t.progress > 0f) MenuRow("从头播放", { close(); g.play(t.id, 0L) }, icon = GuguIcon.RotateCcw)
@@ -82,7 +88,8 @@ object PhoneItemMenu {
                 MenuRow(if (fav) "取消收藏" else "收藏", { g.toggleFavorite(chrome, favId, fav); close() }, icon = GuguIcon.Heart)
                 if (t.kind != Kind.BoxSet) MenuRow(if (seen) "标记未看" else "标记已看", { g.togglePlayed(chrome, t.id, seen); close() }, icon = GuguIcon.Check)
 
-                if (playable && t.progress > 0f && !seen) MenuRow("从继续观看移除", { g.hideFromResume(chrome, t.id); close() }, Modifier.testTag("phone-menu-hide-resume"), icon = GuguIcon.X)
+                if (playable && t.progress > 0f && !seen && g.canHideFromResume()) MenuRow("从继续观看移除", { g.hideFromResume(chrome, t.id); close() }, Modifier.testTag("phone-menu-hide-resume"), icon = GuguIcon.X)
+                if (secret != null) MenuRow(secret.label, { secret.press(::close) }, Modifier.testTag("phone-menu-private"), icon = GuguIcon.Lock)
 
                 if (playable) MenuRow("搜索字幕…", { close(); com.gugaart.ui.subtitle.SubtitleSearchBoard.openForItem(t.id, t.displayName, g) }, Modifier.testTag("phone-menu-subs"), icon = GuguIcon.Captions)
 

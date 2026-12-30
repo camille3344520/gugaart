@@ -10,6 +10,8 @@ data class TvLiveChannel(
     val urls: List<String>,
     val logo: String?,
     val tvgId: String?,
+
+    val headers: Map<String, Map<String, String>> = emptyMap(),
 )
 
 object TvBoxLiveParser {
@@ -20,12 +22,14 @@ object TvBoxLiveParser {
         val urls: MutableList<String> = ArrayList(),
         var logo: String? = null,
         var tvgId: String? = null,
+        val headers: MutableMap<String, Map<String, String>> = LinkedHashMap(),
     )
 
     private class GroupAccumulator {
         private val groups = LinkedHashMap<String, LinkedHashMap<String, MutableChannel>>()
 
-        fun add(groupName: String, channelName: String, urls: List<String>, logo: String?, tvgId: String?) {
+
+        fun add(groupName: String, channelName: String, urls: List<String>, logo: String?, tvgId: String?, headers: Map<String, String> = emptyMap()) {
             val gName = groupName.trim().ifEmpty { "默认" }
             val cName = channelName.trim()
             if (cName.isEmpty() || urls.isEmpty()) return
@@ -34,8 +38,12 @@ object TvBoxLiveParser {
             if (ch.logo == null && !logo.isNullOrBlank()) ch.logo = logo.trim()
             if (ch.tvgId == null && !tvgId.isNullOrBlank()) ch.tvgId = tvgId.trim()
             for (u in urls) {
-                val clean = u.trim()
-                if (clean.isNotEmpty() && clean !in ch.urls) ch.urls.add(clean)
+                val (clean, own) = splitLiveHeaders(u.trim())
+                if (clean.isEmpty()) continue
+                if (clean !in ch.urls) ch.urls.add(clean)
+                val all = LinkedHashMap(headers)
+                for ((k, v) in own) putHeader(all, k, v)
+                if (all.isNotEmpty() && clean !in ch.headers) ch.headers[clean] = all
             }
         }
 
@@ -48,6 +56,7 @@ object TvBoxLiveParser {
                         urls = ch.urls.toList(),
                         logo = ch.logo,
                         tvgId = ch.tvgId,
+                        headers = ch.headers.toMap(),
                     )
                 },
             )
@@ -71,6 +80,7 @@ object TvBoxLiveParser {
         var pendingName: String? = null
         var pendingLogo: String? = null
         var pendingTvgId: String? = null
+        val pendingHeaders = LinkedHashMap<String, String>()
 
         for (rawLine in lines) {
             val line = rawLine.trim()
@@ -99,6 +109,8 @@ object TvBoxLiveParser {
                     }
 
                     pendingGroup = groupTitle ?: pendingGroup
+
+                    if (pendingName != null) pendingHeaders.clear()
                     pendingName = title.ifEmpty { tvgName.orEmpty() }
                     pendingLogo = logo
                     pendingTvgId = tvgId
@@ -107,24 +119,53 @@ object TvBoxLiveParser {
                     val grp = line.substringAfter(':').trim()
                     if (grp.isNotEmpty()) pendingGroup = grp
                 }
+                line.startsWith(VLC_OPTION, ignoreCase = true) -> {
+                    val name = VLC_HEADERS[line.substring(VLC_OPTION.length).substringBefore('=').trim().lowercase()]
+                    val value = asciiHeaderValue(line.substringAfter('=', "").trim().removeSurrounding("\""))
+                    if (name != null && value.isNotEmpty()) putHeader(pendingHeaders, name, value)
+                }
                 line.startsWith("#") -> continue
                 else -> {
-                    val name = pendingName?.takeIf { it.isNotEmpty() } ?: line
+                    val name = pendingName?.takeIf { it.isNotEmpty() } ?: splitLiveHeaders(line).first
                     acc.add(
                         groupName = pendingGroup ?: "默认",
                         channelName = name,
                         urls = listOf(line),
                         logo = pendingLogo,
                         tvgId = pendingTvgId,
+                        headers = pendingHeaders.toMap(),
                     )
                     pendingGroup = null
                     pendingName = null
                     pendingLogo = null
                     pendingTvgId = null
+                    pendingHeaders.clear()
                 }
             }
         }
         return acc.build()
+    }
+
+
+    private const val VLC_OPTION = "#EXTVLCOPT:"
+    private val VLC_HEADERS = mapOf("http-user-agent" to "User-Agent", "http-referrer" to "Referer", "http-referer" to "Referer")
+
+    private val HEADER_NAME = Regex("[A-Za-z][A-Za-z0-9-]*")
+
+
+
+
+
+    internal fun splitLiveHeaders(raw: String): Pair<String, Map<String, String>> {
+        val bar = raw.indexOf('|')
+        if (bar <= 0) return raw to emptyMap()
+        val out = LinkedHashMap<String, String>()
+        for (part in raw.substring(bar + 1).split('&')) {
+            val name = part.substringBefore('=', "").trim()
+            val value = asciiHeaderValue(decodeUrlComponent(part.substringAfter('=', "")).trim())
+            if (HEADER_NAME.matches(name) && value.isNotEmpty()) putHeader(out, name, value)
+        }
+        return if (out.isEmpty()) raw to emptyMap() else raw.substring(0, bar).trim() to out
     }
 
     private fun findExtinfComma(line: String): Int {

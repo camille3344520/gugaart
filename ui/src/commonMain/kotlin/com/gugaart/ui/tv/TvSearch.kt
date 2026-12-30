@@ -4,10 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,7 +42,10 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +74,9 @@ import com.gugaart.ui.screens.search.loadLibraryIndex
 import com.gugaart.ui.screens.search.rememberAsyncSearch
 import com.gugaart.ui.screens.search.rememberRecentTops
 import com.gugaart.ui.theme.Guga
+import com.gugaart.ui.tv.phone.PHONE_SEARCH
+import com.gugaart.ui.tv.phone.PHONE_WORD
+import com.gugaart.ui.tv.phone.TvPhonePanel
 import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.ds.focus.RemoteKey
 import com.gugugaga.ds.focus.remoteKeyOf
@@ -91,6 +97,15 @@ object TvSearchSpec {
     val ROW_H = 128.dp
 
     const val MAX_QUERY = 12
+    const val MAX_WORDS = 40
+
+
+    const val QUERY = 76f
+    const val QUERY_MIN = 44f
+    val CARET_W = 5.dp
+    val CARET_H = 70.dp
+    val CARET_GAP = 8.dp
+    val CARET_END = 14.dp
 
     const val MAX_TITLES = 60
     const val MAX_PEOPLE = 20
@@ -112,6 +127,22 @@ fun tvSearchType(query: String, key: String): String = when (key) {
 }
 
 
+internal fun tvQueryLatin(query: String): Boolean = query.all { it.code <= 0x24F }
+
+
+internal fun tvQuerySize(wide: Int, room: Int): Float =
+    if (wide <= room) TvSearchSpec.QUERY else (TvSearchSpec.QUERY * room / wide * 0.985f).coerceAtLeast(TvSearchSpec.QUERY_MIN)
+
+@Composable
+private fun tvQueryStyle(query: String, room: Int): TextStyle {
+    if (!tvQueryLatin(query)) return Guga.song(TvSearchSpec.QUERY_MIN.sp, FontWeight.Bold)
+    val measurer = rememberTextMeasurer()
+    val full = Guga.numeral(TvSearchSpec.QUERY.sp, letterSpacing = 0.08.em)
+    val wide = remember(measurer, query, full) { measurer.measure(query, full, maxLines = 1, softWrap = false).size.width }
+    return full.copy(fontSize = tvQuerySize(wide, room).sp)
+}
+
+
 
 
 
@@ -127,7 +158,7 @@ fun TvSearchScreen(q: String?, today: Today) {
     val index = rememberLoad("tv-search-index") { loadLibraryIndex(it) }
 
 
-    var query by rememberSaveable { mutableStateOf((preset.query ?: q).orEmpty().uppercase().take(TvSearchSpec.MAX_QUERY)) }
+    var query by rememberSaveable { mutableStateOf((preset.query ?: q).orEmpty().uppercase().take(TvSearchSpec.MAX_WORDS)) }
     var digits by rememberSaveable { mutableStateOf(false) }
     var lastKey by rememberSaveable { mutableStateOf("key-A") }
     val titles = index.value?.titles
@@ -154,6 +185,17 @@ fun TvSearchScreen(q: String?, today: Today) {
         voiceScope.launch {
             val heard = try { h() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null } finally { listening = false }
             tvVoiceQuery(heard)?.let { query = it }
+        }
+    }
+
+    var phone by remember { mutableStateOf(false) }
+    fun closePhone() {
+        phone = false
+        voiceScope.launch {
+            repeat(12) {
+                if (g.focus.request(PHONE_KEY)) return@launch
+                kotlinx.coroutines.delay(25)
+            }
         }
     }
 
@@ -189,12 +231,28 @@ fun TvSearchScreen(q: String?, today: Today) {
                 Row(
                     Modifier.fillMaxWidth().height(TvSearchSpec.INPUT_H).drawBehind { drawLine(colors.ink, Offset(0f, size.height - 1.dp.toPx()), Offset(size.width, size.height - 1.dp.toPx()), 2.dp.toPx()) }.testTag("tv-search-input"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(TvSearchSpec.KEY_GAP),
                 ) {
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BasicText(query, Modifier.weight(1f, fill = false), style = Guga.numeral(76.sp, colors.ink, letterSpacing = 0.08.em), maxLines = 1, overflow = TextOverflow.Clip)
-                        Box(Modifier.size(5.dp, 70.dp).background(colors.seal))
-                        if (query.isEmpty()) BasicText("片名或拼音首字母", Modifier.padding(start = 14.dp), style = Guga.song(25.sp, color = colors.dim), maxLines = 1)
+                    BoxWithConstraints(Modifier.weight(1f).padding(end = TvSearchSpec.CARET_END)) {
+                        val room = constraints.maxWidth - with(LocalDensity.current) { (TvSearchSpec.CARET_GAP + TvSearchSpec.CARET_W).roundToPx() }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvSearchSpec.CARET_GAP)) {
+                            BasicText(query, Modifier.weight(1f, fill = false).testTag("tv-search-query"), style = tvQueryStyle(query, room), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Box(Modifier.size(TvSearchSpec.CARET_W, TvSearchSpec.CARET_H).background(colors.seal))
+                            if (query.isEmpty()) BasicText("片名或拼音首字母", Modifier.padding(start = 14.dp), style = Guga.song(25.sp, color = colors.dim), maxLines = 1)
+                        }
+                    }
+                    TvFocusable(
+                        onClick = { phone = true },
+                        modifier = Modifier.size(TvSearchSpec.KEY_W, TvSearchSpec.KEY_H).testTag("tv-search-phone"),
+                        kind = TvFocusKind.Chip,
+                        key = PHONE_KEY,
+                        label = "手机输入",
+                        contentAlignment = Alignment.Center,
+                    ) { focused ->
+                        val ink = if (focused) colors.onInk else colors.ink
+                        Box(Modifier.fillMaxSize().then(if (focused) Modifier else Modifier.border(1.5.dp, colors.line)), contentAlignment = Alignment.Center) {
+                            BasicText("手机", style = Guga.song(23.sp, FontWeight.Bold, ink), maxLines = 1)
+                        }
                     }
 
                     if (voice != null) {
@@ -249,7 +307,7 @@ fun TvSearchScreen(q: String?, today: Today) {
                 val best = hits.firstOrNull()?.takeIf { Pinyin.initials(it.title.name).equals(shownQuery, ignoreCase = true) || it.title.name.equals(shownQuery, ignoreCase = true) }
                 when {
                     query.isBlank() -> TvSearchIdle(index.value, recents.items, today.day, backToKeys) { term ->
-                        val next = term.take(TvSearchSpec.MAX_QUERY)
+                        val next = term.take(TvSearchSpec.MAX_WORDS)
                         query = next
                         search.flush(next)
                     }
@@ -305,7 +363,20 @@ fun TvSearchScreen(q: String?, today: Today) {
             }
         }
     }
+    Box(Modifier.fillMaxSize()) {
+        TvPhonePanel(phone, PHONE_SEARCH, ::closePhone) { sent ->
+            val word = tvVoiceQuery(sent.getValue(PHONE_WORD))
+            if (word == null) "请填写片名" else {
+                query = word
+                closePhone()
+                null
+            }
+        }
+    }
 }
+
+
+private const val PHONE_KEY = "phone"
 
 
 private fun countOf(n: Int, max: Int): String = if (n >= max - 1) "$n+" else "$n"
@@ -355,9 +426,8 @@ private fun PinyinHint(name: String, ink: Color) {
 private fun TvSearchHeader(title: String, trailing: String?) {
     val colors = Guga.colors
     Row(Modifier.fillMaxWidth().height(TvKitSpec.SECTION_H).tvTwinRule(colors.ink).padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        BasicText(title, Modifier.alignByBaseline(), style = Guga.song(Guga.type.section, FontWeight.Black, letterSpacing = 0.08.em), maxLines = 1)
-        Spacer(Modifier.weight(1f))
-        if (trailing != null) BasicText(trailing, Modifier.alignByBaseline(), style = Guga.note(23.sp, colors.dim), maxLines = 1)
+        BasicText(title, Modifier.weight(1f).alignByBaseline(), style = Guga.song(Guga.type.section, FontWeight.Black, letterSpacing = 0.08.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (trailing != null) BasicText(trailing, Modifier.padding(start = 16.dp).alignByBaseline(), style = Guga.note(23.sp, colors.dim), maxLines = 1)
     }
 }
 

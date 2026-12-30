@@ -25,3 +25,6 @@ fun subtitleStackOrder(texts: List<String>, bottom: Boolean, before: Set<String>
 
 fun subtitleShift(bottoms: List<Float>, lift: Float): Float =
     if (lift <= 0f) 0f else ((bottoms.filter { it > 0.5f }.maxOrNull() ?: 0f) - (1f - lift)).coerceAtLeast(0f)
+
+
+fun subtitleInset(picture: Int, window: Int): Int = if (window <= 0) 0 else ((picture - window) / 2).coerceAtLeast(0)

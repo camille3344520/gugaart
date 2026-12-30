@@ -222,8 +222,9 @@ class TvShellState {
 
     var presetUsed = false
 
+
     fun menuKey() {
-        if (onMenu?.invoke() == true) return
+        if (!TvServerPanel.open && onMenu?.invoke() == true) return
         focusedLongClick?.invoke()
     }
 }
@@ -407,9 +408,14 @@ internal fun moveHomeFocus(g: AppGraph, from: String, to: String) {
 }
 
 
-private fun homeFocusEntry(g: AppGraph): Long? {
+private fun homeFocusEntry(g: AppGraph, tab: WideTab = WideTab.Home): Long? {
     val at = g.nav.routes().lastIndexOf(Route.Home)
-    return if (at < 0) null else g.nav.entryKeys()[at] * 8L + WideTab.Home.ordinal
+    return if (at < 0) null else g.nav.entryKeys()[at] * 8L + tab.ordinal
+}
+
+
+internal fun setLiveFocus(g: AppGraph, key: String) {
+    homeFocusEntry(g, WideTab.Discover)?.let { g.focusMemory.remember(it, key) }
 }
 
 
@@ -520,7 +526,7 @@ fun TvPages(route: Route, today: Today) {
         onDispose { }
     }
     DisposableEffect(g, tv) {
-        g.focus.onKeyFocused = { k -> if (!k.startsWith("$TV_RAIL_ZONE/") && !k.startsWith("$TV_MENU_ZONE/") && !k.startsWith("$TV_SERVERS_ZONE/") && !k.startsWith("${com.gugaart.ui.tvbox.TV_SITES_ZONE}/") && !k.startsWith("${com.gugaart.ui.tvbox.TV_ACTION_ZONE}/")) if (tv.remembers(k)) g.focusMemory.remember(tv.entry, k) }
+        g.focus.onKeyFocused = { k -> if (!k.startsWith("$TV_RAIL_ZONE/") && !k.startsWith("$TV_MENU_ZONE/") && !k.startsWith("$TV_SERVERS_ZONE/") && !k.startsWith("${com.gugaart.ui.tv.phone.TV_PHONE_ZONE}/") && !k.startsWith("${com.gugaart.ui.tvbox.TV_SITES_ZONE}/") && !k.startsWith("${com.gugaart.ui.tvbox.TV_ACTION_ZONE}/")) if (tv.remembers(k)) g.focusMemory.remember(tv.entry, k) }
         onDispose { g.focus.onKeyFocused = null }
     }
 
@@ -644,10 +650,11 @@ private fun TvPageOf(page: com.gugaart.ui.presswork.IssuePage, today: Today, tvb
             WideTab.Me -> if (tvbox && !signedIn) com.gugaart.ui.tvbox.TvBoxTvMe(today) else TvMeScreen(today, null)
         }
         Route.Discover -> TvDiscoverScreen(today)
-        is Route.Library -> TvLibraryScreen(route.id, today)
+        is Route.Library -> com.gugaart.ui.lock.PrivateGuard(route.id, library = true) { TvLibraryScreen(route.id, today) }
         is Route.Search -> if (tvbox) com.gugaart.ui.tvbox.TvBoxTvSearch(route.q, today) else TvSearchScreen(route.q, today)
-        is Route.Item -> com.gugaart.ui.tvbox.TvBoxRef.parse(route.id)?.let { com.gugaart.ui.tvbox.TvBoxTvDetail(it, today) } ?: TvItemScreen(route.id, today)
+        is Route.Item -> com.gugaart.ui.tvbox.TvBoxRef.parse(route.id)?.let { com.gugaart.ui.tvbox.TvBoxTvDetail(it, today) } ?: com.gugaart.ui.lock.PrivateGuard(route.id) { TvItemScreen(route.id, today) }
         is Route.History -> when {
+            route.tab == com.gugaart.ui.lock.PRIVATE_TAB -> com.gugaart.ui.tv.system.TvPrivateScreen(today)
             tvbox && route.tab == "favorites" -> com.gugaart.ui.tvbox.TvBoxTvFavorites(today)
             tvbox && !signedIn -> com.gugaart.ui.tvbox.TvBoxTvMe(today)
             else -> TvMeScreen(today, route.tab)

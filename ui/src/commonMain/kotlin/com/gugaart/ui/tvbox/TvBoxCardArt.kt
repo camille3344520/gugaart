@@ -25,5 +25,7 @@ internal object TvBoxCardArt {
         tvboxPicUrl(v.pic, TvBoxHub.config(ref.sub)?.sites?.firstOrNull { it.key == v.siteKey }?.api)
     }
 
+    internal fun forget(gone: (TvBoxRef) -> Boolean) = posters.keys.forgetWorks(gone)
+
     internal fun clear() = posters.clear()
 }

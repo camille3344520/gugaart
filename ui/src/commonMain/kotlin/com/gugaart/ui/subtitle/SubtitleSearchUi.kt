@@ -48,6 +48,7 @@ import com.gugaart.ui.components.closeOnTap
 import com.gugaart.ui.components.holdTouches
 import com.gugaart.ui.components.typingTarget
 import com.gugaart.ui.data.GugaPrefs
+import com.gugaart.ui.data.serverProblem
 import com.gugaart.ui.player.PlaySession
 import com.gugaart.ui.screens.play
 import com.gugaart.ui.theme.Guga
@@ -57,7 +58,6 @@ import com.gugugaga.app.player.PlayPhase
 import com.gugugaga.app.settings.playbackPrefs
 import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.core.EmbyException
-import com.gugugaga.core.describeEmbyError
 import com.gugugaga.ds.focus.LocalBackDispatcher
 import com.gugugaga.ds.physics.pressGraphics
 import com.gugugaga.ds.physics.pressable
@@ -169,7 +169,7 @@ object SubtitleSearchBoard {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                problem = "加载失败：" + describeEmbyError(e)
+                problem = "加载失败：" + serverProblem(e)
             }
         }
     }
@@ -243,7 +243,7 @@ object SubtitleSearchBoard {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: EmbyException) {
-                s.apply = ApplyState.Failed(hit.key, if (e.status == 401 || e.status == 403) "账号没有下载字幕的权限" else "保存失败：" + describeEmbyError(e))
+                s.apply = ApplyState.Failed(hit.key, if (e.status == 401 || e.status == 403) "账号没有下载字幕的权限" else "保存失败：" + serverProblem(e))
             } catch (e: DanmakuFileException) {
 
                 s.apply = ApplyState.Failed(hit.key, DANMAKU_LABEL, danmaku = true)

@@ -148,6 +148,21 @@ fun TvGroup(id: String, keys: List<String>, horizontal: Boolean = true, default:
 
 
 
+@Composable
+fun TvAfterRetry(id: String, key: String, ready: Boolean, otherwise: String? = null) {
+    val groups = LocalTvGroups.current
+    val registry = com.gugugaga.ds.focus.LocalFocusRegistry.current
+    androidx.compose.runtime.LaunchedEffect(ready) {
+
+        if (!ready || registry.lastFocusedKey != key) return@LaunchedEffect
+        if (groups.has(id)) groups.enterWhenReady(id, registry) else if (otherwise != null) groups.enter(otherwise, registry)
+    }
+}
+
+
+
+
+
 
 
 

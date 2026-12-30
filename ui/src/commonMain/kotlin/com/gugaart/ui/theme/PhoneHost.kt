@@ -2,6 +2,7 @@ package com.gugaart.ui.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.Flow
@@ -44,6 +45,8 @@ data class PhoneHost(
     val platformName: String = "安卓手机",
 
     val statusBarTaps: Flow<Unit>? = null,
+
+    val onPictureRect: ((Rect?) -> Unit)? = null,
 )
 
 val LocalPhoneHost = staticCompositionLocalOf { PhoneHost() }

@@ -36,6 +36,8 @@ object LocalSubtitleFile {
         val first = added.first()
         if (LocalSubtitles.urlOf(first) == null) return "加载失败"
         SubtitleSearchBoard.pick(play, snap.itemId, first.index, "本地字幕")
+
+        play.subtitleWhy = "手动"
         return if (added.size > 1) "已加载 ${added.size} 份字幕 · 可在字幕列表中切换" else "已加载 · 仅本次"
     }
 }

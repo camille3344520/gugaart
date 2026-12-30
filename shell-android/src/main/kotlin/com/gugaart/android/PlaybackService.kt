@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.media.session.MediaSession
@@ -16,18 +17,31 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import com.gugaart.ui.lock.AppLock
+import com.gugaart.ui.player.CardArtOwner
+import com.gugaart.ui.player.MediaCardText
 import com.gugaart.ui.player.PlaySession
+import com.gugaart.ui.player.mediaCardPictures
+import com.gugaart.ui.player.mediaCardLine
+import com.gugaart.ui.player.mediaCardText
+import com.gugugaga.app.AppGraph
 import com.gugugaga.app.player.PlayController
 import com.gugugaga.app.player.PlayPhase
+import com.gugugaga.app.player.PlayerSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
+
 
 
 
@@ -45,10 +59,18 @@ class PlaybackService : Service() {
 
         private const val IDLE_RELEASE_MS = 60_000L
 
+        private const val ART_PX = 512
+
+        private const val ART_KEEP_MS = 2_000L
+
 
         @Volatile
         var play: PlaySession? = null
         private val controller: PlayController? get() = play?.controller
+
+
+        @Volatile
+        var graph: AppGraph? = null
 
         fun start(ctx: Context) {
             runCatching { ctx.startForegroundService(Intent(ctx, PlaybackService::class.java)) }
@@ -59,7 +81,7 @@ class PlaybackService : Service() {
         }
     }
 
-    private data class Card(val itemId: String, val title: String, val subtitle: String?, val durationMs: Long, val paused: Boolean, val rate: Float, val next: Boolean, val prev: Boolean)
+    private data class Card(val itemId: String, val text: MediaCardText, val durationMs: Long, val paused: Boolean, val rate: Float, val next: Boolean, val prev: Boolean, val art: Bitmap?)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var idleJob: Job? = null
@@ -71,13 +93,19 @@ class PlaybackService : Service() {
     private var shownPos = 0.0
     private var shownAt = 0L
 
+
+    private var art: Bitmap? = null
+    private var artUrl: String? = null
+    private val artOwner = CardArtOwner()
+    private var artJob: Job? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_TOGGLE -> play?.togglePlay()
-            ACTION_NEXT -> controller?.playNext()
-            ACTION_PREV -> controller?.playPrev()
+            ACTION_TOGGLE -> play?.let { if (it.asking) it.carryOn() else it.togglePlay() }
+            ACTION_NEXT -> play?.next()
+            ACTION_PREV -> play?.prev()
         }
         if (session == null) setUp()
         return START_NOT_STICKY
@@ -89,11 +117,11 @@ class PlaybackService : Service() {
         nm?.createNotificationChannel(NotificationChannel(CHANNEL, "播放", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         val s = MediaSession(this, "gugaart").apply {
             setCallback(object : MediaSession.Callback() {
-                override fun onPlay() { PlaybackService.play?.play() }
-                override fun onPause() { PlaybackService.controller?.pause() }
-                override fun onStop() { PlaybackService.controller?.pause() }
-                override fun onSkipToNext() { PlaybackService.controller?.playNext() }
-                override fun onSkipToPrevious() { PlaybackService.controller?.playPrev() }
+                override fun onPlay() { PlaybackService.play?.carryOn() }
+                override fun onPause() { PlaybackService.play?.pause() }
+                override fun onStop() { PlaybackService.play?.pause() }
+                override fun onSkipToNext() { PlaybackService.play?.next() }
+                override fun onSkipToPrevious() { PlaybackService.play?.prev() }
                 override fun onSeekTo(pos: Long) { PlaybackService.play?.seekTo(pos.toDouble()) }
             })
             isActive = true
@@ -114,22 +142,65 @@ class PlaybackService : Service() {
                 acquire()
             }
         }.getOrNull()
-        val c = controller ?: run { stopSelf(); return }
+        val p = play ?: run { stopSelf(); return }
+        val c = p.controller
         job = scope.launch {
-            combine(c.snapshot, c.clock) { snap, clock -> snap to clock }.conflate().collect { (snap, clock) ->
+            combine(c.snapshot, c.clock, p.haltedNow) { snap, clock, halted -> Triple(snap, clock, halted) }.conflate().collect { (snap, clock, halted) ->
 
                 val pendingNext = snap.phase == PlayPhase.Ended && snap.switching != null
                 playingNow(!pendingNext && (snap.switching != null || (!clock.paused && snap.phase != PlayPhase.Ended && snap.phase != PlayPhase.Error)))
                 if (snap.itemId.isEmpty() || snap.title.isEmpty() || snap.phase == PlayPhase.Error) return@collect
-                val card = Card(snap.itemId, snap.title, snap.subtitle, clock.durationMs.toLong(), com.gugaart.ui.player.showsPaused(snap, clock), clock.rate.toFloat(), snap.next != null, snap.prev != null)
+                val text = mediaCardText(snap.title, mediaCardLine(snap.item, snap.subtitle), locked = AppLock.enabled || com.gugaart.ui.player.PrivatePlay.covers(snap))
+                if (text.picture) fetchArt(s, snap)
+                val card = Card(snap.itemId, text, clock.durationMs.toLong(), halted || com.gugaart.ui.player.showsPaused(snap, clock), clock.rate.toFloat(), snap.next != null, snap.prev != null, art.takeIf { text.picture })
                 val now = System.currentTimeMillis()
                 val expected = shownPos + if (shown?.paused == false) (now - shownAt) * (shown?.rate ?: 1f) else 0f
                 if (card == shown && abs(clock.positionMs - expected) < DRIFT_MS) return@collect
                 publish(s, card, clock.positionMs)
-                shownPos = clock.positionMs
-                shownAt = now
             }
         }
+    }
+
+
+
+
+
+    private fun fetchArt(s: MediaSession, snap: PlayerSnapshot) {
+        val p = play ?: return
+        val g = graph ?: return
+        if (!artOwner.due(p.remote?.serverId, snap)) return
+        artJob?.cancel()
+        val urls = mediaCardPictures(p, snap, g.session.session.value?.client)
+        if (art != null && urls.firstOrNull() == artUrl) return
+        artJob = scope.launch {
+            val old = launch {
+                delay(ART_KEEP_MS)
+                setArt(s, null, null)
+            }
+            var url: String? = null
+            var pic: Bitmap? = null
+            for (u in urls) {
+                pic = g.images.load(u)?.let { shrink(it) } ?: continue
+                url = u
+                break
+            }
+            old.cancel()
+            setArt(s, pic, url)
+        }
+    }
+
+    private suspend fun shrink(image: ImageBitmap): Bitmap = withContext(Dispatchers.Default) {
+        val b = image.asAndroidBitmap()
+        val long = maxOf(b.width, b.height)
+        if (long <= ART_PX) b else Bitmap.createScaledBitmap(b, (b.width * ART_PX / long).coerceAtLeast(1), (b.height * ART_PX / long).coerceAtLeast(1), true)
+    }
+
+    private fun setArt(s: MediaSession, pic: Bitmap?, url: String?) {
+        artUrl = url
+        if (pic === art) return
+        art = pic
+        val card = shown ?: return
+        publish(s, card.copy(art = pic.takeIf { card.text.picture }), controller?.clock?.value?.positionMs ?: shownPos)
     }
 
 
@@ -161,16 +232,19 @@ class PlaybackService : Service() {
         if (card.copy(paused = false, rate = 1f) != shown?.copy(paused = false, rate = 1f)) {
             s.setMetadata(
                 MediaMetadata.Builder()
-                    .putString(MediaMetadata.METADATA_KEY_TITLE, card.title)
-                    .putString(MediaMetadata.METADATA_KEY_ARTIST, card.subtitle.orEmpty())
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, card.text.title)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, card.text.subtitle.orEmpty())
                     .putLong(MediaMetadata.METADATA_KEY_DURATION, card.durationMs)
+                    .apply { card.art?.let { putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it) } }
                     .build(),
             )
         }
-        if (card.title != shown?.title || card.subtitle != shown?.subtitle || card.paused != shown?.paused || card.next != shown?.next || card.prev != shown?.prev) {
+        if (card.text != shown?.text || card.paused != shown?.paused || card.next != shown?.next || card.prev != shown?.prev || card.art !== shown?.art) {
             getSystemService(NotificationManager::class.java)?.notify(ID, build(card))
         }
         shown = card
+        shownPos = positionMs
+        shownAt = System.currentTimeMillis()
     }
 
     private fun action(icon: Int, label: String, what: String): Notification.Action {
@@ -186,21 +260,22 @@ class PlaybackService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val b = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle(card?.title ?: "仅音频")
-            .setContentText(card?.subtitle ?: "仅音频")
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle(card?.text?.title ?: "仅音频")
+            .setContentText(card?.text?.subtitle ?: "仅音频")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setVisibility(if (card?.text?.open != false) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_PRIVATE)
             .setContentIntent(open)
+        card?.art?.let { b.setLargeIcon(it) }
         val compact = mutableListOf<Int>()
         var n = 0
-        if (card?.prev == true) { b.addAction(action(android.R.drawable.ic_media_previous, "上一集", ACTION_PREV)); n++ }
+        if (card?.prev == true) { b.addAction(action(R.drawable.ic_pip_prev, "上一集", ACTION_PREV)); n++ }
         val paused = card?.paused == true
-        b.addAction(action(if (paused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause, if (paused) "播放" else "暂停", ACTION_TOGGLE))
+        b.addAction(action(if (paused) R.drawable.ic_pip_play else R.drawable.ic_pip_pause, if (paused) "播放" else "暂停", ACTION_TOGGLE))
         compact += n
         n++
-        if (card?.next == true) { b.addAction(action(android.R.drawable.ic_media_next, "下一集", ACTION_NEXT)); compact += n }
+        if (card?.next == true) { b.addAction(action(R.drawable.ic_pip_next, "下一集", ACTION_NEXT)); compact += n }
         val style = Notification.MediaStyle().setShowActionsInCompactView(*compact.toIntArray())
         session?.let { style.setMediaSession(it.sessionToken) }
         return b.setStyle(style).build()

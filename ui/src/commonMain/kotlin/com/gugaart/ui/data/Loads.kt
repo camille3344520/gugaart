@@ -37,6 +37,12 @@ class Load<T> internal constructor() {
 
     var error: String? by mutableStateOf(null)
         internal set
+
+
+    internal var astray: Boolean by mutableStateOf(false)
+
+
+    val failed: String? get() = error.takeIf { value == null || astray }
     var showSkeleton: Boolean by mutableStateOf(false)
         internal set
     internal var generation by mutableIntStateOf(0)
@@ -55,7 +61,10 @@ class Load<T> internal constructor() {
     val cutShort: Boolean get() = value != null && !complete && !refreshing && error != null
 
 
-    internal var account: String? = null
+    internal var account: String? by mutableStateOf(null)
+
+
+    internal var owner: String? by mutableStateOf(null)
 
 
 
@@ -119,6 +128,12 @@ private fun <T> Load<T>.seed(cached: Any?, keys: List<Any?>) {
 }
 
 
+private fun <T> Load<T>.fail(message: String, keys: List<Any?>, other: ((List<Any?>, List<Any?>) -> Boolean)?) {
+    astray = value != null && other?.invoke(valueKeys.orEmpty(), keys) == true
+    error = message
+}
+
+
 
 
 
@@ -140,6 +155,7 @@ fun friendlyError(e: Throwable): String {
             else -> Unit
         }
     }
+    if (e is PrivateUnreadable) return PRIVATE_UNREADABLE
     val name = e::class.simpleName.orEmpty()
     val msg = e.message.orEmpty()
     return when {
@@ -151,7 +167,7 @@ fun friendlyError(e: Throwable): String {
 }
 
 
-enum class ErrorKind { Offline, Server, Auth }
+enum class ErrorKind { Offline, Server, Auth, Private }
 
 
 
@@ -161,6 +177,7 @@ fun unreachableTitle(server: String?): String = "无法连接" + (server?.trim()
 
 
 fun errorKindOf(message: String): ErrorKind = when {
+    message == PRIVATE_UNREADABLE -> ErrorKind.Private
     message.contains("登录已失效") -> ErrorKind.Auth
     message.contains("网络") -> ErrorKind.Offline
     else -> ErrorKind.Server
@@ -192,12 +209,19 @@ fun <T> rememberLoad(vararg keys: Any?, survivesDelete: Boolean = false, loader:
 
 
 
+
+
+
+
+
 @Composable
 fun <T> rememberLoadSteps(
     vararg keys: Any?,
     behind: ((part: T, shown: T) -> Boolean)? = null,
     freshen: ((part: T, shown: T) -> T)? = null,
     survivesDelete: Boolean = false,
+    stale: ((T) -> Boolean)? = null,
+    other: ((was: List<Any?>, now: List<Any?>) -> Boolean)? = null,
     loader: suspend (EmbyClient, emit: (T) -> Unit) -> T,
 ): Load<T> {
     val graph = LocalGraph.current
@@ -205,7 +229,10 @@ fun <T> rememberLoadSteps(
 
     val remote = LocalBrowseServer.current
     val client = if (remote != null) remote.client else session?.client
-    val account = if (remote != null) "remote:${remote.serverId}" else session?.let { "${it.serverId}/${it.userId}" }
+    val owner = if (remote != null) "remote:${remote.serverId}" else session?.let { "${it.serverId}/${it.userId}" }
+
+    val stamp = Privacy.stamp()
+    val account = owner?.plus(stamp)
     val site = currentCompositeKeyHash
     val keyList = keys.toList()
     val offMain = com.gugaart.ui.idle.LocalIdleClock.current != null
@@ -215,13 +242,14 @@ fun <T> rememberLoadSteps(
         Load<T>().also { l ->
             l.seed(LoadCache.get(listOf(account, site) + keyList), keyList)
             if (l.value != null) l.account = account
+            l.owner = owner
         }
     }
-    LaunchedEffect(client, load.generation, remote?.failed, visit, *keys) {
+    LaunchedEffect(client, load.generation, remote?.failed, visit, stamp, *keys) {
         if (client == null) {
 
             if (remote?.failed == true) {
-                load.error = unreachableTitle(remote.name)
+                load.fail(unreachableTitle(remote.name), keyList, other)
                 load.refreshing = false
             }
             return@LaunchedEffect
@@ -229,12 +257,22 @@ fun <T> rememberLoadSteps(
         if (accountSwitched(load.account, account)) {
 
 
-            load.seed(LoadCache.get(listOf(account, site) + keyList), keyList)
+            @Suppress("UNCHECKED_CAST")
+            val kept = if (load.owner == owner && Privacy.light) withoutPrivate(load.value) { t -> Privacy.hides(client, RemoteRef.plain(t.id), t.seriesId?.let(RemoteRef::plain)) == true } as T? else null
+
+            if (kept != null) load.value = kept else load.seed(LoadCache.get(listOf(account, site) + keyList), keyList)
             load.error = null
         }
         load.account = account
+        load.owner = owner
+        if (load.valueKeys != keyList) {
 
-        if (load.valueKeys != keyList) load.complete = false
+            load.complete = false
+
+            if (other != null) LoadCache.get(listOf(account, site) + keyList)?.let { load.seed(it, keyList) }
+        }
+
+        if (other?.invoke(load.valueKeys.orEmpty(), keyList) != true) load.astray = false
         load.refreshing = true
         val run = ++load.run
 
@@ -268,7 +306,7 @@ fun <T> rememberLoadSteps(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            load.error = friendlyError(e)
+            load.fail(friendlyError(e), keyList, other)
 
             if (remote == null && com.gugugaga.app.session.isUnreachable(e)) graph.session.reportUnreachable()
         } finally {
@@ -280,7 +318,7 @@ fun <T> rememberLoadSteps(
         }
     }
 
-    val stuck by remember(load) { derivedStateOf { load.value == null && load.error?.let { errorKindOf(it) != ErrorKind.Auth } == true } }
+    val stuck by remember(load) { derivedStateOf { load.value.let { it == null || load.astray || stale?.invoke(it) == true } && load.error?.let { errorKindOf(it) != ErrorKind.Auth } == true } }
     LaunchedEffect(client, stuck, *keys) {
         if (stuck && client != null) for (s in RETRY_AFTER_SEC) {
             delay(s * 1000L)

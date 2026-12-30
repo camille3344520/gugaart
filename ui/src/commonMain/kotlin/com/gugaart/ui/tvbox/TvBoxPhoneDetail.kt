@@ -124,7 +124,11 @@ private fun PhoneVodDetail(ref: TvBoxRef) {
         if (detail != null) return@LaunchedEffect
         busy = true
         if (!ready) {
-            if (failed != null && reread == attempt) {
+            if (TvBoxHub.removed(ref.sub)) {
+
+                why = PhoneDetailWhy("影片加载失败", TvBoxHub.REMOVED)
+                busy = false
+            } else if (failed != null && reread == attempt) {
                 why = PhoneDetailWhy("订阅加载失败", failed.reason)
                 busy = false
             } else {
@@ -182,12 +186,17 @@ private fun PhoneVodDetail(ref: TvBoxRef) {
             IssueBody { val w = why
             when {
                 d != null -> PhoneDetailBody(ref, d, scroll, heroH)
-                w != null -> PhoneNotice(
-                    "tvbox-detail-error", if (pic == null) "摊手" else null, w.title, w.line, Modifier.padding(top = 16.dp),
-                    busy = if (!busy) null else opening,
-                    action = "重试", onAction = { attempt++ },
-                    other = if (name != null) "搜索此影片" else null, onOther = { name?.let { g.nav.navigate(Route.Search(it)) } },
-                )
+                w != null -> {
+                    val search = { name?.let { g.nav.navigate(Route.Search(it)) }; Unit }
+
+                    val lost = w.line == TvBoxHub.REMOVED && name != null
+                    PhoneNotice(
+                        "tvbox-detail-error", if (pic == null) "摊手" else null, w.title, w.line, Modifier.padding(top = 16.dp),
+                        busy = if (!busy) null else opening,
+                        action = if (lost) "搜索此影片" else "重试", onAction = { if (lost) search() else attempt++ },
+                        other = if (name != null && !lost) "搜索此影片" else null, onOther = search,
+                    )
+                }
                 else -> PhoneMainWait(if (!late) null else opening, busy = true, Modifier.padding(horizontal = dimens.margin).padding(top = BUTTON_TOP).typeset(0))
             } }
             Spacer(Modifier.height(72.dp + dimens.tabLift))
@@ -580,11 +589,12 @@ private fun TvBoxPhonePanFolder(ref: TvBoxRef, today: Today) {
     val dimens = Guga.dimens
     remember(g) { PanAccounts.bind(g) }
     val place = PanPlace.parse(ref.site) ?: return
-    var files by remember(ref.site, ref.vod) { mutableStateOf(PanFolders.cached(ref.site, ref.vod)) }
+    val turn = PanAccounts.turn(place)
+    var files by remember(ref.site, ref.vod, turn) { mutableStateOf(PanFolders.cached(ref.site, ref.vod)) }
     var error by remember(ref.site, ref.vod) { mutableStateOf<String?>(null) }
     var attempt by remember(ref.site, ref.vod) { mutableIntStateOf(0) }
     var confirm by remember(ref.site, ref.vod) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(ref.site, ref.vod, attempt) {
+    LaunchedEffect(ref.site, ref.vod, attempt, turn) {
         if (files != null) return@LaunchedEffect
         error = null
         files = try {

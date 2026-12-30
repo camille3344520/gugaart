@@ -61,6 +61,10 @@ fun <T : Any> rememberLast(now: T?): T? {
     return kept.firstOrNull()
 }
 
+
+@Composable
+internal fun Modifier.noticePaper(tv: Boolean): Modifier = background(Guga.colors.paper).padding(if (tv) 4.dp else 2.dp).background(Guga.colors.ink)
+
 @Composable
 fun AppTipHost(modifier: Modifier = Modifier, tv: Boolean = false) {
     val colors = Guga.colors
@@ -75,7 +79,7 @@ fun AppTipHost(modifier: Modifier = Modifier, tv: Boolean = false) {
     AnimatedVisibility(text != null, modifier, enter = fadeIn(), exit = fadeOut()) {
         Row(
             Modifier
-                .background(colors.ink)
+                .noticePaper(tv)
                 .drawBehind { drawRect(colors.seal, size = Size((if (tv) 8 else 4).dp.toPx(), size.height)) }
                 .padding(start = if (tv) 40.dp else 16.dp, end = if (tv) 36.dp else 14.dp, top = if (tv) 16.dp else 10.dp, bottom = if (tv) 16.dp else 10.dp)
                 .testTag("app-tip"),

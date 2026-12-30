@@ -147,7 +147,7 @@ internal class QuarkUcDrive(
         val nickname = o.obj("data").str("nickname")?.takeIf { it.isNotBlank() } ?: cfg.defaultNickname
         val credentials = PanCredentials.encodeCookie(kind, PanCookies.format(jar))
         lock.withLock { sessions[credentials] = Session(credentials, jar) }
-        return PanQrState.Confirmed(PanAccount(kind, nickname, credentials))
+        return PanQrState.Confirmed(PanAccount(kind, nickname, credentials, named = nickname != cfg.defaultNickname))
     }
 
     private fun casParams(requestId: String): List<Pair<String, String>> =
@@ -171,7 +171,7 @@ internal class QuarkUcDrive(
         absorb(s, info)
         val nickname = parseJsonObject(info.text)?.obj("data")?.str("nickname")?.takeIf { it.isNotBlank() } ?: cfg.defaultNickname
         val latest = lock.withLock { PanCredentials.encodeCookie(kind, PanCookies.format(s.jar)).also { sessions[it] = s } }
-        return PanAccount(kind, nickname, latest)
+        return PanAccount(kind, nickname, latest, named = nickname != cfg.defaultNickname)
     }
 
 

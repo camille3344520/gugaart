@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,7 +52,9 @@ import com.gugaart.ui.player.PlaySession
 import com.gugaart.ui.player.PlayWait
 import com.gugaart.ui.player.WaitKind
 import com.gugaart.ui.player.changingItem
+import com.gugaart.ui.player.chapterReached
 import com.gugaart.ui.player.playEpisode
+import com.gugaart.ui.player.rememberChapters
 import com.gugaart.ui.player.rememberDim
 import com.gugaart.ui.player.rememberPlayWait
 import com.gugaart.ui.player.resumeOf
@@ -100,6 +103,10 @@ object TvPlayerSpec {
 
     const val HIDE_MS = 5_000L
 
+    const val REST_AFTER_MS = 5 * 60_000L
+    const val REST_FADE_MS = 1_500
+    const val REST_DARK = 0.67f
+
     const val STEP_MS = 10_000.0
     const val HOLD_FIRST_MS = 400L
     const val HOLD_TICK_MS = 200L
@@ -126,8 +133,17 @@ object TvPlayerSpec {
     val SKIP_BOTTOM_SEEK = 528.dp
     val SKIP_GAP = 12.dp
     val SKIP_H = 100.dp
+
+
+    val LIVE_NOTICE_TOP = 352.dp
+
+
+    val LIVE_ENDED_LEFT = 1244.dp
     val SCREEN_H = 1080.dp
 }
+
+
+val LocalTvRestAfter = staticCompositionLocalOf { TvPlayerSpec.REST_AFTER_MS }
 
 
 fun holdLevel(heldMs: Long): Int = when {
@@ -138,6 +154,7 @@ fun holdLevel(heldMs: Long): Int = when {
 
 
 val LocalTvPlayerFocus = staticCompositionLocalOf<String?> { null }
+
 
 
 
@@ -266,11 +283,17 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
     val rowDuration = if (another) 0.0 else duration
     val rowHeat = if (another) NO_HEAT else heat
 
-    val ended = snap.phase == PlayPhase.Ended && snap.switching == null
+    val chapters = rememberChapters(rowSnap)
+    val chapterPick = remember(snap.itemId) { TvChapterPick() }
+    val picking by remember(chapterPick) { derivedStateOf { chapterPick.at != null } }
+
+
+    val over = com.gugaart.ui.player.rememberEndedLook(play, snap.phase == PlayPhase.Ended && snap.switching == null, snap, art)
+    val ended = over.up
 
     val sameItem = snap.switching == null || wait.kind == WaitKind.Recovering
-    val credits = snap.autoNext != AutoNextState.Idle && snap.next != null && !dismissedNext && snap.phase == PlayPhase.Ready && sameItem
-    val skip = snap.skip?.takeIf { snap.phase == PlayPhase.Ready && panel == null && dismissedSkip != it.kind.name && !changing && !credits }
+    val credits = snap.autoNext != AutoNextState.Idle && snap.next != null && !dismissedNext && snap.phase == PlayPhase.Ready && sameItem && !ended
+    val skip = snap.skip?.takeIf { snap.phase == PlayPhase.Ready && panel == null && dismissedSkip != it.kind.name && !changing && !credits && !ended }
 
     val stayInCredits = {
         dismissedNext = true
@@ -281,12 +304,12 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
     LaunchedEffect(danmaku.asksChoice, snap.itemId) { com.gugaart.ui.player.DanmakuPickerBoard.settle(danmaku, snap.itemId) }
     LaunchedEffect(danmaku.state.phase, danmaku.state.title, snap.itemId, com.gugaart.ui.player.DanmakuSeasonGuard.known(snap.itemId)) { com.gugaart.ui.player.DanmakuSeasonGuard.check(danmaku, snap.itemId) }
     DisposableEffect(Unit) { onDispose { com.gugaart.ui.player.DanmakuPickerBoard.open = false } }
-    val pickOpen = com.gugaart.ui.player.DanmakuPickerBoard.open && snap.phase != PlayPhase.Error
+    val pickOpen = com.gugaart.ui.player.DanmakuPickerBoard.open && snap.phase != PlayPhase.Error && !ended
     var pickEditing by remember { mutableStateOf(false) }
     val dmSearch = remember { com.gugaart.ui.player.DanmakuSearch() }
 
     val subSearch = com.gugaart.ui.subtitle.SubtitleSearchBoard.session?.takeIf { com.gugaart.ui.subtitle.SubtitleSearchBoard.play === play }
-    val subOpen = subSearch != null && snap.phase != PlayPhase.Error
+    val subOpen = subSearch != null && snap.phase != PlayPhase.Error && !ended
     var subEditing by remember { mutableStateOf(false) }
 
     var subExpanded by remember { mutableStateOf<String?>(null) }
@@ -342,7 +365,7 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
 
             "wait" -> when {
                 panel != null -> if (side.page == null && (dir == TvDir.Down || dir == TvDir.Right)) "panel" else TvGroups.STAY
-                dir == TvDir.Down && showOsd -> "bar"
+                dir == TvDir.Down && showOsd -> if (chapters.isEmpty()) "bar" else TvChapterSpec.GROUP
                 dir == TvDir.Down -> {
                     openPanel(landing())
                     TvGroups.STAY
@@ -354,7 +377,8 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
                 if (dir == TvDir.Up) g.focus.request(rows.last().key) else if (dir == TvDir.Down) g.focus.request(rows.first().key)
                 TvGroups.STAY
             }
-            "bar" -> if (dir == TvDir.Down) "brow" else if (dir == TvDir.Up && canSkipLine) "wait" else TvGroups.STAY
+            "bar" -> if (dir == TvDir.Down) "brow" else if (dir != TvDir.Up) TvGroups.STAY else if (chapters.isNotEmpty()) TvChapterSpec.GROUP else if (canSkipLine) "wait" else TvGroups.STAY
+            TvChapterSpec.GROUP -> if (dir == TvDir.Down) "bar" else if (dir == TvDir.Up && canSkipLine) "wait" else TvGroups.STAY
             "brow" -> when (dir) {
                 TvDir.Up -> "bar"
                 TvDir.Down -> {
@@ -364,12 +388,14 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
                 }
                 else -> TvGroups.STAY
             }
+            TvEndedSimilarSpec.KEYS, TvEndedSimilarSpec.ROW -> tvEndedEdge(from, dir, groups::has)
             else -> TvGroups.STAY
         }
     }
     val bump = { controls.bump() }
 
     fun showControls(focusKey: String) {
+        chapterPick.at = null
         osd = true
         side.from = null
         controls.bump()
@@ -395,10 +421,30 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
     }
 
 
+    val bare = !showOsd && panel == null && side.page == null && !stripOpen && !subOpen && !pickOpen
+
+    val zap = rememberLiveZap(
+        snap.itemId, ended, started = snap.phase == PlayPhase.Ready && wait.kind == WaitKind.None, opening = waitShown.kind == WaitKind.Opening, bare = bare,
+        leaving = {
+
+            if (snapNow.phase == PlayPhase.Error || snapNow.phase == PlayPhase.Ended || subOpen || pickOpen) runCatching { rootFocus.requestFocus() }
+
+            if (subOpen) com.gugaart.ui.subtitle.SubtitleSearchBoard.close()
+            com.gugaart.ui.player.DanmakuPickerBoard.open = false
+        },
+        again = { play.retry() },
+    )
+    val typing = zap?.typing == true
+
+
 
     val osdBack = showOsd && snap.phase != PlayPhase.Error && !ended && !(snap.paused && snap.phase == PlayPhase.Ready && !changing)
-    DisposableEffect(panel, side.page, osdBack, skip != null, credits, stripOpen, pickOpen, pickEditing, subOpen, subEditing, subExpanded) {
+    DisposableEffect(typing, panel, side.page, osdBack, showOsd && picking, skip != null, credits, stripOpen, pickOpen, pickEditing, subOpen, subEditing, subExpanded) {
         val un = when {
+            typing -> back.push {
+                zap.clearDigits()
+                true
+            }
 
             credits -> back.push {
                 stayInCredits()
@@ -406,14 +452,21 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
             }
             subOpen -> back.push {
                 when {
-                    subEditing -> subEditing = false
+
+                    subEditing -> {
+                        subEditing = false
+                        scope.launchFocus(g.focus, "sbs-query")
+                    }
                     subExpanded != null -> subExpanded = null
                     else -> com.gugaart.ui.subtitle.SubtitleSearchBoard.close()
                 }
                 true
             }
             pickOpen -> back.push {
-                if (pickEditing) pickEditing = false else com.gugaart.ui.player.DanmakuPickerBoard.open = false
+                if (pickEditing) {
+                    pickEditing = false
+                    scope.launchFocus(g.focus, "dmp-search")
+                } else com.gugaart.ui.player.DanmakuPickerBoard.open = false
                 true
             }
             stripOpen -> back.push {
@@ -437,6 +490,11 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
             osdBack -> back.push {
                 osd = false
                 runCatching { rootFocus.requestFocus() }
+                true
+            }
+
+            showOsd && picking -> back.push {
+                chapterPick.at = null
                 true
             }
             else -> null
@@ -487,9 +545,10 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
             panel != null -> if (groups.current != "wait-skip") g.focus.awaitRequest(groups.lastOf("panel")?.takeIf { k -> rows.any { it.key == k } } ?: panel.key)
             skip != null -> g.focus.awaitRequest("skip")
             showOsd -> if (groups.current == null || groups.currentGroup == "panel" || side.from != null) {
-                val to = side.from?.takeIf { it.startsWith("fn-") || it.startsWith("osd-") }
+
+                val to = side.from?.takeIf { it.startsWith("fn-") || it.startsWith("osd-") }?.let { if (it == TvChapterSpec.KEY && chapters.isEmpty()) "osd-bar" else it }
                 side.from = null
-                g.focus.awaitRequest(to ?: startKey ?: "osd-play")
+                if (!g.focus.awaitRequest(to ?: startKey ?: "osd-play")) g.focus.awaitRequest("osd-play")
             }
 
             canSkipLine && skipOffered[0] -> if (groups.current != "wait-skip") g.focus.awaitRequest("wait-skip")
@@ -501,6 +560,15 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
         val at = groups.current ?: return@LaunchedEffect
         if (panel == null || side.page != null || !at.startsWith("pr-") || rows.any { it.key == at }) return@LaunchedEffect
         g.focus.awaitRequest((panel.takeIf { it in rows } ?: rows.first()).key)
+    }
+
+    val chapterCur = groups.current
+    LaunchedEffect(chapterCur, showOsd) { if (!showOsd || chapterCur != TvChapterSpec.KEY) chapterPick.at = null }
+
+    val hadChapters = remember { booleanArrayOf(false) }
+    LaunchedEffect(chapters.isEmpty()) {
+        if (chapters.isEmpty() && hadChapters[0] && showOsd && groups.currentGroup == TvChapterSpec.GROUP) g.focus.awaitRequest("osd-bar")
+        hadChapters[0] = chapters.isNotEmpty()
     }
 
 
@@ -563,7 +631,6 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
         }
     }
 
-    val bare = !showOsd && panel == null && side.page == null && !stripOpen && !subOpen && !pickOpen
     LaunchedEffect(holdDir, bare) { if (holdDir != 0 && bare) seekShown = true }
     LaunchedEffect(seekShown, holdDir) {
         if (seekShown && holdDir == 0) {
@@ -586,13 +653,12 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
     }
 
 
-    val zap = rememberLiveZap(snap.itemId, ended) { play.retry() }
-
 
 
 
     fun startSeek(cmd: PlayerKeyCommand.Seek) {
         if (holdDir != 0 || changing || seekSpent[0]) return
+        chapterPick.at = null
         holdDir = cmd.dir
         holdLevel = 1
         holdFrom = controller.positionMs()
@@ -621,8 +687,12 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
         }
         return true
     }
+    val rest = remember { TvRest() }
+
+    val okSpent = remember { booleanArrayOf(false) }
     val onKey: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = onKey@{ e ->
         val down = e.type == KeyEventType.KeyDown
+        val ok = e.key == Key.Enter || e.key == Key.NumPadEnter || e.key == Key.DirectionCenter
         val dir = when (e.key) {
             Key.DirectionLeft -> TvDir.Left
             Key.DirectionRight -> TvDir.Right
@@ -631,7 +701,26 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
             else -> null
         }
         val phase = snapNow.phase
-        if (down) lastKeyAt[0] = PlayerTime.now()
+
+        if (down && (!ok || PlayerTime.now() - lastKeyAt[0] > OK_REPEAT_MS)) okSpent[0] = false
+        if (down) {
+            lastKeyAt[0] = PlayerTime.now()
+
+            rest.touch()
+        }
+
+        if (ok && okSpent[0]) {
+            okSpent[0] = down
+            return@onKey true
+        }
+        if (zap != null && !(subOpen && subEditing) && !(pickOpen && pickEditing)) {
+            if (zap.digit(e.key, down)) return@onKey true
+            if (ok && down && zap.typing) {
+                okSpent[0] = true
+                zap.commit()
+                return@onKey true
+            }
+        }
         if (e.key in SEEK_KEYS) {
             seekHeld[0] = down
             if (!down) seekSpent[0] = false
@@ -645,7 +734,7 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
             val same = heldItem[0] == controller.value.itemId
             val again = same && ended && holdDir < 0
             holdDir = 0
-            if (again) play.seekTo(holdTo) else if (same && !changing && phase == PlayPhase.Ready) controller.seekTo(holdTo)
+            if (again || same && !changing && phase == PlayPhase.Ready) play.seekTo(holdTo)
             controller.setScrubbing(false)
             if (showOsd) bump()
             return@onKey true
@@ -665,7 +754,6 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
         if (phase == PlayPhase.Error || ended || credits) {
             return@onKey if (dir != null && down) groups.move(dir, g.focus) || true else dir != null
         }
-        val ok = e.key == Key.Enter || e.key == Key.NumPadEnter || e.key == Key.DirectionCenter
         if (down && dir == null && !ok && !changing && (subOpen && !subEditing || pickOpen && !pickEditing) && mediaKey(e)) return@onKey true
 
         if (subOpen) {
@@ -724,9 +812,17 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
                 bump()
                 if (dir == null) false
                 else if (groups.current == "osd-bar" && (dir == TvDir.Left || dir == TvDir.Right)) {
-                    if (!changing && !seekSpent[0]) controller.seekBy(if (dir == TvDir.Right) stepNow else -stepNow)
+                    if (!changing && !seekSpent[0]) play.seekBy(if (dir == TvDir.Right) stepNow else -stepNow)
                     true
-                } else groups.move(dir, g.focus) || true
+                } else if (groups.current == TvChapterSpec.KEY && (dir == TvDir.Left || dir == TvDir.Right)) {
+
+                    if (chapters.isNotEmpty() && !seekSpent[0]) chapterPick.step(if (dir == TvDir.Right) 1 else -1, chapterReached(chapters, play.chapterMs(rowClock.value.positionMs)), chapters.size)
+                    true
+                } else {
+                    groups.move(dir, g.focus)
+                    if (groups.current != TvChapterSpec.KEY) chapterPick.at = null
+                    true
+                }
             }
 
             else -> {
@@ -786,7 +882,7 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
                     })
                     if (side.page == TvPanelItem.Line) TvErrorLines(panelRows, side)
                 }
-                ended || credits -> TvPlayerNext(play, snap, art, live = credits, duration = duration, engine = { m -> if (credits) Picture(play, snap, danmaku, slots, m, dim = 0f, danmakuTop = 0.dp, duration = duration) }, onStay = stayInCredits)
+                ended || credits -> TvPlayerNext(play, if (ended) over.snap else snap, if (ended) over.art else art, live = credits, duration = duration, engine = { m -> if (credits) Picture(play, snap, danmaku, slots, m, dim = 0f, danmakuTop = 0.dp, duration = duration) }, onStay = stayInCredits)
                 else -> {
 
 
@@ -843,10 +939,11 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
                             TvPlayerControls(
                                 play, rowSnap, art, rowClock, rowDuration, rowHeat,
                                 osd = showOsd, seek = if (seekShown) TvSeek(holdFrom, holdTo, holdDir, holdLevel) else null,
-                                rows = panelRows.osdRows(::openPanel), seekStepSec = seekStepSec, speed = speed, sleepLeft = sleepLeft, bump = bump,
+                                rows = panelRows.osdRows(::openPanel), seekStepSec = seekStepSec, speed = speed, sleepLeft = sleepLeft,
+                                chapters = chapters, pick = chapterPick, quiet = !waits, bump = bump,
                             )
 
-                            Fading(skip != null, Modifier.align(Alignment.BottomEnd)) { if (skip != null) TvSkipPill(skip.label, raised = seekShown, reach = com.gugaart.ui.player.rememberSubtitleReach(play, snap)) { controller.skip() } }
+                            Fading(skip != null, Modifier.align(Alignment.BottomEnd)) { if (skip != null) TvSkipPill(skip.label, raised = seekShown, reach = com.gugaart.ui.player.rememberSubtitleReach(play, snap)) { play.skip() } }
 
                             TvPlayerOpening(play, snap, openingArt(snap.itemId, art), waitShown, resumeMs, speed, onSkip = skipLine, onLines = openLines, up = waitShown.kind == WaitKind.Opening)
                         }
@@ -854,15 +951,20 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
                 }
             }
             Fading(holdDir != 0 && (subOpen || pickOpen || stripOpen) && snap.phase == PlayPhase.Ready && !credits, Modifier.align(Alignment.TopEnd)) { TvSeekNote(holdFrom) { holdTo } }
-            if (zap != null) TvLiveBanner(zap, Modifier.align(androidx.compose.ui.Alignment.TopStart).padding(start = 96.dp, top = 60.dp))
+            val noteLeft = if (subOpen) TvSubtitleSearchSpec.WIDTH + 48.dp else if (pickOpen) TvDanmakuPickerSpec.WIDTH + 48.dp else if (panel != null) TvPlayerSpec.INSET + 96.dp else 96.dp
+
+            if (zap != null) TvLiveBanner(zap, bare, if (ended) TvPlayerSpec.LIVE_ENDED_LEFT else noteLeft, if (ended) 60.dp else if (showOsd) 200.dp else if (panel != null) TvPlayerSpec.INSET + 60.dp else 60.dp, Modifier.align(Alignment.TopStart))
 
 
             TvPlayerNotice(
                 play, controls = showOsd, on = !seekShown && snap.phase != PlayPhase.Error && !ended && !credits,
                 opening = waitShown.kind == WaitKind.Opening,
-                left = if (subOpen) TvSubtitleSearchSpec.WIDTH + 48.dp else if (pickOpen) TvDanmakuPickerSpec.WIDTH + 48.dp else if (panel != null) TvPlayerSpec.INSET + 96.dp else 96.dp,
-                top = if (panel != null) TvPlayerSpec.INSET + 272.dp else 272.dp,
+                left = noteLeft,
+
+                top = if (panel != null) TvPlayerSpec.INSET + 272.dp else if (zap != null) TvPlayerSpec.LIVE_NOTICE_TOP else 272.dp,
             )
+
+            TvRestLayer(rest, still = snap.paused && snap.phase == PlayPhase.Ready && !changing && !credits && panel == null && side.page == null && !stripOpen && !subOpen && !pickOpen, picking = picking)
         }
     }
 }
@@ -871,7 +973,10 @@ fun TvPlayerScreen(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots
 private const val QUIET_KEYS_MS = 1_500.0
 
 
-private val STILL_KEYS = setOf("osd-bar", "osd-play")
+private const val OK_REPEAT_MS = 1_000.0
+
+
+private val STILL_KEYS = setOf("osd-bar", TvChapterSpec.KEY, "osd-play")
 
 
 private val SEEK_KEYS = setOf(Key.DirectionLeft, Key.DirectionRight, Key.MediaFastForward, Key.MediaRewind)
@@ -898,11 +1003,12 @@ internal fun kotlinx.coroutines.CoroutineScope.launchFocus(registry: com.gugugag
 }
 
 
-internal suspend fun com.gugugaga.ds.focus.FocusRegistry.awaitRequest(key: String) {
+internal suspend fun com.gugugaga.ds.focus.FocusRegistry.awaitRequest(key: String): Boolean {
     repeat(40) {
-        if (isAttached(key) && request(key)) return
+        if (isAttached(key) && request(key)) return true
         delay(25)
     }
+    return false
 }
 
 
@@ -931,7 +1037,7 @@ private fun Picture(play: PlaySession, snap: PlayerSnapshot, danmaku: PlayerDanm
 
             com.gugaart.ui.player.PersonMaskBox(
                 engine, snap.paused, com.gugaart.ui.player.danmakuDrawing(danmaku, render.enabled), Modifier.matchParentSize(),
-                pixels = snap.videoSize?.let { it.width * it.height } ?: 0, onTooSlow = { play.flash(com.gugaart.ui.player.PEOPLE_TOO_SLOW_LINE) },
+                pixels = snap.videoSize?.let { it.width * it.height } ?: 0, onTooSlow = { play.flash(com.gugaart.ui.player.PEOPLE_TOO_SLOW_LINE) }, shape = com.gugaart.ui.player.rememberShownShape(play),
             ) {
                 dm(DanmakuHost(snap.itemId, snap.item, controller.presentationClock, holding, render.enabled, dur, UiMode.Tv), Modifier.matchParentSize().padding(top = danmakuTop))
             }

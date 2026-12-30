@@ -38,6 +38,9 @@ enum class LockTask {
 
 
     Change,
+
+
+    Private,
 }
 
 sealed interface PinResult {
@@ -104,14 +107,23 @@ object AppLock {
 
     fun onHidden() {
         if (hiddenAt == null) hiddenAt = TimeSource.Monotonic.markNow()
+        PrivateGate.hidden()
     }
 
 
     fun onShown() {
+        PrivateGate.shown()
         val h = hiddenAt ?: return
         hiddenAt = null
-        if (enabled && task == null && h.elapsedNow() >= afterMin.minutes) task = LockTask.Unlock
+        if (enabled && (task == null || task == LockTask.Private) && h.elapsedNow() >= afterMin.minutes) {
+            task = LockTask.Unlock
+
+            PrivateGate.replaced()
+        }
     }
+
+
+    val due: Boolean get() = locked || (enabled && (hiddenAt?.let { it.elapsedNow() >= afterMin.minutes } ?: false))
 
 
     fun begin(t: LockTask) {
@@ -121,7 +133,9 @@ object AppLock {
 
 
     fun cancel() {
-        if (task != LockTask.Unlock) task = null
+        if (task == LockTask.Unlock) return
+        task = null
+        PrivateGate.dismissed()
     }
 
     fun done() {
@@ -228,6 +242,9 @@ object AppLock {
         return PinResult.Wrong(MAX_TRIES - failures)
     }
 
+
+    suspend fun matches(secure: KeyValueStore, pin: String): Boolean = parse(secure.get(KEY))?.let { hash(it.first, pin) == it.second } ?: false
+
     suspend fun save(secure: KeyValueStore, pin: String) {
         val salt = Random.nextBytes(12).joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
         secure.set(KEY, encode(salt, hash(salt, pin)))
@@ -250,5 +267,6 @@ object AppLock {
         hiddenAt = null
         enabled = false
         afterMin = 5
+        PrivateGate.resetForTest()
     }
 }

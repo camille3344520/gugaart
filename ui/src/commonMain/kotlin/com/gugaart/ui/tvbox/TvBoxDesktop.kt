@@ -260,18 +260,20 @@ private fun TvBoxSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
         if (folder == null && tid.isNotEmpty() && categories.none { it.id == tid } && h?.categories.orEmpty().any { it.id == tid }) tid = firstHome.orEmpty()
     }
     val names = remember(config) { TvBoxNames.of(config) }
-    val filters = h?.filters?.get(tid).orEmpty()
-    var picked by remember(site.key, tid) { mutableStateOf(filters.associate { f -> f.key to (f.options.firstOrNull()?.value ?: "") }) }
 
-    val areaKey = remember(filters) { tvboxAreas(filters)?.key }
-    val sided = split && folder == null && !firstRoot && picked[areaKey].isNullOrEmpty()
-    val want = if (sided) TvBoxRegionShelf.key(tid, region) else tid
-    val pages = remember(site.key, want, picked) { WallPages() }
+    val filters = remember(h, tid) { tvboxFilterGroups(h?.filters?.get(tid)) }
+    val picks = rememberTvBoxFilterPicks()
+    val here = sub.id + "/" + site.key
+    val choice = tvboxFilterChoice(filters, picks[here, tid])
+    val chosen = tvboxFilterCount(filters, choice)
+
+    val sided = split && folder == null && !firstRoot && !tvboxOwnArea(filters, choice)
+    val want = TvBoxRegionShelf.key(tid, region.takeIf { sided }, choice)
+    val pages = remember(site.key, want) { WallPages() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     fun loadMore() {
         if (pages.loading || !pages.more || want.isEmpty() || source == null || h == null && folder == null) return
         val into = pages
-        val chosen = picked.filterValues { it.isNotEmpty() }
         into.loading = true
         scope.launch {
             try {
@@ -279,7 +281,7 @@ private fun TvBoxSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
                 var left = WALL_MORE_PAGES
                 do {
                     val from = into.page + 1
-                    val r = if (sided && chosen.isEmpty()) shelf.fetch(want, from) else source.category(tid, from, chosen)
+                    val r = shelf.fetch(want, from)
 
                     val fresh = r.list.filter { into.seen.add(it.id) }
                     val had = into.items.size
@@ -310,7 +312,7 @@ private fun TvBoxSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
 
     val root = tid.isEmpty() || tid == firstHome
     val nothing = want.isNotEmpty() && pages.items.isEmpty() && !pages.loading && !pages.more && pages.error == null
-    LaunchedEffect(nothing, sided, root) { if (nothing && sided && root && !TvBoxRegionPick.chosen && !turned && pages.seen.isNotEmpty()) turned = true }
+    LaunchedEffect(nothing, sided, root, chosen) { if (nothing && sided && root && chosen == 0 && !TvBoxRegionPick.chosen && !turned && pages.seen.isNotEmpty()) turned = true }
 
     val waiting = want.isNotEmpty() && pages.fresh
     val held = remember(site.key) { arrayOf(emptyList<TvVod>()) }
@@ -379,9 +381,9 @@ private fun TvBoxSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
             Column(Modifier.fillMaxWidth().padding(horizontal = dimens.margin).padding(bottom = Guga.rem(1.6f)), verticalArrangement = Arrangement.spacedBy(Guga.rem(0.8f))) {
                 for (f in filters) {
                     Row(verticalAlignment = Alignment.Top) {
-                        BasicText(f.name, Modifier.width(Guga.rem(6f)), style = Guga.song(rsp(1.25f), FontWeight.SemiBold, colors.faint), maxLines = 1)
+                        BasicText(f.name, Modifier.width(Guga.rem(6f)).padding(end = Guga.rem(0.6f)), style = Guga.song(rsp(1.25f), FontWeight.SemiBold, colors.faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.6f)), verticalArrangement = Arrangement.spacedBy(Guga.rem(0.6f))) {
-                            for (o in f.options) TvTab(o.name, (picked[f.key] ?: "") == o.value, small = true) { picked = picked + (f.key to o.value) }
+                            for (o in f.options) TvTab(o.name, f.current(choice) == o, small = true) { if (f.current(choice) != o) picks.set(here, tid, choice.picking(f, o.value)) }
                         }
                     }
                 }
@@ -405,8 +407,15 @@ private fun TvBoxSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
                 StateView("tvbox-home-error", "摊手", "站点加载失败", homeError, action = "重试", onAction = { homeTry++ })
             }
             h == null || firstRoot || waiting && shown.isEmpty() -> item("loading") { LoadingView(seed = today.day) }
+
+            shown.isEmpty() && !pages.loading && pages.error != null -> item("failed") {
+                val category = categories.firstOrNull { it.id == tid }?.name ?: folder ?: "此分类"
+                StateView("tvbox-category-error", "摊手", "${names.display(site.name)}无响应", "「$category」加载失败", action = "重试", onAction = { pages.error = null; loadMore() })
+            }
             shown.isEmpty() && !pages.loading && (want.isEmpty() || !pages.more) -> item("empty") {
-                if (sided && pages.seen.isNotEmpty()) StateView("tvbox-empty", "摊手", "暂无${region.label}影片", "可在上方切换到${region.other.label}", action = "查看${region.other.label}影片", onAction = { TvBoxRegionPick.pick(region.other) })
+                val otherSide = region.other.takeIf { sided && pages.seen.isNotEmpty() }
+                if (chosen > 0) StateView("tvbox-empty", "摊手", "没有符合条件的影片", tvboxNoMatchLine(filters, choice, otherSide), action = "清除筛选", onAction = { picks.set(here, tid, emptyMap()) })
+                else if (otherSide != null) StateView("tvbox-empty", "摊手", "暂无${region.label}影片", "可在上方切换到${region.other.label}", action = "查看${region.other.label}影片", onAction = { TvBoxRegionPick.pick(region.other) })
                 else StateView("tvbox-empty", "摊手", if (tid.isEmpty()) "站点首页暂无推荐" else "此分类暂无影片", null)
             }
             else -> {
@@ -615,7 +624,8 @@ fun TvBoxDesktopDetail(ref: TvBoxRef, today: Today) {
     LaunchedEffect(ref.item, attempt, TvBoxHub.states[ref.sub]) {
         if (detail != null) return@LaunchedEffect
         if (TvBoxHub.config(ref.sub) == null) {
-            TvBoxHub.load(ref.sub)
+
+            if (TvBoxHub.removed(ref.sub)) error = TvBoxHub.REMOVED else TvBoxHub.load(ref.sub)
             return@LaunchedEffect
         }
         error = null
@@ -637,8 +647,13 @@ fun TvBoxDesktopDetail(ref: TvBoxRef, today: Today) {
     val d = detail
     if (d == null) {
         DesktopPage(Modifier.testTag("tvbox-detail-loading")) {
-            if (error != null) StateView("tvbox-detail-error", "摊手", "影片加载失败", error, action = "重试", onAction = { attempt++ })
-            else {
+            if (error != null) {
+
+                val name = if (error == TvBoxHub.REMOVED) TvBoxDetails.titleOf(ref) ?: TvBoxDetails.knownName(ref) ?: TvBoxHistory.of(ref.item)?.name else null
+                StateView("tvbox-detail-error", "摊手", "影片加载失败", error, action = if (name != null) "搜索此影片" else "重试", onAction = {
+                    if (name != null) graph.nav.navigate(Route.Search(name)) else attempt++
+                })
+            } else {
                 LoadingView(seed = today.day)
                 TvBoxElsewhere.progress(ref)?.let { p ->
                     BasicText("站点不可用，正在查找其他站点 · ${p.done} / ${p.total}", Modifier.padding(top = Guga.rem(1.2f)), style = Guga.note(rsp(1.3f), colors.dim), maxLines = 1)

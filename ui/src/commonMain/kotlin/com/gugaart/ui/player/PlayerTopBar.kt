@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.gugaart.ui.cast.Cast
+import com.gugaart.ui.cast.castPanelFits
 import com.gugaart.ui.components.BoxButton
 import com.gugaart.ui.components.TitleLogo
 import com.gugaart.ui.components.rememberBlankLogo
@@ -212,10 +213,12 @@ private fun Buttons(
         if (airPlay != null) BoxButton(GuguIcon.Airplay, "AirPlay", airPlay, share().testTag("player-airplay"), onImage = true)
         seat()
 
-        if (Cast.host != null) BoxButton(GuguIcon.Tv, "投屏", onCast, share(), onImage = true, selected = Cast.active != null)
+        if (Cast.host != null && castPanelFits(snap.itemId)) BoxButton(GuguIcon.Tv, "投屏", onCast, share(), onImage = true, selected = Cast.active != null)
         BoxButton(GuguIcon.Heart, if (snap.favorite == true) "取消收藏" else "收藏", { controller.toggleFavorite() }, share(), onImage = true, selected = snap.favorite == true)
 
         play.platform.pictureInPicture?.takeIf { LocalPhoneHost.current.pipInPage && !casting }?.let { pip -> PipBoxButton(pip.active, share()) { pip.toggle(); onUse() } }
+
+        if (!portrait) rememberPictureShot(play)?.let { shot -> BoxButton(GuguIcon.Camera, PictureShot.WORD, { shot(); onUse() }, share().testTag("player-shot"), onImage = true) }
 
         if (play.platform.canRotate) BoxButton(GuguIcon.RotateCw, if (portrait) "横屏" else "竖屏", { play.platform.rotate(); onUse() }, share().testTag("player-rotate"), onImage = true)
         BoxButton(GuguIcon.Lock, "锁屏", onLock, share(), onImage = true)

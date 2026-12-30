@@ -47,6 +47,12 @@ object TvWatchNext {
     }
 
 
+    fun forget() {
+        lastSent = null
+        host?.invoke(emptyList())
+    }
+
+
     fun reset() {
         lastSent = null
     }
@@ -66,7 +72,7 @@ fun withoutToken(url: String?): String? {
     if (q < 0) return url
     val kept = url.substring(q + 1).split('&').filter { p ->
         val k = p.substringBefore('=').lowercase()
-        k.isNotEmpty() && k != "api_key" && k != "x-emby-token"
+        k.isNotEmpty() && k != "api_key" && k != "apikey" && k != "x-emby-token"
     }
     return url.substring(0, q) + if (kept.isEmpty()) "" else "?" + kept.joinToString("&")
 }

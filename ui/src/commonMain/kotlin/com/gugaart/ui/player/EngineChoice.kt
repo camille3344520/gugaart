@@ -149,6 +149,12 @@ object PlayerRestart {
 
     internal fun take(): PlayRequest? = pending.also { pending = null }
 
+
+    internal fun renew() {
+        pending = null
+        tick++
+    }
+
     fun switchEngine(play: PlaySession, graph: AppGraph, pref: EnginePref) {
         val before = filmEnginePref(play, graph)
 

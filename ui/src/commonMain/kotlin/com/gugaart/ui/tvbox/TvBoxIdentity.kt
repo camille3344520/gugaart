@@ -287,6 +287,8 @@ object TvBoxIdentities {
             while (map.size > KEEP) map.remove(map.entries.minBy { it.value.at }.key)
         }
 
+        fun forget(gone: (TvBoxRef) -> Boolean) = map.keys.forgetWorks(gone)
+
         fun clear() = map.clear()
     }
 
@@ -363,6 +365,11 @@ object TvBoxIdentities {
     }
 
     internal fun yearOf(date: String?): Int? = date?.take(4)?.toIntOrNull()?.takeIf { it in 1900..2100 }
+
+    internal fun forget(gone: (TvBoxRef) -> Boolean) {
+        byWork.forget(gone)
+        looks.forget(gone)
+    }
 
     internal fun reset() {
         byWork.clear()

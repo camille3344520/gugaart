@@ -190,6 +190,11 @@ fun DesktopMeScreen(today: Today, tab: String?) {
                 MeSeg("记录", !fav) { fav = false }
                 Spacer(Modifier.width(Guga.rem(2.2f)))
                 MeSeg("收藏", fav) { fav = true }
+
+                if (com.gugaart.ui.data.Privacy.any) {
+                    Spacer(Modifier.width(Guga.rem(2.2f)))
+                    MeSeg(com.gugaart.ui.lock.PrivateSettingsCopy.TITLE, false) { g.nav.navigate(Route.History(com.gugaart.ui.lock.PRIVATE_TAB)) }
+                }
                 Spacer(Modifier.weight(1f))
                 val count = if (fav) favs.value?.items?.size?.let { "$it 部" } else history.value?.size?.let { "$it 条 · 按最后观看时间" }
                 if (count != null) BasicText(count, Modifier.padding(bottom = Guga.rem(0.6f)), style = Guga.note(rsp(1.3f), colors.dim), maxLines = 1)
@@ -413,7 +418,7 @@ fun playerShortcuts(): List<Shortcut> {
     val merged = rows.groupBy({ it.second }, { it.first }).map { (does, caps) -> Shortcut(caps.joinToString(" / "), does) }
     val digits = if (PlayerKeys.resolve(KeyEventLike("5"), st) is PlayerKeyCommand.Fraction) listOf(Shortcut("0 – 9", "跳转到 0 % – 90 %")) else emptyList()
 
-    return merged + digits + Shortcut("Enter", "跳过片头 / 片尾") + Shortcut("Esc", "收起面板 / 退出全屏 / 返回")
+    return merged + digits + Shortcut("逗号 / 句号", "降低 / 提高倍速") + Shortcut("S", com.gugaart.ui.player.PictureShot.WORD) + Shortcut("PageUp / PageDown", "上一章 / 下一章") + Shortcut("Enter", "跳过片头 / 片尾") + Shortcut("Esc", "收起面板 / 退出全屏 / 返回")
 }
 
 

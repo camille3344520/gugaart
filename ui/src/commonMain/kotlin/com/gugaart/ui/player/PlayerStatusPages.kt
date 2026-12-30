@@ -39,6 +39,7 @@ import com.gugaart.ui.components.TitleLogo
 import com.gugaart.ui.data.Art
 import com.gugaart.ui.data.Framing
 import com.gugaart.ui.data.Rules
+import com.gugaart.ui.desktop.columnWidth
 import com.gugaart.ui.mascot.LocalGugaPrefs
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.theme.LocalPhoneInsets
@@ -85,12 +86,19 @@ internal object EndedSpec {
 
 
 
-    fun shade(width: Dp): List<Pair<Float, Float>> {
+    fun shade(width: Dp, right: Float = RIGHT): List<Pair<Float, Float>> {
         val full = ((width - END - NEXT - LEAD) / width).coerceIn(0.01f, 0.99f)
-        val open = (width - END - NEXT - LEAD - FADE) / width
-        return if (open >= LEFT_ENDS) listOf(0f to 0.72f, 0.3f to 0.62f, LEFT_ENDS to 0f, open to 0f, full to 0.5f, 1f to 0.6f)
-        else listOf(0f to 0.72f, minOf(0.3f, full * 0.6f) to 0.62f, full to 0.5f, 1f to 0.6f)
+        val clear = (width - END - NEXT - LEAD - FADE) / width
+
+        val open = ((width - END - NEXT - LEAD - FADE * (right / RIGHT)) / width).coerceAtLeast(LEFT_ENDS)
+        val edge = right.coerceAtLeast(0.6f)
+        return if (clear >= LEFT_ENDS) listOf(0f to 0.72f, 0.3f to 0.62f, LEFT_ENDS to 0f, open to 0f, full to right, 1f to edge)
+        else listOf(0f to 0.72f, minOf(0.3f, full * 0.6f) to 0.62f, full to right, 1f to edge)
     }
+
+
+    const val RIGHT = 0.5f
+    const val RIGHT_ROW = 0.72f
 }
 
 
@@ -108,13 +116,15 @@ internal fun EndedPage(play: PlaySession, snap: PlayerSnapshot, art: Art) {
     androidx.compose.runtime.DisposableEffect(play) { onDispose { play.clearSleepEnded() } }
 
     val asking = snap.stillWatching && next != null
+    val more = rememberEndedSimilar(snap)
     val framing = Framing.of(snap.item?.seriesId ?: snap.itemId)
+    val slept = rememberSleepEnded(play)
 
     val words: @Composable (Dp, Int) -> Unit = { title, lines ->
         BasicText(
             when {
                 asking -> "继续观看？· STILL WATCHING"
-                play.sleepEnded -> SLEEP_ENDED_LINE
+                slept -> SLEEP_ENDED_LINE
                 else -> endedKicker(snap.item?.seriesName)
             },
 
@@ -141,6 +151,7 @@ internal fun EndedPage(play: PlaySession, snap: PlayerSnapshot, art: Art) {
                 }, Modifier.align(Alignment.End).padding(top = 6.dp).testTag("still-watching-no"), color = colors.dim)
             } else if (next != null) PrimaryButton("播放下一集", { play.controller.playNext() }, Modifier.fillMaxWidth().testTag("player-ended-next"))
             else PrimaryButton("返回详情", play.exit, Modifier.fillMaxWidth().testTag("player-ended-exit"), icon = null)
+            if (!asking) TextLink(replayLabel(play), play::play, Modifier.align(Alignment.End).padding(top = 6.dp).testTag("player-ended-again"), color = colors.dim)
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.paper).testTag("player-ended")) {
@@ -154,14 +165,17 @@ internal fun EndedPage(play: PlaySession, snap: PlayerSnapshot, art: Art) {
                 else -> NextShape.None
             }
 
-            EndedUpright(maxHeight, face, framing, shape, picture, { words(maxWidth - EndedStackSpec.SIDE * 2, 3) }, { label(4) }, actions)
+            val wide = maxWidth - EndedStackSpec.SIDE * 2
+            val row: (@Composable () -> Unit)? = if (more.isEmpty()) null else ({ PhoneSimilar(more.take(EndedMoreSpec.PHONE_TALL), columnWidth(wide, EndedMoreSpec.PHONE_TALL, EndedMoreSpec.PHONE_GAP), colors.spot) })
+            EndedUpright(maxHeight, face, framing, shape, picture, { words(wide, 3) }, { label(4) }, actions, row)
             BackKey(play, LocalPhoneInsets.current.top, onImage = true)
             return@BoxWithConstraints
         }
         FullBleed(Art(backdrop = face.backdrop, poster = face.poster), 412.dp, Modifier.fillMaxSize(), framing = framing)
 
+        val row = remember { mutableStateOf(false) }
         Box(Modifier.fillMaxSize().drawWithCache {
-            val stops = EndedSpec.shade(size.width.toDp()).map { (at, alpha) -> at to colors.paper.copy(alpha = alpha) }.toTypedArray()
+            val stops = EndedSpec.shade(size.width.toDp(), if (row.value) EndedSpec.RIGHT_ROW else EndedSpec.RIGHT).map { (at, alpha) -> at to colors.paper.copy(alpha = alpha) }.toTypedArray()
             val brush = Brush.horizontalGradient(*stops)
             onDrawBehind { drawRect(brush) }
         })
@@ -178,6 +192,8 @@ internal fun EndedPage(play: PlaySession, snap: PlayerSnapshot, art: Art) {
 
                     NextPicturePlate(picture, EndedSpec.NEXT, PlayerSpec.NEXT_TALL, Modifier.weight(1f, fill = false))
                     Column(Modifier.padding(top = 10.dp, bottom = 12.dp)) { label(1) }
+                } else if (more.isNotEmpty()) WholeOrNothing({ row.value = it }, Modifier.weight(1f, fill = false)) {
+                    PhoneSimilar(more.take(EndedMoreSpec.PHONE_WIDE), EndedMoreSpec.PHONE_POSTER, colors.ink, Modifier.padding(bottom = EndedMoreSpec.TO_KEYS))
                 }
                 actions()
             }

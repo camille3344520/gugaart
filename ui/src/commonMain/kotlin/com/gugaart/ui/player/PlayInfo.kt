@@ -18,10 +18,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gugaart.ui.components.Rule
+import com.gugaart.ui.data.namedAfterFile
+import com.gugaart.ui.data.trackName
+import com.gugaart.ui.subtitle.LocalSubtitles
 import com.gugaart.ui.theme.Guga
+import com.gugaart.ui.tvbox.TvBoxRef
 import com.gugugaga.app.player.PlayController
 import com.gugugaga.app.player.PlayerDebug
 import com.gugugaga.app.player.PlayerSnapshot
+import com.gugugaga.app.player.playInfoText
 import com.gugugaga.core.PlaybackMode
 import com.gugugaga.core.describeAudioStream
 import com.gugugaga.core.formatBitrate
@@ -53,9 +58,39 @@ private fun modeWord(m: PlaybackMode): String = when (m) {
 
 private fun sourceWord(kind: String, tvbox: Boolean): String? = when (kind) {
     "strm-target" -> "strm 直连"
-    "emby" -> if (tvbox) "订阅站点" else "Emby 中转"
+    "emby" -> if (tvbox) "订阅站点" else "服务器中转"
     else -> null
 }
+
+
+
+
+
+
+internal fun copiedPlayInfo(snap: PlayerSnapshot, debug: PlayerDebug?, secret: Boolean = false): String {
+    if (secret) return copiedPlayInfo(snap.copy(title = "", subtitle = ""), debug)
+    val relay = snap.source?.takeIf { it.kind == "emby" }
+        ?.let { it.copy(label = listOfNotNull(sourceWord(it.kind, TvBoxRef.parse(snap.itemId) != null), "加速器".takeIf { snap.accelerated }).joinToString(" · ")) }
+    return playInfoText(if (relay == null) snap else snap.copy(source = relay), debug).lines()
+        .joinToString("\n") { if (it.startsWith(SUBTITLE_LINE)) SUBTITLE_LINE + copiedSubtitle(snap) else it }
+}
+
+private const val SUBTITLE_LINE = "字幕："
+
+
+private fun copiedSubtitle(snap: PlayerSnapshot): String {
+    val now = snap.subtitleIndex ?: return "关"
+    val own = snap.resolved?.mediaSource?.mediaStreams.orEmpty().firstOrNull { it.index == now }
+    if (now > -LocalSubtitles.BASE_INDEX && now < LocalSubtitles.BASE_INDEX) {
+
+        return if (own != null && namedAfterFile(own)) trackName(own.copy(title = null, displayTitle = null)).text else subtitleWordValue(snap)
+    }
+    val online = now < 0 || own?.title?.startsWith(ONLINE_SUBTITLE) == true
+    return if (online) ONLINE_SUBTITLE else "本机字幕"
+}
+
+
+private const val ONLINE_SUBTITLE = "在线字幕"
 
 
 internal fun rateText(v: Double): String {
@@ -79,7 +114,7 @@ fun playInfoRows(snap: PlayerSnapshot, debug: PlayerDebug?, speed: String?): Lis
         }
         rows += InfoRow("engine", "内核", listOfNotNull(engineShort(id), dec).joinToString(" · "))
     }
-    val from = listOfNotNull(snap.mode?.let(::modeWord), snap.source?.kind?.let { sourceWord(it, com.gugaart.ui.tvbox.TvBoxRef.parse(snap.itemId) != null) }, "多连接".takeIf { snap.accelerated }).joinToString(" · ")
+    val from = listOfNotNull(snap.mode?.let(::modeWord), snap.source?.kind?.let { sourceWord(it, TvBoxRef.parse(snap.itemId) != null) }, "多连接".takeIf { snap.accelerated }).joinToString(" · ")
     if (from.isNotEmpty()) rows += InfoRow("source", "来源", from)
     debug?.route?.let { rows += InfoRow("route", "线路", it) }
     val w = video?.width ?: snap.videoSize?.width

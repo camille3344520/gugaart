@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.gugaart.ui.screens.settings.rememberGugaStore
+import com.gugugaga.app.player.AspectMode
 import com.gugugaga.app.player.PlayerEngine
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -99,17 +100,11 @@ object PersonMasking {
     }
 
 
-    fun target(frameAspect: Float, box: Size): Rect {
+    fun target(frameAspect: Float, box: Size, mode: AspectMode = AspectMode.Contain): Rect {
         if (box.width <= 0f || box.height <= 0f || frameAspect <= 0f) return Rect(0f, 0f, box.width, box.height)
         val boxAspect = box.width / box.height
         if (abs(frameAspect - boxAspect) / boxAspect < 0.03f) return Rect(0f, 0f, box.width, box.height)
-        return if (frameAspect > boxAspect) {
-            val h = box.width / frameAspect
-            Rect(0f, (box.height - h) / 2f, box.width, (box.height + h) / 2f)
-        } else {
-            val w = box.height * frameAspect
-            Rect((box.width - w) / 2f, 0f, (box.width + w) / 2f, box.height)
-        }
+        return pictureRect(mode, frameAspect, box)
     }
 }
 
@@ -139,6 +134,8 @@ fun PersonMaskBox(
     onTooSlow: (() -> Unit)? = null,
 
     picture: (Size) -> Rect = { Rect(0f, 0f, it.width, it.height) },
+
+    shape: AspectMode = AspectMode.Contain,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val prefs by rememberGugaStore().prefs.collectAsState()
@@ -183,14 +180,14 @@ fun PersonMaskBox(
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
-                drawMask(m, picture(size))
+                drawMask(m, picture(size), shape)
             }
     } else modifier
     Box(mod, content = content)
 }
 
-private fun DrawScope.drawMask(m: MaskFrame, area: Rect) {
-    val r = PersonMasking.target(m.aspect, area.size).translate(area.left, area.top)
+private fun DrawScope.drawMask(m: MaskFrame, area: Rect, shape: AspectMode) {
+    val r = PersonMasking.target(m.aspect, area.size, shape).translate(area.left, area.top)
     drawImage(
         m.image,
         srcOffset = IntOffset.Zero,

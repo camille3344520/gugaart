@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import com.gugugaga.app.AppGraph
 import com.gugugaga.app.nav.Route
 import com.gugugaga.app.ui.LocalGraph
-import com.gugugaga.core.describeEmbyError
 import kotlinx.coroutines.CancellationException
 
 
@@ -63,12 +62,13 @@ object ItemManage {
             deleted[t.id] = true
             g.queries.clear()
             LoadCache.clearAfterDelete()
+            com.gugaart.ui.screens.home.HomeStore.drop(client, t.id)
             if ((g.nav.route as? Route.Item)?.id?.let { RemoteRef.plain(it) } == t.id) g.nav.pop()
             null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            "删除失败：" + describeEmbyError(e)
+            "删除失败：" + serverProblem(e)
         }
     }
 
@@ -80,7 +80,7 @@ object ItemManage {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            "失败：" + describeEmbyError(e)
+            "失败：" + serverProblem(e)
         }
     }
 }

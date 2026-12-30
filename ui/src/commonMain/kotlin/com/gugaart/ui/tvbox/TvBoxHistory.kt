@@ -21,6 +21,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import kotlin.concurrent.Volatile
 
 
 
@@ -72,8 +73,9 @@ data class TvBoxWatch(
 
 
 
+
     val route: Route? get() =
-        if (done && episodeName != null) Route.Item(item) else playRef?.let { Route.Play(it.routeId, startMs = positionMs.takeIf { ms -> ms > RESUME_MIN_MS }) }
+        if (done && episodeName != null || TvBoxHub.removed(sub)) Route.Item(item) else playRef?.let { Route.Play(it.routeId, startMs = positionMs.takeIf { ms -> ms > RESUME_MIN_MS }) }
 
 
     val lineKey: TvBoxLineKey get() = TvBoxLineKey(src ?: item, line)
@@ -195,7 +197,28 @@ object TvBoxHistory {
         beat = null
         player = 0
         taken = 0
+        removals = 0
+        removed = emptyMap()
     }
+
+
+    @Volatile
+    private var removals = 0
+
+    @Volatile
+    private var removed: Map<String, Int> = emptyMap()
+    private const val ALL = ""
+
+
+    internal fun removalsNow(): Int = removals
+
+    private fun noteRemoved(keys: List<String>) {
+        removed = removed + keys.associateWith { removals + 1 }
+        removals++
+    }
+
+
+    private fun nameMark(sub: String, name: String): String? = tvboxTitleKey(name).takeIf { it.isNotEmpty() }?.let { "$sub|$it" }
 
 
     private fun isLive(ref: TvBoxRef?): Boolean = ref?.site?.startsWith(LIVE_SITE) == true
@@ -232,7 +255,7 @@ object TvBoxHistory {
     }
 
 
-    fun record(ref: TvBoxRef, positionMs: Long, now: Long = currentTimeMillis()) {
+    fun record(ref: TvBoxRef, positionMs: Long, now: Long = currentTimeMillis(), since: Int? = null) {
         if (isLive(ref)) return
         val pos = positionMs.coerceAtLeast(0)
         val id = ref.routeId
@@ -252,6 +275,7 @@ object TvBoxHistory {
 
         val name = TvBoxIdentities.of(work)?.shown ?: TvBoxDetails.titleOf(work) ?: linked?.name?.takeIf { it.isNotEmpty() } ?: d?.name.orEmpty()
         if (name.isEmpty()) return
+        if (since != null && listOfNotNull(ALL, itemId, nameMark(ref.sub, name)).any { (removed[it] ?: 0) > since }) return
         val key = tvboxTitleKey(name)
         val old = linked ?: entries.firstOrNull { it.sub == ref.sub && key.isNotEmpty() && tvboxTitleKey(it.name) == key }
         val same = old != null && isAbout(old, ref, d)
@@ -445,7 +469,16 @@ object TvBoxHistory {
     private var recentMemo: Triple<List<TvBoxWatch>, String, List<TvBoxWatch>>? = null
 
     fun remove(item: String) {
-        entries = entries.filterNot { it.item == item }
+        val (gone, rest) = entries.partition { it.item == item }
+        noteRemoved(gone.flatMap { w -> listOfNotNull(w.item, w.src, nameMark(w.sub, w.name)) + w.sources.map { it.routeId } })
+        entries = rest
+        save()
+    }
+
+
+    fun removeAll() {
+        noteRemoved(listOf(ALL))
+        entries = emptyList()
         save()
     }
 

@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -48,13 +49,20 @@ import androidx.compose.ui.unit.sp
 import com.gugaart.ui.Today
 import com.gugaart.ui.components.ConfirmSheet
 import com.gugaart.ui.components.Masthead
+import com.gugaart.ui.components.OnNewFront
 import com.gugaart.ui.components.RadioMark
 import com.gugaart.ui.components.Rule
 import com.gugaart.ui.components.SectionHeader
 import com.gugaart.ui.components.Thumb
+import com.gugaart.ui.components.backToStart
 import com.gugaart.ui.data.Load
 import com.gugaart.ui.data.Title
+import com.gugaart.ui.data.publicCount
+import com.gugaart.ui.data.publicOnly
+import com.gugaart.ui.data.publicRest
+import com.gugaart.ui.data.roomFor
 import com.gugaart.ui.data.rememberLoad
+import com.gugaart.ui.data.serverProblem
 import com.gugaart.ui.data.titleOf
 import com.gugaart.ui.mascot.Byline
 import com.gugaart.ui.mascot.LocalGugaPrefs
@@ -64,6 +72,7 @@ import com.gugaart.ui.screens.StatusBand
 import com.gugaart.ui.screens.open
 import com.gugaart.ui.servers.ServerSheet
 import com.gugaart.ui.servers.currentServerTitle
+import com.gugaart.ui.servers.namelessServer
 import com.gugaart.ui.theme.Guga
 import com.gugugaga.app.nav.Route
 import com.gugugaga.app.session.AppSession
@@ -75,7 +84,6 @@ import com.gugugaga.core.LibraryQuery
 import com.gugugaga.core.StoredAccount
 import com.gugugaga.core.StoredServer
 import com.gugugaga.core.apiBaseOf
-import com.gugugaga.core.describeEmbyError
 import com.gugugaga.ds.icons.GuguIcon
 import com.gugugaga.ds.icons.Icon
 import com.gugugaga.ds.physics.pressGraphics
@@ -98,18 +106,21 @@ private object MeSpec {
 
 
 
-data class MeData(val played: Int?, val watching: Int, val favorites: Int?, val resume: List<Title>)
+data class MeData(val played: Int?, val watching: Int, val favorites: Int?, val resume: List<Title>) : com.gugaart.ui.data.HoldsTitles {
+    override fun without(hidden: (Title) -> Boolean): MeData = resume.filterNot(hidden).let { left -> copy(watching = maxOf(watching - (resume.size - left.size), left.size), resume = left) }
+}
 
 
 suspend fun loadMe(client: EmbyClient): MeData {
     suspend fun count(types: List<String>, status: String): Int? = try {
-        client.getItems(LibraryQuery(includeItemTypes = types, recursive = true, status = listOf(status), limit = 1)).totalRecordCount
+        client.publicCount(LibraryQuery(includeItemTypes = types, recursive = true, status = listOf(status)))
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
         null
     }
-    val resume = client.getResume(limit = 12, o = ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio")))
+    val resume = client.getResume(limit = client.roomFor(12, 100), o = ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio")))
+    val open = client.publicOnly(resume.items)
     return MeData(
         played = try {
             countWatched(client).total
@@ -118,9 +129,9 @@ suspend fun loadMe(client: EmbyClient): MeData {
         } catch (_: Exception) {
             null
         },
-        watching = maxOf(resume.totalRecordCount, resume.items.size),
+        watching = publicRest(resume, open),
         favorites = count(listOf("Movie", "Series", "Episode", "BoxSet"), "IsFavorite"),
-        resume = resume.items.map { client.titleOf(it) },
+        resume = open.take(12).map { client.titleOf(it) },
     )
 }
 
@@ -189,7 +200,7 @@ fun MeScreen(today: Today, onOpenFavs: (() -> Unit)? = null, onOpenSets: (() -> 
 
                     graph.nav.navigate(Route.Login(switch = true, server = apiBaseOf(server.address), user = account.userName))
                 } else {
-                    problem = describeEmbyError(e)
+                    problem = serverProblem(e)
                 }
             } finally {
                 busy = null
@@ -222,10 +233,13 @@ fun MeScreen(today: Today, onOpenFavs: (() -> Unit)? = null, onOpenSets: (() -> 
             val resume = data?.resume.orEmpty()
             if (resume.isNotEmpty()) {
 
-                Row(Modifier.padding(bottom = 18.dp).meltingRail(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+
+                val rail = rememberScrollState()
+                OnNewFront(remember(resume) { resume.map { it.id } }) { rail.backToStart() }
+                Row(Modifier.padding(bottom = 18.dp).meltingRail(rail), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     for (t in resume.take(8)) {
                         val press = rememberPressState()
-                        Column(Modifier.width(MeSpec.STRIP_THUMB).pressGraphics(press).pressable(press, label = t.displayName) { graph.open(t.id) }) {
+                        Column(Modifier.testTag("me-resume-card").width(MeSpec.STRIP_THUMB).pressGraphics(press).pressable(press, label = t.displayName) { graph.open(t.id) }) {
                             Thumb(t.art.thumb, t.displayName, MeSpec.STRIP_THUMB, Modifier.issueSlot(remember(t) { IssueCover(t.id, t) }), progress = t.progress)
                             BasicText(t.displayName, Modifier.padding(top = 8.dp), style = Guga.song(13.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -235,6 +249,11 @@ fun MeScreen(today: Today, onOpenFavs: (() -> Unit)? = null, onOpenSets: (() -> 
             Rule()
             PageRow(++n, "收藏", data?.favorites?.let { if (it > 0) "$it 部收藏" else "暂无收藏" }) { (onOpenFavs ?: { graph.nav.navigate(Route.History("favorites")) })() }
             Rule()
+
+            if (com.gugaart.ui.data.Privacy.any) {
+                PageRow(++n, com.gugaart.ui.lock.PrivateSettingsCopy.TITLE, null) { graph.nav.navigate(Route.History(com.gugaart.ui.lock.PRIVATE_TAB)) }
+                Rule()
+            }
 
             com.gugaart.ui.download.rememberDownloads()?.takeIf { it.allowed || it.mine.isNotEmpty() }?.let { dl ->
                 PageRow(++n, "下载", com.gugaart.ui.download.downloadsHint(dl.mine.map { it.entry })) { graph.nav.navigate(Route.History(com.gugaart.ui.download.DOWNLOADS_TAB)) }
@@ -254,7 +273,7 @@ fun MeScreen(today: Today, onOpenFavs: (() -> Unit)? = null, onOpenSets: (() -> 
             Rule(Modifier.padding(top = 18.dp))
 
 
-            SwitchRow("服务器", currentServerTitle() ?: s.serverName.ifBlank { "Emby 服务器" }, othersLabel(servers.size.coerceAtLeast(1), "台"), false, tag = "me-server-row") { ServerSheet.show() }
+            SwitchRow("服务器", currentServerTitle() ?: s.serverName.ifBlank { s.client.namelessServer() }, othersLabel(servers.size.coerceAtLeast(1), "台"), false, tag = "me-server-row") { ServerSheet.show() }
             Rule()
 
 
@@ -351,8 +370,11 @@ private fun RankLine(played: Int, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RankBadge(level, 34.dp)
-        BasicText(Ranks.of(level)?.title ?: "暂无称号", Modifier.padding(start = 8.dp), style = Guga.song(Guga.type.row, FontWeight.Black), maxLines = 1)
-        BasicText(Ranks.nextLine(played), Modifier.padding(start = 10.dp).weight(1f), style = Guga.song(Guga.type.fine, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+        FlowRow(Modifier.padding(start = 8.dp).weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            BasicText(Ranks.of(level)?.title ?: "暂无称号", Modifier.align(Alignment.CenterVertically), style = Guga.song(Guga.type.row, FontWeight.Black), maxLines = 1)
+            BasicText(Ranks.nextLine(played), Modifier.align(Alignment.CenterVertically), style = Guga.song(Guga.type.fine, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

@@ -59,6 +59,7 @@ import com.gugaart.ui.screens.sets.loadSet
 import com.gugaart.ui.screens.toggleFavorite
 import com.gugaart.ui.screens.togglePlayed
 import com.gugaart.ui.theme.Guga
+import com.gugaart.ui.tv.TvErrorView
 import com.gugaart.ui.tv.TvFocusSpec
 import com.gugaart.ui.tv.TvLongPressMenu
 import com.gugaart.ui.tv.TvPage
@@ -161,8 +162,9 @@ fun TvCollection(set: Title, today: Today) {
         Column(Modifier.padding(top = 566.dp).fillMaxWidth()) {
             TvSecHead("本合集", modifier = Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT), trailing = if (data.count > 0) "${data.count} 部" else null)
             Spacer(Modifier.height(24.dp))
+            TvAfterRetry("members", "tv-set-error-action", ready = load.value != null, otherwise = "cta")
             when {
-                load.value == null && load.error != null -> ErrorView(load.error!!, load::retry, Modifier.padding(start = TvSpec.LEFT))
+                load.value == null && load.error != null -> TvErrorView("tv-set-error", load.error!!, load::retry, group = "members")
                 members.isEmpty() -> groups.remove("members")
                 else -> TvLeadRow("members", members, { "member-${it.id}" }, TvSpec.POSTER, 430.dp, visible = 8) { m, key, _ ->
                     TvPosterCard(

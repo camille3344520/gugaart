@@ -202,7 +202,7 @@ fun ConfirmSheet(title: String, text: String = "", confirm: String, onConfirm: (
 
 
 @Composable
-fun MenuRow(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: GuguIcon? = null, trailing: String? = null, danger: Boolean = false) {
+fun MenuRow(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: GuguIcon? = null, trailing: String? = null, danger: Boolean = false, failed: Boolean = false) {
     val colors = Guga.colors
     val press = rememberPressState()
     val ink = if (danger) colors.seal else colors.ink
@@ -213,6 +213,6 @@ fun MenuRow(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, ic
     ) {
         if (icon != null) Icon(icon, ink, 16.dp)
         BasicText(text, Modifier.weight(1f), style = Guga.song(Guga.type.row * 0.94f, FontWeight.Bold, ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (trailing != null) BasicText(trailing, style = Guga.note(Guga.type.caption, colors.dim), maxLines = 1)
+        if (trailing != null) BasicText(trailing, style = Guga.note(Guga.type.caption, if (failed) colors.seal else colors.dim), maxLines = 1)
     }
 }

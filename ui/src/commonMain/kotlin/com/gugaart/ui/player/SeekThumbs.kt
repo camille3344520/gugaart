@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import com.gugaart.ui.servers.isJellyfin
 import com.gugugaga.app.data.decodeImage
 import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.core.appendQuery
@@ -120,12 +121,24 @@ class SeekThumbs internal constructor(private val scope: CoroutineScope, private
         }
     }
 
+    private fun clear() {
+        key = null
+        index = null
+        decoded.clear()
+    }
+
 
     fun prepare(play: PlaySession, g: com.gugugaga.app.AppGraph) {
         val snap = play.controller.value
         val client = play.remote?.client ?: g.session.session.value?.client ?: return
-        val itemId = snap.itemId.takeIf { it.isNotEmpty() } ?: return
-        request(itemId, snap.sourceId, bifUrl(client.apiBase, client.accessToken, itemId, snap.sourceId))
+        prepareFor(client, snap.itemId, snap.sourceId)
+    }
+
+    internal fun prepareFor(client: com.gugugaga.core.EmbyClient, itemId: String, sourceId: String?) {
+
+        if (client.isJellyfin) return clear()
+        if (itemId.isEmpty()) return
+        request(itemId, sourceId, bifUrl(client.apiBase, client.accessToken, itemId, sourceId))
     }
 
 

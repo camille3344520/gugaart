@@ -1,5 +1,6 @@
 package com.gugaart.ios
 
+import com.gugaart.ui.player.PlaySession
 import com.gugaart.ui.player.showsPaused
 import com.gugugaga.app.player.ClockSnapshot
 import com.gugugaga.app.player.PlayController
@@ -96,7 +97,8 @@ internal object IosNowPlaying {
 
 
 
-    fun attach(controller: PlayController, play: () -> Unit, toggle: () -> Unit, seek: (Double) -> Unit) {
+    fun attach(play: PlaySession) {
+        val controller = play.controller
         if (attached === controller) return
         detach()
         attached = controller
@@ -105,24 +107,29 @@ internal object IosNowPlaying {
             if (attached === controller) block()
             return MPRemoteCommandHandlerStatusSuccess
         }
-        cc.playCommand.addTargetWithHandler { mine { play() } }
-        cc.pauseCommand.addTargetWithHandler { mine { controller.pause() } }
-        cc.togglePlayPauseCommand.addTargetWithHandler { mine { toggle() } }
-        cc.nextTrackCommand.addTargetWithHandler { mine { controller.playNext() } }
-        cc.previousTrackCommand.addTargetWithHandler { mine { controller.playPrev() } }
+        cc.playCommand.addTargetWithHandler { mine { play.play() } }
+        cc.pauseCommand.addTargetWithHandler { mine { play.pause() } }
+        cc.togglePlayPauseCommand.addTargetWithHandler { mine { play.togglePlay() } }
+        cc.nextTrackCommand.addTargetWithHandler { mine { play.next() } }
+        cc.previousTrackCommand.addTargetWithHandler { mine { play.prev() } }
         cc.changePlaybackPositionCommand.addTargetWithHandler { ev ->
-            mine { (ev as? MPChangePlaybackPositionCommandEvent)?.let { seek(it.positionTime * 1000.0) } }
+            mine { (ev as? MPChangePlaybackPositionCommandEvent)?.let { play.seekTo(it.positionTime * 1000.0) } }
         }
         job = scope.launch {
             var last: IosNowPlayingState? = null
             var lastAt = 0L
             var artFor: String? = null
             var artJob: Job? = null
-            combine(controller.snapshot, controller.clock) { s, c -> s to c }.conflate().collect { (snap, clock) ->
-                val state = IosNowPlayingState.of(snap, clock) ?: return@collect
-                if (artFor != state.itemId) {
+            combine(controller.snapshot, controller.clock, play.haltedNow) { s, c, h -> Triple(s, c, h) }.conflate().collect { (snap, clock, halted) ->
 
-                    artFor = state.itemId
+                val secret = com.gugaart.ui.player.PrivatePlay.covers(snap)
+                val state = IosNowPlayingState.of(snap, clock)?.let { if (halted) it.copy(paused = true) else it }
+                    ?.let { if (secret) it.copy(title = com.gugaart.ui.player.PRIVATE_VIDEO, subtitle = "") else it } ?: return@collect
+
+                val cover = if (secret) com.gugaart.ui.player.PRIVATE_VIDEO else state.itemId
+                if (artFor != cover) {
+
+                    artFor = cover
                     artwork = null
                     artJob?.cancel()
                     val url = runCatching { artworkUrl?.invoke(snap) }.getOrNull()
@@ -130,7 +137,7 @@ internal object IosNowPlaying {
                         val image = withContext(Dispatchers.Default) {
                             NSURL.URLWithString(url)?.let { NSData.dataWithContentsOfURL(it) }?.let { UIImage.imageWithData(it) }
                         } ?: return@launch
-                        if (artFor != state.itemId) return@launch
+                        if (artFor != cover) return@launch
                         artwork = MPMediaItemArtwork(boundsSize = image.size, requestHandler = { _ -> image })
                         last?.let {
                             val again = it.copy(positionMs = controller.clock.value.positionMs)

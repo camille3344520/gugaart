@@ -96,7 +96,10 @@ fun rememberTraktCalendar(): Pair<Boolean, List<CalendarDay>?> {
     val state by TraktService.state.collectAsState()
     val client = g.session.session.collectAsState().value?.client
     val connected = state is TraktState.Connected && client != null
-    val days by produceState<List<CalendarDay>?>(null, connected, client) {
+    val stamp = com.gugaart.ui.data.Privacy.stamp()
+    val days by produceState<List<CalendarDay>?>(null, connected, client, stamp) {
+
+        if (stamp.isNotEmpty()) value = null
         if (connected && client != null) {
             val now = currentTimeMillis()
             value = TraktService.calendar(client, now, { localUtcOffsetMs(it) }) ?: emptyList()

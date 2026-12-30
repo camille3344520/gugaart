@@ -53,6 +53,9 @@ import com.gugaart.ui.tv.TvGridTail
 import com.gugaart.ui.tv.TvPageHeader
 import com.gugaart.ui.tv.TvSpec
 import com.gugaart.ui.tv.TvStateView
+import com.gugaart.ui.tv.phone.PHONE_SEARCH
+import com.gugaart.ui.tv.phone.PHONE_WORD
+import com.gugaart.ui.tv.phone.TvPhonePanel
 import com.gugaart.ui.tv.rememberTvPosterPx
 import com.gugaart.ui.tv.system.TvEditText
 import com.gugugaga.app.ui.LocalGraph
@@ -88,6 +91,8 @@ fun TvBoxTvSearch(q: String?, today: Today) {
     val choosing = editing || query.trim() != term || term.isBlank()
     val choices = if (!choosing) emptyList() else if (query.isBlank()) recent else hints
     var focusAfter by remember { mutableStateOf<String?>(null) }
+
+    var phone by remember { mutableStateOf(false) }
     var clearing by remember(query, editing) { mutableStateOf(false) }
     TvBack(enabled = clearing) { clearing = false }
     fun submit(text: String) {
@@ -172,6 +177,7 @@ fun TvBoxTvSearch(q: String?, today: Today) {
             if (!choosing && run?.finished == true && run.failedCount > 0 && groups.isNotEmpty()) {
                 TvChip("重试", false, { submit(term) }, key = "search-retry", trailing = "${run.failedCount} 个站点")
             }
+            TvChip("手机输入", false, { editing = false; phone = true }, key = "search-phone")
         }
         if (choices.isNotEmpty()) {
             Row(Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -208,6 +214,13 @@ fun TvBoxTvSearch(q: String?, today: Today) {
                 focusAfter = "tvbs-" + talk.first().id
                 all = true
             }
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        TvPhonePanel(phone, PHONE_SEARCH, onClose = { phone = false; focusAfter = "search-phone" }) { sent ->
+            phone = false
+            submit(sent.getValue(PHONE_WORD))
+            null
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.gugaart.ui.screens.me
 
+import com.gugaart.ui.data.publicOnly
+import com.gugaart.ui.data.publicCount
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,8 +92,8 @@ fun seasonsOf(episodes: List<BaseItemDto>): Int =
 
 suspend fun countWatched(client: EmbyClient): Watched {
     val light = ItemsRequestOptions(fields = listOf("ParentId"), enableImages = false, enableUserData = false)
-    val movies = client.getItems(LibraryQuery(includeItemTypes = listOf("Movie"), recursive = true, status = listOf("IsPlayed"), limit = 1), light).totalRecordCount
-    val episodes = client.getItems(LibraryQuery(includeItemTypes = listOf("Episode"), recursive = true, status = listOf("IsPlayed"), limit = EPISODE_SCAN), light).items
+    val movies = client.publicCount(LibraryQuery(includeItemTypes = listOf("Movie"), recursive = true, status = listOf("IsPlayed")), light)
+    val episodes = client.publicOnly(client.getItems(LibraryQuery(includeItemTypes = listOf("Episode"), recursive = true, status = listOf("IsPlayed"), limit = EPISODE_SCAN), light).items)
     return Watched(movies, seasonsOf(episodes))
 }
 
@@ -185,6 +187,12 @@ object RankBoard {
         private set
     var factsFor: String? by mutableStateOf(null)
         private set
+
+
+    fun forgetFacts() {
+        facts = null
+        factsFor = null
+    }
 
     fun keepFacts(account: String, f: WatchFacts) {
         facts = f

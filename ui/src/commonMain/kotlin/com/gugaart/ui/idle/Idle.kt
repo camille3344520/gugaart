@@ -29,12 +29,22 @@ class IdleClock(
     private val now: () -> Long = monotonic(),
 ) {
     private var last = now()
+    private var input = last
 
     fun touch() {
+        last = now()
+        input = last
+    }
+
+
+    fun stay() {
         last = now()
     }
 
     fun idleMs(): Long = now() - last
+
+
+    fun inputMs(): Long = now() - input
 
 
     suspend fun sleep(ms: Long) = sleeper(ms)

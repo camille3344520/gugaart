@@ -68,6 +68,20 @@ object ImageSizing {
 
 
 
+
+
+    fun strip(url: String, boxW: Int, boxH: Int): String {
+        if (boxW <= 0 || boxH <= 0) return url
+        val need = ceil(max(boxW * MARGIN, boxH * WIDEST)).toInt()
+        val bucket = BUCKETS.firstOrNull { it >= need } ?: return url
+        return replaceMaxWidth(url) { asked -> if (bucket >= asked) null else bucket }
+    }
+
+    private const val WIDEST = 2.4f
+
+
+
+
     private const val REMEMBER_MAX = 4096
     private val last = LinkedHashMap<String, String>()
 

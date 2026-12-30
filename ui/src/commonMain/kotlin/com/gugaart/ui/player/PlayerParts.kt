@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,11 +40,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -52,6 +56,7 @@ import com.gugaart.ui.components.RadioMark
 import com.gugaart.ui.components.Rule
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.theme.Guga
+import com.gugugaga.core.ChapterEntry
 import com.gugugaga.ds.icons.GuguIcon
 import com.gugugaga.ds.icons.Icon
 import com.gugugaga.ds.physics.pressGraphics
@@ -63,6 +68,9 @@ import kotlin.math.roundToInt
 
 enum class PlayerPanel(val id: String, val word: String, val english: String) {
     Eps("eps", "选集", "EPISODES"),
+
+
+    Chapters("chapters", "章节", "CHAPTERS"),
     Sub("sub", "字幕", "SUBTITLES"),
     Audio("audio", "音轨", "AUDIO"),
     Speed("speed", "倍速", "SPEED"),
@@ -76,7 +84,10 @@ enum class PlayerPanel(val id: String, val word: String, val english: String) {
 
     companion object {
 
-        val WORDS = listOf(Eps, Sub, Audio, Speed, Quality, Core, Dm)
+        val WORDS = listOf(Eps, Chapters, Sub, Audio, Speed, Quality, Core, Dm)
+
+
+        fun words(episodes: Boolean, chapters: Boolean): List<PlayerPanel> = WORDS.filter { if (it == Eps) episodes else it != Chapters || chapters && !episodes }
         fun of(id: String?): PlayerPanel? = entries.firstOrNull { it.id == id }
     }
 }
@@ -104,6 +115,9 @@ object PlayerSpec {
 
 
     val SKIP_TALL = 48.dp
+
+
+    const val LIFT_MOST = 0.72
 
 
 
@@ -235,6 +249,7 @@ private class RailHand {
 
 
 
+
 @Composable
 fun Timeline(
 
@@ -252,6 +267,9 @@ fun Timeline(
     onCancel: () -> Unit = {},
 
     onTouch: (Boolean) -> Unit = {},
+    chapters: List<ChapterEntry> = emptyList(),
+
+    onRise: (Dp) -> Unit = {},
 ) {
     val colors = Guga.colors
     var drag by remember { mutableStateOf<Double?>(null) }
@@ -261,12 +279,14 @@ fun Timeline(
     val hand = remember { RailHand() }
     val shown = drag ?: positionMs()
     val dur = rememberUpdatedState(durationMs)
+    val ticks = remember(chapters, durationMs) { chapterTicks(chapters, durationMs) }
 
     val startNow by rememberUpdatedState(onScrubStart)
     val scrubNow by rememberUpdatedState(onScrub)
     val endNow by rememberUpdatedState(onScrubEnd)
     val cancelNow by rememberUpdatedState(onCancel)
     val touchNow by rememberUpdatedState(onTouch)
+    val riseNow by rememberUpdatedState(onRise)
     val dropDrag = {
         if (drag != null) {
             drag = null
@@ -278,19 +298,40 @@ fun Timeline(
         val time = Modifier.padding(bottom = PlayerSpec.RAIL_FROM_BOTTOM - 9.dp)
 
         val plate = hintPlate()
-        Column(Modifier.width(58.dp)) {
+
+        val timeW = 58.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        Column(Modifier.width(timeW)) {
             if (drag != null && slow < 1f) BasicText(if (slow <= 0.25f) "微调 1/4" else "微调 1/2", Modifier.padding(bottom = 2.dp).drawBehind { drawRect(plate, Offset(-SLOW_PLATE.toPx(), 0f), Size(size.width + SLOW_PLATE.toPx() * 2, size.height)) }.testTag("player-slow"), style = Guga.song(11.sp, FontWeight.Bold), maxLines = 1, softWrap = false)
             BasicText(Rules.clock(shown.toLong()), time, style = Guga.numeral(13.sp).copy(lineHeight = 18.sp), maxLines = 1)
         }
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).height(PlayerSpec.RAIL_BOX)) {
 
         val thumb = drag?.let { d -> thumbAt?.invoke(d) }
+
+        val up = (above + SEEK_THUMB_CLEAR).coerceIn(0f, SEEK_THUMB_UP_MAX).dp
+        val th = if (thumb == null) 0.dp else SEEK_THUMB_PHONE_W * thumb.height.toFloat() / thumb.width.coerceAtLeast(1)
+        val named = durationMs > 0 && chaptersNamed(chapters)
+        val overThumb = if (thumb == null) 2.dp else th + 6.dp
+        val rise = when {
+            drag == null || durationMs <= 0 -> 0.dp
+            named -> riseStep(up) + overThumb + with(LocalDensity.current) { SEEK_CHAPTER_LINE.toDp() } + 6.dp
+            thumb != null -> riseStep(up) + th + 2.dp
+            else -> 0.dp
+        }
+        LaunchedEffect(rise) { riseNow(rise) }
+
+        drag?.takeIf { named }?.let { d ->
+            Row(
+                Modifier.overRail((d / durationMs).toFloat(), up + overThumb).background(plate).padding(horizontal = 8.dp, vertical = 3.dp).testTag("player-seek-chapter"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                BasicText(Rules.clock(d.toLong()), style = Guga.numeral(13.sp), maxLines = 1)
+                BasicText(chapterName(chapters, chapterIndexAt(chapters, d)), Modifier.widthIn(max = SEEK_CHAPTER_MAX), style = Guga.song(13.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
         if (thumb != null && durationMs > 0) {
             val f = (drag!! / durationMs).toFloat().coerceIn(0f, 1f)
             val tw = SEEK_THUMB_PHONE_W
-            val th = tw * thumb.height.toFloat() / thumb.width.coerceAtLeast(1)
-
-            val up = (above + SEEK_THUMB_CLEAR).coerceIn(0f, SEEK_THUMB_UP_MAX).dp
             androidx.compose.foundation.Image(
                 thumb, "预览",
 
@@ -308,6 +349,8 @@ fun Timeline(
             drawLine(colors.faint, Offset(0f, railY), Offset(size.width, railY), 1.dp.toPx())
             drawLine(colors.spot, Offset(0f, railY), Offset(size.width * frac, railY), 2.dp.toPx())
             if (durationMs <= 0) return@Canvas
+
+            for (t in ticks) drawLine(colors.faint, Offset(size.width * t, railY + 3.dp.toPx()), Offset(size.width * t, railY + 8.dp.toPx()), 1.dp.toPx())
 
             for (m in marks) {
                 val x = size.width * (m / durationMs).toFloat().coerceIn(0f, 1f)
@@ -385,7 +428,7 @@ fun Timeline(
                 },
         )
         }
-        BasicText(if (durationMs > 0) Rules.clock(durationMs.toLong()) else "", time.width(58.dp).padding(start = 12.dp), style = Guga.numeral(13.sp).copy(lineHeight = 18.sp), maxLines = 1)
+        BasicText(if (durationMs > 0) Rules.clock(durationMs.toLong()) else "", time.width(timeW).padding(start = 12.dp).testTag("player-duration"), style = Guga.numeral(13.sp).copy(lineHeight = 18.sp), maxLines = 1)
     }
 }
 
@@ -396,6 +439,19 @@ private val SLOW_PLATE = 4.dp
 private val SEEK_THUMB_PHONE_W = 128.dp
 private const val SEEK_THUMB_CLEAR = 24f
 private const val SEEK_THUMB_UP_MAX = 140f
+
+
+private fun riseStep(up: Dp): Dp = (kotlin.math.ceil(up.value / SEEK_THUMB_CLEAR) * SEEK_THUMB_CLEAR).dp
+
+
+private val SEEK_CHAPTER_MAX = 220.dp
+private val SEEK_CHAPTER_LINE = 20.sp
+
+
+private fun Modifier.overRail(frac: Float, lift: Dp): Modifier = layout { measurable, limits ->
+    val p = measurable.measure(Constraints(maxWidth = limits.maxWidth))
+    layout(0, 0) { p.place((limits.maxWidth * frac - p.width / 2f).roundToInt().coerceIn(0, (limits.maxWidth - p.width).coerceAtLeast(0)), -lift.roundToPx() - p.height) }
+}
 
 
 internal object WordSpec {
@@ -502,12 +558,19 @@ private fun rowHeight(min: Dp): Dp = (min * Guga.player.k).let { if (Guga.uiMode
 
 
 @Composable
-fun PanelHeader(panel: PlayerPanel, title: String = panel.word, kicker: String = panel.english) {
+fun PanelHeader(panel: PlayerPanel, title: String = panel.word, kicker: String = panel.english, titles: (@Composable () -> Unit)? = null) {
     val colors = Guga.colors
     val t = Guga.player
     Rule(strong = true)
     BasicText(kicker, Modifier.padding(top = 8.dp * t.k), style = Guga.numeral(t.panelKicker, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
-    BasicText(title, Modifier.padding(top = 2.dp * t.k, bottom = 6.dp * t.k), style = Guga.song(t.panelTitle, FontWeight.Black), maxLines = 1)
+    if (titles != null) titles() else PanelTitle(title)
+}
+
+
+@Composable
+internal fun PanelTitle(text: String, color: Color = Guga.colors.ink) {
+    val t = Guga.player
+    BasicText(text, Modifier.padding(top = 2.dp * t.k, bottom = 6.dp * t.k), style = Guga.song(t.panelTitle, FontWeight.Black, color), maxLines = 1)
 }
 
 
@@ -552,7 +615,7 @@ fun PanelOption(text: String, selected: Boolean, onClick: () -> Unit, note: Stri
 
 
 @Composable
-fun PanelStepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit, cycle: Boolean = false, labelAbove: Boolean = false) {
+fun PanelStepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit, cycle: Boolean = false, labelAbove: Boolean = false, below: String? = null) {
     val colors = Guga.colors
     val t = Guga.player
 
@@ -562,13 +625,12 @@ fun PanelStepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -
         if (!labelAbove) BasicText(label, Modifier.widthIn(min = 48.dp * t.k), style = Guga.song(t.label, color = colors.dim), maxLines = 1)
         if (!cycle) Spacer(Modifier.weight(1f))
         StepKey(if (cycle) GuguIcon.ChevronLeft else GuguIcon.Minus, if (cycle) "$label 上一个" else "$label 减", onMinus)
-        BasicText(
-            value,
-            if (cycle) Modifier.weight(1f) else Modifier.width(52.dp * t.k),
-            style = Guga.song(t.option, FontWeight.Bold).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+
+        Column(if (cycle) Modifier.weight(1f) else Modifier.width(52.dp * t.k)) {
+            val center = androidx.compose.ui.text.style.TextAlign.Center
+            BasicText(value, Modifier.fillMaxWidth(), style = Guga.song(t.option, FontWeight.Bold).copy(textAlign = center), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (below != null) BasicText(below, Modifier.fillMaxWidth(), style = Guga.song(t.note, color = colors.dim).copy(textAlign = center), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         StepKey(if (cycle) GuguIcon.ChevronRight else GuguIcon.Plus, if (cycle) "$label 下一个" else "$label 加", onPlus)
     }
 }

@@ -97,7 +97,7 @@ fun RankHost(live: Boolean, tv: Boolean) {
             }
         }
 
-        LaunchedEffect(s.serverId, s.userId) {
+        LaunchedEffect(s.serverId, s.userId, com.gugaart.ui.data.Privacy.stamp()) {
             delay(RankSpec.CHECK_DELAY_MS)
             val (facts, unlocked) = try {
                 rankFacts { loadWatchFacts(s.client, ::localUtcOffsetMs) }

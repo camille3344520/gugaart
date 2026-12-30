@@ -50,6 +50,27 @@ object SearchMemory {
         local.set(TIMES_KEY, JsonObject(times.mapValues { JsonPrimitive(it.value) }).toString())
     }
 
+
+    internal var forgotten by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+
+    fun forget(local: LocalStore, names: Collection<String>) {
+        val all = load(local)
+        val kept = all.filterNot { r -> mentions(r.term, names) }
+        if (kept.size == all.size) return
+        clear(local)
+
+        for (r in kept.asReversed()) add(local, r.term, r.at ?: 0L)
+        forgotten++
+    }
+
+
+    internal fun mentions(term: String, names: Collection<String>): Boolean {
+        val t = term.trim().lowercase()
+        return t.length >= 2 && names.any { n -> n.trim().lowercase().let { it.length >= 2 && (t in it || it in t) } }
+    }
+
     fun clear(local: LocalStore) {
         SearchHistoryStore(local).clear()
         local.remove(TIMES_KEY)
@@ -116,7 +137,7 @@ class SearchRecents(private val local: LocalStore) {
 @Composable
 fun rememberSearchRecents(): SearchRecents {
     val g = LocalGraph.current
-    return remember(g) { SearchRecents(g.deps.local) }
+    return remember(g, SearchMemory.forgotten) { SearchRecents(g.deps.local) }
 }
 
 

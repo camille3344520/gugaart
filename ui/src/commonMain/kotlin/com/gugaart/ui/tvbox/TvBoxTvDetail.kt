@@ -107,6 +107,11 @@ fun TvBoxTvDetail(ref: TvBoxRef, today: Today) {
         if (detail != null) return@LaunchedEffect
         if (TvBoxHub.config(ref.sub) == null) {
 
+            if (TvBoxHub.removed(ref.sub)) {
+                error = TvBoxHub.REMOVED
+                return@LaunchedEffect
+            }
+
             val state = TvBoxHub.states[ref.sub]
             if (state is TvBoxState.Failed && asked == attempt) {
                 error = state.reason
@@ -301,11 +306,14 @@ fun TvBoxTvDetail(ref: TvBoxRef, today: Today) {
 
 
 
+    val lost = failed && error == TvBoxHub.REMOVED && title.isNotEmpty()
+    val retry = failed && !lost
+
     val at = (resume?.number ?: watch?.takeIf { (d == null || held) && !it.done }?.no)?.let { TvBoxHistory.positionMs(ref.item.episodeNo(it)) }
     val label = when {
         page != null -> "完成"
-        failed -> "重试"
-        nothing -> "搜索此影片"
+        retry -> "重试"
+        lost || nothing -> "搜索此影片"
         finished && series -> "重新播放 " + resume.label
         ready -> button.label
         watch == null || watch.done -> "播放"
@@ -331,7 +339,7 @@ fun TvBoxTvDetail(ref: TvBoxRef, today: Today) {
                 Modifier.onFocusChanged { if (it.hasFocus) screen = 0 }.testTag(if (failed) "tvbox-tv-detail-error" else if (d == null) "tvbox-tv-detail-loading" else "tvbox-tv-detail-hero"),
                 qr = page, poster = poster.takeIf { posterFirst && !config }, posterStays = still == null, art = art, foreign = foreign, bare = listed && !config && poster == null && still == null,
             ) {
-                TvGroup(G.CTA, listOfNotNull(G.PLAY, G.SEARCH.takeIf { failed && !settings && title.isNotEmpty() }, G.RESTART.takeIf { restartable }, G.FAV.takeIf { keepable }, G.LINES.takeIf { choosable }), default = G.PLAY)
+                TvGroup(G.CTA, listOfNotNull(G.PLAY, G.SEARCH.takeIf { retry && !settings && title.isNotEmpty() }, G.RESTART.takeIf { restartable }, G.FAV.takeIf { keepable }, G.LINES.takeIf { choosable }), default = G.PLAY)
                 TvActionButton(
                     G.PLAY, tvboxShort(label),
                     {
@@ -341,15 +349,15 @@ fun TvBoxTvDetail(ref: TvBoxRef, today: Today) {
                                 TvBoxHub.bumpContent()
                                 if (!g.nav.pop()) g.nav.reset(Route.Home)
                             }
-                            failed -> {
+                            retry -> {
                                 error = null
                                 attempt++
                             }
-                            nothing -> g.nav.navigate(Route.Search(title))
+                            lost || nothing -> g.nav.navigate(Route.Search(title))
                             else -> play(G.PLAY)
                         }
                     },
-                    icon = if (page != null) GuguIcon.Check else if (failed) GuguIcon.RotateCcw else if (nothing) GuguIcon.Search else GuguIcon.Play, primary = true, default = true,
+                    icon = if (page != null) GuguIcon.Check else if (retry) GuguIcon.RotateCcw else if (lost || nothing) GuguIcon.Search else GuguIcon.Play, primary = true, default = true,
                     sub = when {
                         early == G.PLAY -> "加载后播放"
                         failed || nothing -> null
@@ -359,7 +367,7 @@ fun TvBoxTvDetail(ref: TvBoxRef, today: Today) {
                     },
                     progress = watch?.durationMs?.takeIf { it > 0 && at != null }?.let { at!!.toFloat() / it } ?: 0f,
                 )
-                if (failed && !settings && title.isNotEmpty()) TvActionButton(G.SEARCH, "搜索此影片", { g.nav.navigate(Route.Search(title)) }, icon = GuguIcon.Search)
+                if (retry && !settings && title.isNotEmpty()) TvActionButton(G.SEARCH, "搜索此影片", { g.nav.navigate(Route.Search(title)) }, icon = GuguIcon.Search)
                 if (restartable) TvActionButton(G.RESTART, "从头播放", { play(G.RESTART) }, icon = GuguIcon.RotateCcw, sub = "加载后播放".takeIf { early == G.RESTART })
                 if (keepable) {
                     val kept = TvBoxFavorites.has(ref)
@@ -427,11 +435,12 @@ private fun TvBoxTvPanFolder(ref: TvBoxRef, today: Today) {
     val g = LocalGraph.current
     remember(g) { PanAccounts.bind(g) }
     val place = PanPlace.parse(ref.site) ?: return
-    var files by remember(ref.site, ref.vod) { mutableStateOf(PanFolders.cached(ref.site, ref.vod)) }
+    val turn = PanAccounts.turn(place)
+    var files by remember(ref.site, ref.vod, turn) { mutableStateOf(PanFolders.cached(ref.site, ref.vod)) }
     var error by remember(ref.site, ref.vod) { mutableStateOf<String?>(null) }
     var attempt by remember(ref.site, ref.vod) { mutableIntStateOf(0) }
     var confirm by remember(ref.site, ref.vod) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(ref.site, ref.vod, attempt) {
+    LaunchedEffect(ref.site, ref.vod, attempt, turn) {
         if (files != null) return@LaunchedEffect
         error = null
         files = try {

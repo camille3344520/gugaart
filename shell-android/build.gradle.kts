@@ -65,6 +65,13 @@ fun loadReleaseKeystore(): Pair<ReleaseKeystore?, String?> {
 
 val (releaseKeystore, keystoreProblem) = loadReleaseKeystore()
 
+
+
+
+
+val phoneMinSdk = 31
+val releaseMobileMinSdk = (project.findProperty("gugaart.mobileMinSdk") as String?)?.toInt() ?: phoneMinSdk
+
 android {
     namespace = "com.gugaart.android"
     compileSdk = libs.versions.androidCompileSdk.get().toInt()
@@ -102,7 +109,7 @@ android {
     productFlavors {
         create("mobile") {
             dimension = "device"
-            minSdk = (project.findProperty("gugaart.mobileMinSdk") as String?)?.toInt() ?: libs.versions.androidMinSdkMobile.get().toInt()
+            minSdk = releaseMobileMinSdk
             buildConfigField("String", "DEVICE_FLAVOR", "\"mobile\"")
         }
         create("tv") {
@@ -235,10 +242,9 @@ androidComponents {
 
 
 
-val releaseMobileMinSdk = (project.findProperty("gugaart.mobileMinSdk") as String?)?.toInt() ?: libs.versions.androidMinSdkMobile.get().toInt()
 val verifyReleaseConfig = tasks.register("verifyReleaseConfig") {
     group = "verification"
-    description = "发版闸门：专用证书、release BuildConfig 没有 Mock 账号、手机 minSdk 33"
+    description = "发版闸门：专用证书、release BuildConfig 没有 Mock 账号、手机 minSdk $phoneMinSdk"
     dependsOn(
         "generateMobileStandardReleaseBuildConfig",
         "generateMobileTvboxReleaseBuildConfig",
@@ -247,16 +253,17 @@ val verifyReleaseConfig = tasks.register("verifyReleaseConfig") {
     )
     val problem = keystoreProblem
     val minSdk = releaseMobileMinSdk
+    val wanted = phoneMinSdk
     val genRoot = layout.buildDirectory.dir("generated/source/buildConfig")
     doLast {
         if (problem != null) throw GradleException("release 不能打包：$problem。")
-        if (minSdk != 33) throw GradleException("release 的手机 minSdk 必须是 33，现在是 $minSdk（去掉 -Pgugaart.mobileMinSdk）")
+        if (minSdk != wanted) throw GradleException("release 的手机 minSdk 必须是 $wanted，现在是 $minSdk（去掉 -Pgugaart.mobileMinSdk）")
         for (variant in listOf("mobileStandard/release", "mobileTvbox/release", "tvStandard/release", "tvTvbox/release")) {
             val f = genRoot.get().dir(variant).asFileTree.matching { include("**/BuildConfig.java") }.singleFile
             val line = f.readLines().firstOrNull { "MOCK_ACCOUNT" in it } ?: throw GradleException("$variant 的 BuildConfig 里没有 MOCK_ACCOUNT 字段")
             if (!line.trimEnd().endsWith("MOCK_ACCOUNT = \"\";")) throw GradleException("$variant 的 BuildConfig.MOCK_ACCOUNT 不是空串：release 不能带 Mock 自动登录")
         }
-        logger.lifecycle("verifyReleaseConfig: 专用证书在；release BuildConfig 没有 Mock 账号（4 个变体）；手机 minSdk 33")
+        logger.lifecycle("verifyReleaseConfig: 专用证书在；release BuildConfig 没有 Mock 账号（4 个变体）；手机 minSdk $wanted")
     }
 }
 tasks.matching { Regex("^(assemble|bundle|package)(Mobile|Tv)(Standard|Tvbox)Release$").matches(it.name) }.configureEach { dependsOn(verifyReleaseConfig) }

@@ -32,6 +32,7 @@ import com.gugaart.ui.components.CoverImage
 import com.gugaart.ui.components.ErrorView
 import com.gugaart.ui.components.HatchPlate
 import com.gugaart.ui.components.LoadingView
+import com.gugaart.ui.components.PictureLine
 import com.gugaart.ui.components.Rule
 import com.gugaart.ui.components.Seal
 import com.gugaart.ui.components.Skeleton
@@ -41,6 +42,8 @@ import com.gugaart.ui.data.Framing
 import com.gugaart.ui.data.Kind
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.data.Title
+import com.gugaart.ui.data.publicOnly
+import com.gugaart.ui.data.publicPeople
 import com.gugaart.ui.data.rememberLoad
 import com.gugaart.ui.data.titleOf
 import com.gugaart.ui.screens.LocalChrome
@@ -50,6 +53,7 @@ import com.gugaart.ui.screens.TabsRow
 import com.gugaart.ui.screens.TitlePage
 import com.gugaart.ui.screens.open
 import com.gugaart.ui.screens.pageStateOf
+import com.gugaart.ui.screens.rememberPresetScroll
 import com.gugaart.ui.theme.Guga
 import com.gugugaga.app.nav.Route
 import com.gugugaga.app.ui.LocalGraph
@@ -80,7 +84,9 @@ enum class FavTab(val id: String, val label: String) {
 }
 
 @Immutable
-data class Favs(val items: List<Title>) {
+data class Favs(val items: List<Title>) : com.gugaart.ui.data.HoldsTitles {
+    override fun without(hidden: (Title) -> Boolean): Favs = Favs(items.filterNot(hidden))
+
     fun of(tab: FavTab): List<Title> = items.filter { tab.accepts(it) }
 
 
@@ -93,9 +99,9 @@ data class Favs(val items: List<Title>) {
 
 suspend fun loadFavs(client: EmbyClient, sortKey: String): Favs {
     val opts = ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio", "Genres", "ProductionYear", "ChildCount", "CommunityRating"))
-    val main = client.getFavorites(sortKey, 300, opts).items.map { client.titleOf(it) }
+    val main = client.publicOnly(client.getFavorites(sortKey, 300, opts).items).map { client.titleOf(it) }
     val people = try {
-        client.getItems(LibraryQuery(status = listOf("IsFavorite"), includeItemTypes = listOf("Person"), recursive = true, limit = 100), opts).items.map { client.titleOf(it) }
+        client.publicPeople(client.getItems(LibraryQuery(status = listOf("IsFavorite"), includeItemTypes = listOf("Person"), recursive = true, limit = 100), opts).items).map { client.titleOf(it) }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -141,7 +147,8 @@ fun FavsScreen() {
 
     val favs = load.value?.let { f -> Favs(f.items.filter { chrome.isFavorite(it.id, true) }) }
     val tab = picked ?: favs?.firstTab ?: FavTab.Titles
-    TitlePage("收藏 · FAVORITES", "收藏", onBack = { graph.nav.backOrHome() }, barTitle = "收藏", action = GuguIcon.ArrowUpDown, actionLabel = "切换排序", onAction = { sort = nextFavSort(sort) }, tag = "favs-page") {
+    val scroll = rememberPresetScroll()
+    TitlePage("收藏 · FAVORITES", "收藏", onBack = { graph.nav.backOrHome() }, barTitle = "收藏", action = GuguIcon.ArrowUpDown, actionLabel = "切换排序", onAction = { sort = nextFavSort(sort) }, scroll = scroll, tag = "favs-page") {
         TabsRow(FavTab.entries.map { t -> PageTab(t.id, t.label, favs?.of(t)?.size) }, tab.id, { picked = FavTab.of(it) }, trailing = favSortLabel(sort), onTrailing = { sort = nextFavSort(sort) })
         Column(Modifier.padding(horizontal = dimens.margin)) {
             when {
@@ -156,18 +163,20 @@ fun FavsScreen() {
                     when {
                         list.isEmpty() -> BasicText("暂无收藏", Modifier.padding(vertical = 28.dp).testTag("favs-tab-empty"), style = Guga.song(type.caption, color = colors.dim))
                         tab == FavTab.Titles || tab == FavTab.Sets -> for (row in list.chunked(3)) {
-                            Row(Modifier.fillMaxWidth().padding(top = 26.dp), horizontalArrangement = Arrangement.spacedBy(dimens.gutter)) {
-                                for (t in row) FavCard(t, { graph.open(t.id) }, Modifier.weight(1f))
+                            PictureLine(scroll) {
+                                Row(Modifier.fillMaxWidth().padding(top = 26.dp), horizontalArrangement = Arrangement.spacedBy(dimens.gutter)) {
+                                    for (t in row) FavCard(t, { graph.open(t.id) }, Modifier.weight(1f))
 
-                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                                }
                             }
                         }
                         tab == FavTab.Episodes -> for (t in list) {
-                            FavEpisodeRow(t) { graph.open(t.id) }
+                            PictureLine(scroll) { FavEpisodeRow(t) { graph.open(t.id) } }
                             Rule()
                         }
                         else -> for (t in list) {
-                            FavPersonRow(t) { graph.open(t.id) }
+                            PictureLine(scroll) { FavPersonRow(t) { graph.open(t.id) } }
                             Rule()
                         }
                     }

@@ -24,9 +24,11 @@ internal fun rememberArrival(image: ImageBitmap?, ms: Int, patience: Long = Pres
     val a = remember { Animatable(0f) }
     val since = remember { longArrayOf(-1L) }
     val reduced = LocalMotionPrefs.current.reducedMotion
-    LaunchedEffect(image != null) {
+
+    val here = image != null
+    LaunchedEffect(here) {
         val now = withFrameNanos { it }
-        if (image == null) {
+        if (!here) {
             since[0] = now
         } else if (a.value < 1f) {
             val waited = if (since[0] < 0L) 0L else (now - since[0]) / 1_000_000L

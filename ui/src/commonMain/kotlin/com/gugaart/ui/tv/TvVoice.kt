@@ -15,6 +15,6 @@ object TvVoice {
 
 fun tvVoiceQuery(text: String?): String? {
     val kept = text.orEmpty().map { if (it.isLetterOrDigit()) it else ' ' }.joinToString("")
-    val q = kept.trim().replace(Regex(" +"), " ").uppercase().take(TvSearchSpec.MAX_QUERY).trimEnd()
+    val q = kept.trim().replace(Regex(" +"), " ").uppercase().take(TvSearchSpec.MAX_WORDS).trimEnd()
     return q.takeIf { it.isNotEmpty() }
 }

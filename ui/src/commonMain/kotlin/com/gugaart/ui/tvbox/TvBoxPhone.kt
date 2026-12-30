@@ -8,8 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +24,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
@@ -64,6 +64,7 @@ import com.gugaart.ui.components.LoadingView
 import com.gugaart.ui.components.PaperField
 import com.gugaart.ui.components.Rule
 import com.gugaart.ui.components.StateView
+import com.gugaart.ui.components.TextLink
 import com.gugaart.ui.data.Framing
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.screens.LocalChrome
@@ -87,6 +88,7 @@ import kotlinx.coroutines.launch
 
 
 
+
 fun tvboxPhoneTabLabel(key: String, label: String): String = when (key) {
     "Discover" -> "直播"
     "Library" -> "站点"
@@ -95,10 +97,10 @@ fun tvboxPhoneTabLabel(key: String, label: String): String = when (key) {
 
 
 @Composable
-internal fun PhonePoster(name: String, pic: String?, remarks: String?, width: Dp, item: String? = null, find: Boolean = true, onOpen: () -> Unit) {
+internal fun PhonePoster(name: String, pic: String?, remarks: String?, width: Dp, item: String? = null, find: Boolean = true, onLong: (() -> Unit)? = null, onOpen: () -> Unit) {
     val colors = Guga.colors
     val press = rememberPressState()
-    Column(Modifier.width(width).pressable(press, label = name, onClick = onOpen).testTag("tvbox-phone-card")) {
+    Column(Modifier.width(width).pressable(press, label = name, onLongClick = onLong, onClick = onOpen).testTag("tvbox-phone-card")) {
         Box(Modifier.pressGraphics(press).fillMaxWidth().aspectRatio(2f / 3f).issueSlot(remember(item) { item?.let { IssueCover(it) } })) {
             CoverImage(rememberCardPoster(rememberTvBoxPic(pic), name, find), Modifier.fillMaxSize(), Framing(0.5f, 0.5f)) {
 
@@ -176,19 +178,20 @@ internal fun PhoneListPage(title: String, english: String, list: LazyListState, 
 
 
 @Composable
-internal fun PhoneRow(number: String, name: String, note: String?, dim: Boolean = false, spotNote: Boolean = false, onClick: (() -> Unit)?) {
+internal fun PhoneRow(number: String, name: String, note: String?, dim: Boolean = false, spotNote: Boolean = false, onLong: (() -> Unit)? = null, end: (@Composable () -> Unit)? = null, onClick: (() -> Unit)?) {
     val colors = Guga.colors
     val press = rememberPressState()
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .then(if (onClick != null) Modifier.pressGraphics(press).pressable(press, label = name, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.pressGraphics(press).pressable(press, label = name, onLongClick = onLong, onClick = onClick) else Modifier)
             .drawBehind { drawLine(colors.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
-            .padding(vertical = 10.dp),
+            .padding(vertical = if (end == null) 10.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (number.isNotEmpty()) BasicText(number, Modifier.width(36.dp), style = Guga.numeral(15.sp, colors.faint), maxLines = 1)
         BasicText(name, Modifier.weight(1f), style = Guga.song(17.sp, FontWeight.Bold, if (dim) colors.faint else colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (note != null) BasicText(note, Modifier.padding(start = 12.dp).widthIn(max = 170.dp), style = Guga.song(12.5.sp, color = if (spotNote) colors.spot else colors.faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (end != null) Box(Modifier.padding(start = 16.dp)) { end() }
     }
 }
 
@@ -209,7 +212,7 @@ fun TvBoxPhoneSites(today: Today, onBack: (() -> Unit)? = null) {
         Rule(strong = true)
         for ((i, k) in PanKind.entries.withIndex()) {
             val signed = PanAccounts.signedIn(k)
-            PhoneRow(Rules.episodeNo(i + 1), panName(k), if (signed) "已登录 · ${PanAccounts.names[k]}" else if (qrFor == k) "扫码中" else "扫码登录", spotNote = signed) {
+            PhoneRow(Rules.episodeNo(i + 1), panName(k), if (signed) "已登录 · ${PanAccounts.names[k]}" else if (qrFor == k) "扫码中" else "扫码登录", spotNote = signed, onLong = if (signed) ({ TvBoxPhoneManage.pan(k) }) else null) {
                 if (signed) g.nav.navigate(Route.Item(TvBoxRef(PAN_SUB, PanPlace(k, null).site, "").routeId))
                 else qrFor = if (qrFor == k) null else k
             }
@@ -338,24 +341,29 @@ fun PhoneTmdbPromptHost() {
 
 
 
-@OptIn(ExperimentalLayoutApi::class)
+
 @Composable
 fun TvBoxPhoneMe(today: Today) {
     val g = LocalGraph.current
     val seen = TvBoxHistory.entries
     val cardW = phoneWallCell()
-    PhonePage("我的", "MINE") {
+    val margin = Guga.dimens.margin
+    val rows = remember(seen) { seen.chunked(TvBoxPhoneSpec.WALL_COLUMNS) }
+    PhoneListPage("我的", "MINE", rememberLazyListState(), head = {
         Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip(if (TvBoxFavorites.entries.isEmpty()) "收藏" else "收藏 ${TvBoxFavorites.entries.size}", false, { g.nav.navigate(Route.History("favorites")) })
             Chip("设置", false, { g.nav.navigate(Route.Settings()) })
-            Chip("登录 Emby 服务器", false, { TvBoxHub.setActive(null); g.nav.reset(Route.Home) })
+            Chip("登录媒体服务器", false, { TvBoxHub.setActive(null); g.nav.reset(Route.Home) })
         }
-        BasicText("观看记录 · ${seen.size} 部", Modifier.padding(top = 24.dp, bottom = 12.dp), style = Guga.song(18.sp, FontWeight.Black))
-        if (seen.isEmpty()) {
-            StateView("tvbox-me-empty", "摊手", "暂无观看记录", null)
-        } else {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(TvBoxPhoneSpec.WALL_GAP), verticalArrangement = Arrangement.spacedBy(TvBoxPhoneSpec.WALL_ROW_GAP)) {
-                for (w in seen.take(60)) PhonePoster(w.name, w.pic, tvboxSeenWords(w), cardW) {
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicText("观看记录 · ${seen.size} 部", Modifier.weight(1f), style = Guga.song(18.sp, FontWeight.Black), maxLines = 1)
+            if (seen.isNotEmpty()) TextLink("清空", TvBoxPhoneManage::allSeen, Modifier.testTag("tvbox-seen-clear"))
+        }
+        if (seen.isEmpty()) StateView("tvbox-me-empty", "摊手", "暂无观看记录", null)
+    }) {
+        items(rows, key = { it.first().item }, contentType = { "seen" }) { row ->
+            Row(Modifier.padding(start = margin, end = margin, top = 10.dp, bottom = TvBoxPhoneSpec.WALL_ROW_GAP - 10.dp), horizontalArrangement = Arrangement.spacedBy(TvBoxPhoneSpec.WALL_GAP)) {
+                for (w in row) PhonePoster(w.name, w.pic, tvboxSeenWords(w), cardW, onLong = { TvBoxPhoneManage.seen(w) }) {
                     w.route?.let { g.nav.navigate(it) }
                 }
             }
@@ -390,11 +398,16 @@ fun TvBoxPhoneSubs(onEnter: () -> Unit) {
     val none = TvBoxHub.subs.isEmpty()
     Column(Modifier.fillMaxWidth().padding(top = if (none) 12.dp else 26.dp).testTag("tvbox-phone-subs")) {
         if (!none) {
-            BasicText("TVBOX · 无需 Emby 服务器", style = Guga.song(12.sp, FontWeight.SemiBold, colors.spot, letterSpacing = 0.2.em), maxLines = 1)
+            BasicText("TVBOX · 无需媒体服务器", style = Guga.song(12.sp, FontWeight.SemiBold, colors.spot, letterSpacing = 0.2.em), maxLines = 1)
             Spacer(Modifier.height(6.dp))
         }
         for ((i, s) in TvBoxHub.subs.withIndex()) {
-            PhoneRow(Rules.episodeNo(i + 1), s.name, if (s.id == TvBoxHub.activeId) "使用中" else stateNote(s.id), spotNote = s.id == TvBoxHub.activeId) {
+            val using = s.id == TvBoxHub.activeId
+            val manage = { TvBoxPhoneManage.sub(s.id) }
+            PhoneRow(
+                Rules.episodeNo(i + 1), s.name, tvboxSubNote(s), spotNote = using, onLong = manage,
+                end = if (using) ({ TextLink("管理", manage, Modifier.testTag("tvbox-sub-manage")) }) else null,
+            ) {
                 enterTvBox(s.id, g.nav, wide)
                 TvBoxPhoneNav.goHome()
                 onEnter()

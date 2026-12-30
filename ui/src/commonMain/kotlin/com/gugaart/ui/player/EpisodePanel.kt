@@ -20,7 +20,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -46,15 +50,35 @@ import com.gugugaga.ds.physics.rememberPressState
 
 
 
+
+
 @Composable
-fun EpisodePanel(snap: PlayerSnapshot) {
+fun EpisodePanel(snap: PlayerSnapshot, chapters: (@Composable () -> Unit)? = null) {
     val g = LocalGraph.current
     val colors = Guga.colors
     val t = Guga.player
     val eps = LocalPlayerEpisodes.current
     Column(Modifier.fillMaxSize().testTag("panel-eps")) {
-        val kicker = eps?.season?.let { s -> s.number?.let { "第 $it 季 · EPISODES" } } ?: PlayerPanel.Eps.english
-        PanelHeader(PlayerPanel.Eps, kicker = kicker)
+        val season = eps?.season?.number?.let { "第 $it 季 · " }.orEmpty()
+        var onChapters by remember { mutableStateOf(false) }
+
+        LaunchedEffect(chapters == null) { if (chapters == null) onChapters = false }
+        val tab = if (onChapters && chapters != null) PlayerPanel.Chapters else PlayerPanel.Eps
+
+        val leaving = changingItem(snap)
+        val had = remember { booleanArrayOf(false) }
+        SideEffect { if (!leaving) had[0] = chapters != null }
+        val both = chapters != null || leaving && had[0]
+        val kicker = if (tab == PlayerPanel.Eps) season else snap.item?.indexNumber?.let { "第 $it 集 · " }.orEmpty()
+        PanelHeader(tab, kicker = kicker + tab.english, titles = if (!both) null else ({
+            Row(Modifier.testTag("panel-eps-tabs"), horizontalArrangement = Arrangement.spacedBy(TITLES_APART * t.k)) {
+                for (p in listOf(PlayerPanel.Eps, PlayerPanel.Chapters)) TitleTab(p.word, p == tab, "eps-tab-${p.id}") { onChapters = p == PlayerPanel.Chapters && chapters != null }
+            }
+        }))
+        if (tab == PlayerPanel.Chapters) {
+            chapters?.invoke()
+            return@Column
+        }
         if (eps == null) {
 
             val current = snap.episodes.indexOfFirst { it.id == snap.itemId }.coerceAtLeast(0)
@@ -173,6 +197,18 @@ private fun EpisodeRow(e: Title, current: Boolean, narrow: Boolean, onClick: () 
         if (narrow) name(Modifier.padding(top = 5.dp * t.k))
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+    }
+}
+
+
+private val TITLES_APART = 16.dp
+
+
+@Composable
+private fun TitleTab(text: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+    val press = rememberPressState()
+    Box(Modifier.pressGraphics(press).pressable(press, label = text, onClick = onClick).testTag(if (selected) "$tag-on" else tag)) {
+        PanelTitle(text, if (selected) Guga.colors.ink else Guga.colors.faint)
     }
 }
 

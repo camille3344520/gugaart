@@ -42,7 +42,7 @@ sealed interface PanQrState {
 }
 
 
-data class PanAccount(val kind: PanKind, val nickname: String, val credentials: String) {
+data class PanAccount(val kind: PanKind, val nickname: String, val credentials: String, val named: Boolean = true) {
     override fun toString(): String = "PanAccount($kind, nickname=$nickname, credentials=<${credentials.length} chars>)"
 }
 

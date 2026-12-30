@@ -1,5 +1,8 @@
 package com.gugaart.ui.tv
 
+import com.gugaart.ui.data.publicOnly
+import com.gugaart.ui.data.publicLibraries
+import com.gugaart.ui.data.roomFor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -77,8 +80,6 @@ import com.gugugaga.core.ImageType
 import com.gugugaga.core.ImageUrlOptions
 import com.gugugaga.core.ItemsRequestOptions
 import com.gugugaga.ds.focus.FocusZoneScope
-import com.gugugaga.ds.focus.ZoneRestore
-import com.gugugaga.ds.focus.focusZone
 import com.gugugaga.ds.icons.GuguIcon
 import com.gugugaga.ds.physics.PressState
 import kotlinx.coroutines.CancellationException
@@ -121,7 +122,9 @@ object TvBrowseSpec {
 
 
 @Immutable
-private data class TvLibs(val libraries: List<LibraryEntry>, val latest: Map<String, List<Title>>)
+private data class TvLibs(val libraries: List<LibraryEntry>, val latest: Map<String, List<Title>>) : com.gugaart.ui.data.HoldsTitles {
+    override fun without(hidden: (Title) -> Boolean): TvLibs = copy(latest = latest.mapValues { (_, l) -> l.filterNot(hidden) })
+}
 
 private val LATEST_FIELDS = ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio", "CommunityRating"))
 
@@ -141,13 +144,13 @@ fun TvLibsScreen(today: Today) {
 
     val load = com.gugaart.ui.data.rememberLoadSteps("tv-libs", behind = { _, was -> was.libraries.any { it.titles != null } }) { c, emit ->
         kotlinx.coroutines.coroutineScope {
-            val views = com.gugaart.ui.data.loadLibraryViews(c)
+            val views = c.publicLibraries(com.gugaart.ui.data.loadLibraryViews(c))
             emit(TvLibs(views, emptyMap()))
             val counts = async { views.map { lib -> async { com.gugaart.ui.data.libraryCount(c, lib) } }.awaitAll() }
             val latest = views.map { lib ->
                 async {
                     lib.id to try {
-                        if (lib.kind == "boxsets") loadSets(c, lib.id).take(4) else c.getLatest(parentId = lib.id, limit = 4, o = LATEST_FIELDS).map { c.titleOf(it) }
+                        if (lib.kind == "boxsets") loadSets(c, lib.id).take(4) else c.publicOnly(c.getLatest(parentId = lib.id, limit = c.roomFor(4, 12), o = LATEST_FIELDS), lib.id).take(4).map { c.titleOf(it) }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -165,7 +168,7 @@ fun TvLibsScreen(today: Today) {
     Column(Modifier.fillMaxSize().testTag("tv-libs")) {
         TvPageHeader("片库", today = today, trailing = data?.let { d -> "${d.libraries.size} 个媒体库" + d.libraries.mapNotNull { it.titles }.takeIf { it.isNotEmpty() }?.let { " · ${it.sum()} 部" }.orEmpty() })
         when {
-            data == null && load.error != null -> TvStateView("tv-libs-error", "摊手", load.error!!, null, action = "重试", onAction = load::retry)
+            data == null && load.error != null -> TvErrorState("tv-libs-error", "摊手", load.error!!, load::retry)
             data == null -> if (load.showSkeleton) TvStateView("tv-libs-loading", "摆稿纸", "正在加载", MascotLines.pick("wall.loading", hour = LocalHour.current, seed = today.day))
             data.libraries.isEmpty() -> TvStateView("tv-libs-empty", "捧白纸", "服务器暂无媒体库", null)
             else -> Box(Modifier.fillMaxSize()) {
@@ -420,7 +423,7 @@ private fun TvWallScreen(lib: LibraryEntry, today: Today) {
         Box(Modifier.fillMaxSize()) {
             when {
                 loading -> if (preset.state == "loading" || load.showSkeleton) TvWallLoading()
-                all == null -> TvStateView("tv-wall-error", "摊手", load.error!!, null, action = "重试", onAction = load::retry)
+                all == null -> TvErrorState("tv-wall-error", "摊手", load.error!!, load::retry)
                 all.isEmpty() -> TvStateView("tv-wall-empty", "捧白纸", "媒体库暂无内容", null)
                 shown.isNullOrEmpty() -> Column(Modifier.padding(top = 200.dp).padding(end = if (panel) TvBrowseSpec.FILTER_W + 80.dp else 0.dp)) {
                     TvStateView(
@@ -439,7 +442,7 @@ private fun TvWallScreen(lib: LibraryEntry, today: Today) {
                 FocusZoneScope("tv-filter") {
                     Column(
                         Modifier.align(Alignment.TopEnd).padding(end = TvSpec.RIGHT, top = 26.dp).width(TvBrowseSpec.FILTER_W)
-                            .focusZone("tv-filter", ZoneRestore.Nearest, trap = true, trapActive = { panel }).testTag("tv-filter"),
+                            .tvTrap("tv-filter") { panel }.testTag("tv-filter"),
                     ) {
                         Row(Modifier.height(TvKitSpec.SECTION_H), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                             BasicText("¶", style = Guga.numeral(36.sp, colors.spot), maxLines = 1)
@@ -488,7 +491,7 @@ fun TvCollsScreen(today: Today, libraryId: String? = null) {
     Column(Modifier.fillMaxSize().testTag("tv-colls")) {
         TvPageHeader("合集", today = today, trailing = sets?.let { s -> "${s.size} 套" + s.mapNotNull { it.count }.takeIf { it.isNotEmpty() }?.let { " · 共 ${it.sum()} 部" }.orEmpty() })
         when {
-            sets == null && load.error != null -> TvStateView("tv-colls-error", "摊手", load.error!!, null, action = "重试", onAction = load::retry)
+            sets == null && load.error != null -> TvErrorState("tv-colls-error", "摊手", load.error!!, load::retry)
             sets == null -> if (load.showSkeleton) TvWallLoading()
             sets.isEmpty() -> TvStateView("tv-colls-empty", "捧白纸", "暂无合集", null)
             else -> TvPosterWall(sets, TvBrowseSpec.COLUMNS, "set-", sub = { it.count?.let { n -> "$n 部" } })

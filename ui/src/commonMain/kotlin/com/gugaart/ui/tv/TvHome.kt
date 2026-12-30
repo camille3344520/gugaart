@@ -7,6 +7,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -37,10 +39,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -57,6 +62,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -79,7 +85,6 @@ import com.gugaart.ui.data.LibraryEntry
 import com.gugaart.ui.data.Load
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.data.Title
-import com.gugaart.ui.data.rememberLoad
 import com.gugaart.ui.mascot.Byline
 import com.gugaart.ui.mascot.LocalGugaPrefs
 import com.gugaart.ui.mascot.LocalHour
@@ -98,17 +103,41 @@ import com.gugaart.ui.screens.home.rememberTocHint
 import com.gugaart.ui.screens.home.coverAction
 import com.gugaart.ui.screens.home.coverKicker
 import com.gugaart.ui.screens.home.coverNote
-import com.gugaart.ui.screens.home.loadHome
+import com.gugaart.ui.screens.home.GAP_FAILED
+import com.gugaart.ui.screens.home.HomeGap
+import com.gugaart.ui.screens.home.HomeRetry
+import com.gugaart.ui.screens.home.HomeStore
+import com.gugaart.ui.screens.home.RETRY
+import com.gugaart.ui.screens.home.RETRYING
+import com.gugaart.ui.screens.home.RetrySlot
+import com.gugaart.ui.screens.home.ShelfKind
+import com.gugaart.ui.screens.home.WarmNextCovers
+import com.gugaart.ui.screens.home.gap
+import com.gugaart.ui.screens.home.gapPlate
+import com.gugaart.ui.screens.home.onPage
+import com.gugaart.ui.screens.home.rememberHome
+import com.gugaart.ui.screens.home.rememberHomeRetry
+import com.gugaart.ui.screens.home.resumeIsFresh
 import com.gugaart.ui.screens.open
 import com.gugaart.ui.screens.play
 import com.gugaart.ui.screens.toggleFavorite
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.theme.GugaFonts
+import com.gugaart.ui.tv.detail.LocalTvGroups
 import com.gugaart.ui.tv.detail.TvCta
+import com.gugaart.ui.tv.detail.TvGroup
 import com.gugaart.ui.tv.detail.rememberCtaNotes
+import com.gugaart.ui.tv.detail.tvMember
 import com.gugaart.ui.wide.FrostPlates
 import com.gugaart.ui.wide.LocalWideNav
 import com.gugaart.ui.wide.withCover
+import com.gugaart.ui.components.PictureSlot
+import com.gugaart.ui.components.Skeleton
+import com.gugaart.ui.components.pictureRow
+import com.gugaart.ui.components.rememberCoverBox
+import com.gugaart.ui.components.rememberPictureRow
+import com.gugaart.ui.data.ImageSizing
+import com.gugugaga.app.data.ImagePriority
 import com.gugugaga.app.data.rememberImage
 import com.gugugaga.app.nav.Route
 import com.gugugaga.app.ui.LocalGraph
@@ -169,6 +198,11 @@ object TvHomeSpec {
 
     const val FIRST_MS = 600L
 
+    const val AHEAD_MS = 1_500L
+
+    const val POSTERS_SHOWN = 8
+    const val WIDE_SHOWN = 6
+
     const val TURN_STIFFNESS = 260f
 
     const val PRESS_MS = 1700L
@@ -205,9 +239,9 @@ fun TvHomeScreen(today: Today) {
     val g = LocalGraph.current
     val wide = LocalWideNav.current
     TvHomeMenuLeaf(g, wide)
-    val load: Load<HomeData> = rememberLoad("home") { loadHome(it) }
+    val load: Load<HomeData> = rememberHome()
     com.gugaart.ui.screens.home.RefreshOnReturn(load)
-    val data = load.value?.withoutHidden(LocalChrome.current.resumeHidden)
+    val data = load.onPage()?.withoutHidden(LocalChrome.current.resumeHidden)
     com.gugaart.ui.data.BootContentMark(data != null)
     if (data != null) TvHomeFirstContentMark()
     when {
@@ -220,26 +254,26 @@ fun TvHomeScreen(today: Today) {
                 for (b in data.shelves) TvTitlePeekCache.putAll(acct, b.titles)
             }
 
-            val fresh = load.error == null
+            val fresh = load.error == null && data.resumeIsFresh
             LaunchedEffect(sess?.serverId, sess?.userId, data, fresh) {
                 val s = sess ?: return@LaunchedEffect
                 if (fresh) TvWatchNext.sync("${s.serverId}|${s.userId}", data.resume, com.gugugaga.core.currentTimeMillis())
             }
-            TvHome(data, today, offline = load.error != null, onRefresh = { com.gugaart.ui.screens.home.CoverDeck.requestNew(); load.retry() })
+            TvHome(data, today, offline = load.error != null, retry = rememberHomeRetry(load.refreshing, load::retry), onRefresh = { com.gugaart.ui.screens.home.CoverDeck.requestNew(); load.retry() })
         }
         load.error != null -> Column(Modifier.fillMaxSize()) {
             Box(Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = TvSpec.TOP)) { TvMasthead(today) }
-            TvStateView("tv-home-error", "摊手", load.error!!, null, action = "重试", onAction = load::retry)
+            TvErrorState("tv-home-error", "摊手", load.error!!, load::retry)
         }
         else -> Column(Modifier.fillMaxSize()) {
             Box(Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = TvSpec.TOP)) { TvMasthead(today) }
-            if (load.showSkeleton) TvStateView("tv-home-loading", "摆稿纸", "正在加载", MascotLines.pick("wall.loading", hour = LocalHour.current, seed = today.day))
+            if (load.showSkeleton && !HomeStore.reading) TvStateView("tv-home-loading", "摆稿纸", "正在加载", MascotLines.pick("wall.loading", hour = LocalHour.current, seed = today.day))
         }
     }
 }
 
 @Composable
-private fun TvHome(data: HomeData, today: Today, offline: Boolean, onRefresh: () -> Unit) {
+private fun TvHome(data: HomeData, today: Today, offline: Boolean, retry: HomeRetry, onRefresh: () -> Unit) {
     val g = LocalGraph.current
     val nav = LocalWideNav.current
     val chrome = LocalChrome.current
@@ -263,7 +297,7 @@ private fun TvHome(data: HomeData, today: Today, offline: Boolean, onRefresh: ()
     var pressing by remember { mutableStateOf(preset.state == "press") }
     var reprints by remember { mutableIntStateOf(0) }
 
-    val firstRow = remember { TvRowState() }
+    val firstRow = remember { TvFirstRow() }
     val flowFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
     val volFocus = remember { FocusRequester() }
@@ -293,6 +327,9 @@ private fun TvHome(data: HomeData, today: Today, offline: Boolean, onRefresh: ()
         want = 0
         flow.animateTo(0)
     }
+
+    val coverBox = rememberCoverBox(TvHomeSpec.COVER_W)
+    WarmNextCovers { next -> listOfNotNull(next.firstOrNull()?.art?.backdrop?.let(::tvBleedUrl)) + next.take(2).mapNotNull { t -> t.art.poster?.let { ImageSizing.sized(it, coverBox.width, coverBox.height) } } }
     TvRegisterHost(Modifier.fillMaxSize().testTag(if (inRows) "tv-home-preview" else "tv-home-cover")) {
 
         TvHomeBleedAndSpot(covers, flow, pv, preview, offline, chrome, plateSheet, ink, data.resume.firstOrNull()?.art)
@@ -351,7 +388,7 @@ private fun TvHome(data: HomeData, today: Today, offline: Boolean, onRefresh: ()
                     volFocus = volFocus,
                     firstRow = firstRow,
                     offline = offline,
-                    onRetry = onRefresh,
+                    retry = retry,
                     today = today,
                     voice = voice,
                 )
@@ -386,6 +423,7 @@ private fun TvHome(data: HomeData, today: Today, offline: Boolean, onRefresh: ()
                     modifier = Modifier.graphicsLayer { alpha = 1f - ink.value },
                 )
             },
+            retry = retry,
             inRows = inRows,
             onInRows = { inRows = it },
             firstRow = firstRow,
@@ -417,7 +455,12 @@ private fun TvHomeBleedAndSpot(
     val issue = covers.getOrNull(flow.settled)
     val spotArt = pv?.art ?: issue?.art
     val shown = com.gugaart.ui.idle.LocalPageShown.current
-    val spotImage = rememberImage(spotArt?.poster ?: spotArt?.thumb ?: spotArt?.backdrop, keepPrevious = true)
+
+    val spotBox = if (pv == null) rememberCoverBox(TvHomeSpec.COVER_W) else rememberTvPosterPx()
+    val spotImage = rememberImage(
+        spotArt?.poster?.let { ImageSizing.sized(it, spotBox.width, spotBox.height) } ?: spotArt?.thumb ?: spotArt?.backdrop,
+        keepPrevious = true, priority = if (pv == null) ImagePriority.FirstScreen else ImagePriority.Visible,
+    )
     val tvSpot = rememberSpotColor(spotImage, tv = true)
     if (shown) androidx.compose.runtime.SideEffect { chrome.spot = tvSpot }
     LaunchedEffect(tvSpot, shown) { if (shown) chrome.spot = tvSpot }
@@ -453,11 +496,17 @@ private fun TvHomeBleedAndSpot(
 @Composable
 private fun TvFlipPrefetch(covers: List<Title>, at: Int, plates: FrostPlates) {
     val paper = Guga.colors.paper
+    var open by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(TvHomeSpec.FIRST_MS)
+        open = true
+    }
+    if (!open) return
     for (d in intArrayOf(1, -1)) {
         val a = covers.getOrNull(at + d)?.art ?: continue
         val url = a.backdrop?.let(::tvBleedUrl) ?: continue
         androidx.compose.runtime.key(d) {
-            val img = rememberImage(url, keepPrevious = false)
+            val img = rememberImage(url, keepPrevious = false, priority = ImagePriority.Prefetch)
             LaunchedEffect(img) { if (img != null) plates.make(img, TvPlates.COVER.job(TvHomeSpec.ROWS_TOP, paper, poster = false)) }
         }
     }
@@ -488,9 +537,9 @@ private fun TvHomeCoverBody(
     flowFocus: FocusRequester,
     playFocus: FocusRequester,
     volFocus: FocusRequester,
-    firstRow: TvRowState,
+    firstRow: TvFirstRow,
     offline: Boolean,
-    onRetry: () -> Unit,
+    retry: HomeRetry,
     today: Today,
     voice: com.gugaart.ui.mascot.NoteVoice,
 ) {
@@ -555,7 +604,7 @@ private fun TvHomeCoverBody(
         }
     }
 
-    if (offline) TvHomeOffline(onRetry, retryFocus, volFocus, playFocus, flowFocus)
+    if (offline) TvHomeOffline(retry, retryFocus, volFocus, playFocus, flowFocus)
     else IssueOdometer({ flow.position }, covers.size, Modifier.offset(x = TvSpec.LEFT, y = TvHomeSpec.COVER_TOP - TvHomeSpec.ISSUE_LIFT))
 
 
@@ -617,17 +666,18 @@ private fun TvHomeCoverBody(
 
 
 @Composable
-private fun TvHomeOffline(onRetry: () -> Unit, retryFocus: FocusRequester, volFocus: FocusRequester, playFocus: FocusRequester, flowFocus: FocusRequester) {
+private fun TvHomeOffline(retry: HomeRetry, retryFocus: FocusRequester, volFocus: FocusRequester, playFocus: FocusRequester, flowFocus: FocusRequester) {
     val g = LocalGraph.current
     val colors = Guga.colors
     Column(Modifier.offset(x = TvSpec.LEFT, y = TvHomeSpec.COVER_TOP).width(660.dp).testTag("tv-home-offline")) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             BasicText("离线", Modifier.background(colors.seal).padding(start = 18.dp, end = 10.dp, top = 5.dp, bottom = 5.dp), style = Guga.song(26.sp, FontWeight.Black, colors.ink, letterSpacing = 0.3.em), maxLines = 1)
-            BasicText("无法连接服务器，显示缓存内容", style = Guga.song(25.sp, color = colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+            BasicText(if (retry.busy) RETRYING else "无法连接服务器，显示缓存内容", style = Guga.song(25.sp, color = colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(Modifier.padding(top = 18.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
             val path = Modifier.focusProperties { up = volFocus; down = playFocus }
-            TvButton("重试", onRetry, path.focusRequester(retryFocus), icon = GuguIcon.RefreshCw, key = "home-retry")
+            TvButton(RETRY, retry.go, path.focusRequester(retryFocus), icon = GuguIcon.RefreshCw, key = "home-retry")
             TvButton("切换服务器", { g.nav.navigate(Route.Servers) }, path.focusProperties { right = flowFocus }, icon = GuguIcon.Server, key = "home-servers")
         }
     }
@@ -694,9 +744,10 @@ private fun TvHomeDirectory(
     today: Today,
     turn: androidx.compose.runtime.State<Float>,
     aside: @Composable () -> Unit,
+    retry: HomeRetry,
     inRows: Boolean,
     onInRows: (Boolean) -> Unit,
-    firstRow: TvRowState,
+    firstRow: TvFirstRow,
     playFocus: FocusRequester,
     onPreview: (TvPreview) -> Unit,
 ) {
@@ -725,8 +776,8 @@ private fun TvHomeDirectory(
             var headed = false
 
             fun asideOnce(): (@Composable () -> Unit)? = if (headed) null else aside.also { headed = true }
-            var first = true
-            fun rowState(s: TvRowState): TvRowState = if (first) firstRow.also { first = false } else s
+
+            var enters: TvRowState? = null
             val entryMem = g.focusMemory.recall(LocalWideNav.current.tv.entry)
             var rowsExpanded by remember { mutableStateOf(false) }
             if (inRows || (entryMem != null && !entryMem.startsWith("home-") && !entryMem.startsWith("cw-") && !entryMem.startsWith("new0-"))) {
@@ -737,14 +788,29 @@ private fun TvHomeDirectory(
             val homePrefs by com.gugaart.ui.screens.settings.rememberGugaStore().prefs.collectAsState()
             val collapsed = com.gugaart.ui.idle.LocalIdleClock.current != null && !rowsExpanded
             var anyRow = false
-            for (id in HomeRows.shown(homePrefs, HomeRows.TV)) androidx.compose.runtime.key(id) {
+            val shownRows = HomeRows.shown(homePrefs, HomeRows.TV)
+
+            val bands = ShelfKind.entries.map { it.name.lowercase() }.filter { id -> data.shelves.any { it.key == id } || data.gap(id, shownRows) != null }
+            for (id in shownRows) androidx.compose.runtime.key(id) {
+                val st = remember { TvRowState() }
+                val turns = rememberPictureRow(scroll, if (id == HomeRows.RESUME || id == HomeRows.LIBS) TvHomeSpec.WIDE_SHOWN else TvHomeSpec.POSTERS_SHOWN, above = TvKitSpec.SECTION_H + TvKitSpec.SECTION_TO_ROW) { st.lead }
+                val gap = data.gap(id, shownRows)
+                val stale = if (gap == HomeGap.Failed) " · 未更新" else ""
+                val here = !collapsed || !anyRow
+                TvGapHands(if (id == HomeRows.RESUME) data.resume.isEmpty() else data.shelves.none { it.key == id }, st)
+                if (gap == HomeGap.Failed) enters = enters ?: st
                 when (id) {
                     HomeRows.RESUME -> {
-                        if (data.resume.isNotEmpty() && (!collapsed || !anyRow)) {
+                        if (data.resume.isEmpty() && gap != null && here) {
+                            if (gap == HomeGap.Failed) anyRow = true
+                            TvHomeSection("继续观看", null, asideOnce()) { TvHomeGap(id, "继续观看", gap, st, retry, onPreview, wide = true) }
+                        }
+                        if (data.resume.isNotEmpty() && here) {
                             anyRow = true
-                            TvHomeSection("继续观看", "${data.resumeTotal} 部", asideOnce()) {
-                                TvRow(data.resume, state = rowState(remember { TvRowState() }), tag = "tv-row-resume", key = { it.id }, kin = { it.seriesId }, onHeir = { gone, now -> moveHomeFocus(g, "cw-$gone", "cw-${now.id}") }) { _, t, _ ->
-                                    TvLandscapeCard(
+                            enters = enters ?: st
+                            TvHomeSection("继续观看", "${data.resumeTotal} 部$stale", asideOnce(), Modifier.pictureRow(turns)) {
+                                TvRow(data.resume, state = st, tag = "tv-row-resume", key = { it.id }, kin = { it.seriesId }, onHeir = { gone, now -> moveHomeFocus(g, "cw-$gone", "cw-${now.id}") }) { i, t, _ ->
+                                    PictureSlot(turns, i) { TvLandscapeCard(
                                         image = t.art.thumb ?: t.art.backdrop,
                                         title = t.displayName,
                                         tail = tvResumeTail(t),
@@ -758,17 +824,18 @@ private fun TvHomeDirectory(
                                         cover = remember(t) { t.asCover() },
                                         progress = t.progress,
                                         origin = TvKitSpec.LEAD_ORIGIN,
-                                    )
+                                    ) }
                                 }
                             }
                         }
                     }
                     HomeRows.LIBS -> {
                         if (rowsExpanded && data.libraries.isNotEmpty()) {
-                            TvHomeSection("媒体库", "${data.libraries.size} 个", asideOnce()) {
-                                TvRow(data.libraries, state = rowState(remember { TvRowState() }), tag = "tv-row-libs") { _, lib, _ ->
+                            enters = enters ?: st
+                            TvHomeSection("媒体库", "${data.libraries.size} 个", asideOnce(), Modifier.pictureRow(turns)) {
+                                TvRow(data.libraries, state = st, tag = "tv-row-libs") { i, lib, _ ->
                                     val image = session?.client?.imageUrl(lib.id, ImageType.Primary, ImageUrlOptions(maxWidth = 960))
-                                    TvLandscapeCard(
+                                    PictureSlot(turns, i) { TvLandscapeCard(
                                         image = image,
                                         title = lib.name,
                                         sub = lib.titles?.let { "$it ${if (lib.kind == "boxsets") "套" else "部"}" },
@@ -777,27 +844,33 @@ private fun TvHomeDirectory(
                                         onFocus = remember(lib, image) { { onPreview(previewOfLibrary(lib, image)) } },
                                         framing = Framing(0.5f, 0.3f),
                                         origin = TvKitSpec.LEAD_ORIGIN,
-                                    )
+                                    ) }
                                 }
                             }
                         }
                     }
                     else -> {
-                        val b = data.shelves.indexOfFirst { it.key == id }
-                        val band = data.shelves.getOrNull(b)
+                        val b = bands.indexOf(id)
+                        val band = data.shelves.firstOrNull { it.key == id }
+                        if (band == null && gap != null && here) {
+                            val label = HomeRows.LABELS.getValue(id)
+                            if (gap == HomeGap.Failed) anyRow = true
+                            TvHomeSection(label, null, asideOnce()) { TvHomeGap(id, label, gap, st, retry, onPreview, wide = false) }
+                        }
                         if (band != null) {
-                            val st = rowState(remember { TvRowState() })
-                            if (!collapsed || !anyRow) {
+                            enters = enters ?: st
+                            if (here) {
                                 anyRow = true
-                                TvHomeSection(band.name, tvShelfNote(data.shelves, band), asideOnce()) {
-                                    TvRow(band.titles, state = st, tag = "tv-row-new$b") { _, t, _ ->
-                                        TvPosterCard(
+                                TvHomeSection(band.name, tvShelfNote(data.shelves, band) + stale, asideOnce(), Modifier.pictureRow(turns)) {
+
+                                    TvRow(band.titles, state = st, tag = "tv-row-new$b", key = { it.id }) { i, t, _ ->
+                                        PictureSlot(turns, i) { TvPosterCard(
                                             t, remember(t.id) { { g.open(t.id) } },
                                             key = "new$b-${t.id}",
                                             onLongClick = remember(t) { { TvLongPressMenu.open(t) } },
                                             onFocus = remember(t) { { onPreview(previewOfTitle(t)) } },
                                             origin = TvKitSpec.LEAD_ORIGIN,
-                                        )
+                                        ) }
                                     }
                                 }
                             }
@@ -805,12 +878,106 @@ private fun TvHomeDirectory(
                     }
                 }
             }
+            val entry = enters
+            SideEffect { firstRow.now = entry }
+            if (collapsed) TvRowsAhead(data, shownRows)
             if (rowsExpanded) {
                 Column(Modifier.fillMaxWidth().height(900.dp).padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 30.dp)) {
                     Box(Modifier.fillMaxWidth().height(2.dp).background(colors.ink))
                     EndOfPage(seed = today.day)
                 }
             }
+        }
+    }
+}
+
+
+@Stable
+internal class TvFirstRow {
+    var now: TvRowState? by mutableStateOf(null)
+    val hasFocus: Boolean get() = now?.hasFocus == true
+
+    fun enter(): Boolean = now?.enter() ?: false
+}
+
+
+
+
+@Composable
+private fun TvRowsAhead(data: HomeData, rows: List<String>) {
+    val images = LocalGraph.current.images
+    val box = rememberTvPosterPx()
+    val posters = remember(data, rows) {
+        rows.firstNotNullOfOrNull { id -> data.shelves.firstOrNull { it.key == id } }?.titles.orEmpty().take(TvHomeSpec.POSTERS_SHOWN).mapNotNull { it.art.poster }
+    }
+    LaunchedEffect(posters, box) {
+        delay(TvHomeSpec.AHEAD_MS)
+        for (p in posters) images.load(ImageSizing.sized(p, box.width, box.height), ImagePriority.Prefetch)
+    }
+}
+
+
+
+
+
+@Composable
+private fun TvHomeGap(id: String, label: String, gap: HomeGap, state: TvRowState, retry: HomeRetry, onPreview: (TvPreview) -> Unit, wide: Boolean) {
+    val colors = Guga.colors
+    val nav = LocalWideNav.current
+    val registry = LocalGraph.current.focus
+    val w = if (wide) TvKitSpec.WIDE_W else TvKitSpec.POSTER_W
+    val h = if (wide) TvKitSpec.WIDE_H else TvKitSpec.POSTER_H
+    val still = com.gugugaga.ds.physics.LocalMotionPrefs.current.reducedMotion || TvPerfGovernor.degraded
+    Column(Modifier.fillMaxWidth().testTag("tv-gap-$id")) {
+        if (gap == HomeGap.Failed || state.hasFocus) {
+
+            TvFocusable(
+                retry.go,
+                Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT).fillMaxWidth().height(h)
+                    .focusRequester(state.entry).onFocusChanged { state.hasFocus = it.hasFocus }
+                    .tvRowEnds(state, 0) { nav.openRail(registry.lastFocusedPress) },
+                TvFocusKind.Row, key = "gap-$id", label = "$label，$GAP_FAILED，$RETRY",
+                onFocus = { onPreview(TvPreview("gap-$id", label, Art(), "", "", "")) }, frame = false,
+            ) { focused ->
+                Row(
+                    Modifier.fillMaxWidth().height(h).gapPlate(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(30.dp, Alignment.CenterHorizontally),
+                ) {
+                    BasicText(GAP_FAILED, style = Guga.song(26.sp, color = colors.dim), maxLines = 1)
+                    val lift = animateFloatAsState(if (focused) TvFocusSpec.BUTTON_LIFT else 1f, tween(if (still) 0 else TvFocusSpec.LIFT_MS), label = "tv-gap-lift")
+                    val style = Guga.song(Guga.type.lead, FontWeight.Bold, if (focused) colors.onInk else colors.ink, letterSpacing = 0.06.em)
+                    RetrySlot(style, TvFocusSpec.BUTTON_PAD) {
+                        Box(
+                            Modifier.graphicsLayer { scaleX = lift.value; scaleY = lift.value }.proofCorners(focused, colors.seal)
+                                .then(if (focused) Modifier.background(colors.ink) else Modifier.background(colors.paper.copy(alpha = TvFocusSpec.BUTTON_FILL_ALPHA)).border(Guga.dimens.ruleStrong, colors.ink.copy(alpha = TvFocusSpec.BUTTON_BORDER_ALPHA)))
+                                .height(TvFocusSpec.BUTTON_HEIGHT).padding(horizontal = TvFocusSpec.BUTTON_PAD).testTag("home-gap-retry"),
+                            contentAlignment = Alignment.Center,
+                        ) { BasicText(if (retry.busy) RETRYING else RETRY, style = style, maxLines = 1) }
+                    }
+                }
+            }
+        } else {
+            Box(Modifier.fillMaxWidth().height(h).clipToBounds()) {
+                Row(Modifier.padding(start = TvSpec.LEFT).wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(TvKitSpec.ROW_GAP)) {
+                    repeat(if (wide) TvHomeSpec.WIDE_SHOWN else TvHomeSpec.POSTERS_SHOWN) { Skeleton(Modifier.size(w, h)) }
+                }
+            }
+        }
+
+        TvCardCaption(AnnotatedString(if (wide) " " else " \n "), " ", { false }, Modifier.graphicsLayer { alpha = 0f })
+    }
+}
+
+
+@Composable
+private fun TvGapHands(empty: Boolean, state: TvRowState) {
+    val from = remember(empty) { !empty && state.hasFocus }
+    LaunchedEffect(empty) {
+        if (!from) return@LaunchedEffect
+        if (!state.enter()) {
+            withFrameNanos { }
+            state.enter()
         }
     }
 }
@@ -837,8 +1004,8 @@ internal fun tvShelfNote(shelves: List<HomeShelf>, band: HomeShelf): String {
 
 
 @Composable
-private fun TvHomeSection(title: String, trailing: String?, aside: (@Composable () -> Unit)?, row: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = TvKitSpec.SECTION_GAP)) {
+private fun TvHomeSection(title: String, trailing: String?, aside: (@Composable () -> Unit)?, modifier: Modifier = Modifier, row: @Composable () -> Unit) {
+    Column(modifier.fillMaxWidth().padding(bottom = TvKitSpec.SECTION_GAP)) {
         TvSectionHeader(title, trailing = trailing, aside = if (aside == null) null else { { aside() } })
         Spacer(Modifier.height(TvKitSpec.SECTION_TO_ROW))
         row()
@@ -886,8 +1053,38 @@ private fun cut(text: String, max: Int): String = if (text.length > max) text.ta
 
 
 
+
+
 @Composable
-fun TvStateView(tag: String, pose: String, title: String, line: String?, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null, size: Dp = 150.dp, inset: Boolean = true, second: String? = null, onSecond: (() -> Unit)? = null) {
+fun TvErrorState(
+    tag: String, pose: String, message: String, onRetry: () -> Unit, modifier: Modifier = Modifier,
+    line: String? = null, group: String? = null, default: Boolean = group == null, inset: Boolean = true,
+) {
+    val key = "$tag-action"
+    if (group != null) TvGroup(group, listOf(key))
+    val member = if (group != null) Modifier.tvMember(LocalTvGroups.current, key) else Modifier
+    if (com.gugaart.ui.data.errorKindOf(message) == com.gugaart.ui.data.ErrorKind.Private) {
+        val reset = com.gugaart.ui.lock.rememberPrivateReset()
+        TvStateView(tag, "捧白纸", message, com.gugaart.ui.lock.PrivateSettingsCopy.RESET_NOTE, modifier, action = reset.label, onAction = reset.run, inset = inset, default = default, member = member)
+    } else {
+        TvStateView(tag, pose, message, line, modifier, action = "重试", onAction = onRetry, inset = inset, default = default, member = member)
+    }
+}
+
+
+@Composable
+fun TvErrorView(tag: String, message: String, onRetry: () -> Unit, modifier: Modifier = Modifier, group: String? = null, default: Boolean = group == null, inset: Boolean = true) {
+    val copy = com.gugaart.ui.components.errorCopy(message)
+    TvErrorState(tag, copy.pose, copy.title, onRetry, modifier, copy.line.takeIf { LocalGugaPrefs.current.mascotSpeaks }, group, default, inset)
+}
+
+
+
+
+
+
+@Composable
+fun TvStateView(tag: String, pose: String, title: String, line: String?, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null, size: Dp = 150.dp, inset: Boolean = true, second: String? = null, onSecond: (() -> Unit)? = null, default: Boolean = true, member: Modifier = Modifier) {
     val colors = Guga.colors
     Row(modifier.fillMaxWidth().padding(start = if (inset) TvSpec.LEFT else 0.dp, end = if (inset) TvSpec.RIGHT else 0.dp, top = 60.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(26.dp)) {
         MascotPoseNamed(pose, size)
@@ -895,7 +1092,7 @@ fun TvStateView(tag: String, pose: String, title: String, line: String?, modifie
             BasicText(title, style = Guga.song(Guga.type.section, FontWeight.Black), maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (line != null) BasicText(line, Modifier.padding(top = 8.dp), style = Guga.song(28.sp, color = colors.dim, lineHeight = 42.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (action != null && onAction != null) Row(Modifier.padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
-                TvButton(action, onAction, key = "$tag-action", default = true)
+                TvButton(action, onAction, member, key = "$tag-action", default = default)
                 if (second != null && onSecond != null) TvButton(second, onSecond, key = "$tag-second")
             }
         }

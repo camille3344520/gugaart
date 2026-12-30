@@ -177,8 +177,8 @@ fun SeriesPhone(head: SeriesHead, day: Int, full: Boolean = true) {
     var markSeason by remember { mutableStateOf(preset.state == "markseason") }
     val spoiler = com.gugaart.ui.data.rememberSpoilerGuard()
 
-    val slice = if (full) rememberLoad("episodes", series.id, season?.id, page, spoiler) { loadEpisodes(it, series.id, season?.id, page).spoilerSafe(spoiler) } else null
-    val pages = pagesOf(slice?.value)
+    val slice = if (full) rememberEpisodes("episodes", series.id, season?.id, page, spoiler) else null
+    val pages = pagesOf(slice?.tally)
     val fav = chrome.isFavorite(series)
 
     val heroH = phoneHeroHeight(series.art, SERIES_BLEED)
@@ -217,7 +217,7 @@ fun SeriesPhone(head: SeriesHead, day: Int, full: Boolean = true) {
                 val (label, time) = resumeLabel(up?.copy(name = ""))
                 PrimaryButton(
                     label,
-                    { head.upNext?.let { graph.play(it.id, it.positionSec?.times(1000)) } ?: slice?.value?.episodes?.firstOrNull { !it.unaired }?.let { graph.play(it.id) } },
+                    { head.upNext?.let { graph.play(it.id, it.positionSec?.times(1000)) } ?: slice?.shown?.episodes?.firstOrNull { !it.unaired }?.let { graph.play(it.id) } },
                     Modifier.padding(top = 18.dp).fillMaxWidth().typeset(2),
                     progress = head.upNext?.progress ?: 0f,
                     trailing = up?.takeIf { it.progress > 0f }?.let { Rules.remaining(it.progress, it.runtimeSec) } ?: time,
@@ -248,7 +248,7 @@ fun SeriesPhone(head: SeriesHead, day: Int, full: Boolean = true) {
                     "分集",
                     "EPISODES",
                     Modifier.padding(top = 26.dp).typeset(8),
-                    trailing = seasonTally(season.takeIf { head.seasons.isNotEmpty() }, slice?.value?.total, slice?.value?.unaired ?: 0)?.let { if (many) "$it ▾" else it },
+                    trailing = seasonTally(season.takeIf { head.seasons.isNotEmpty() }, slice?.tally?.total, slice?.tally?.unaired ?: 0)?.let { if (many) "$it ▾" else it },
                     onTrailing = if (many) ({ volumesOpen = !volumesOpen }) else null,
                 )
 
@@ -284,15 +284,15 @@ fun SeriesPhone(head: SeriesHead, day: Int, full: Boolean = true) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     com.gugaart.ui.download.SeasonDownloadLink(series.id, season)
                 }
-                val episodes = slice?.value?.episodes
+                val episodes = slice?.shown?.episodes
                 when {
-                    episodes == null && slice?.error != null -> ErrorView(slice.error!!, slice::retry)
+                    slice?.failed != null -> ErrorView(slice.failed!!, slice::retry)
                     episodes == null -> repeat(4) {
 
                         Skeleton(Modifier.padding(vertical = 14.dp).fillMaxWidth().height(58.dp))
                         Rule()
                     }
-                    episodes.isEmpty() -> BasicText(if ((slice?.value?.total ?: 0) > 0) "分集未加载" else "暂无分集", Modifier.padding(vertical = 24.dp), style = Guga.song(type.caption, color = colors.dim))
+                    episodes.isEmpty() -> BasicText(if ((slice?.shown?.total ?: 0) > 0) "分集未加载" else "暂无分集", Modifier.padding(vertical = 24.dp), style = Guga.song(type.caption, color = colors.dim))
                     else -> for (e in episodes) {
                         val n = e.episodeNo ?: 0
 
@@ -321,6 +321,7 @@ fun SeriesPhone(head: SeriesHead, day: Int, full: Boolean = true) {
             CastBand(series.people, { graph.open(it.id) }, Modifier.padding(top = dimens.sectionGap))
             ExtrasBand(rememberExtras(series), { graph.play(it.id) }, Modifier.padding(top = dimens.sectionGap))
             StillsBand(stills, { openStill = it }, Modifier.padding(top = dimens.sectionGap))
+            SimilarBand(series, Modifier.padding(top = dimens.sectionGap))
             }
             Spacer(Modifier.height(72.dp))
         }
@@ -462,6 +463,8 @@ fun MoviePhone(movie: Title, day: Int, full: Boolean = true) {
             CastBand(movie.people, { graph.open(it.id) }, Modifier.padding(top = dimens.sectionGap))
             ExtrasBand(rememberExtras(movie), { graph.play(it.id) }, Modifier.padding(top = dimens.sectionGap))
             StillsBand(stills, { openStill = it }, Modifier.padding(top = dimens.sectionGap))
+
+            if (movie.kind == Kind.Movie) SimilarBand(movie, Modifier.padding(top = dimens.sectionGap))
             }
             Spacer(Modifier.height(72.dp))
         }

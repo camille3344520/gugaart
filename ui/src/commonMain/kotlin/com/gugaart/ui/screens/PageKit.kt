@@ -34,6 +34,7 @@ import com.gugaart.ui.chrome.PhoneTabBarSpec
 import com.gugaart.ui.chrome.tabBarSunk
 import com.gugaart.ui.components.BoxButton
 import com.gugaart.ui.data.Title
+import com.gugaart.ui.servers.isJellyfin
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.theme.GugaMotion
 import com.gugugaga.app.AppGraph
@@ -197,21 +198,32 @@ fun AppGraph.togglePlayed(chrome: PageChrome, id: String, now: Boolean, onDone: 
 
 
 
+
 fun AppGraph.hideFromResume(chrome: PageChrome, id: String) {
+    if (!canHideFromResume()) {
+        com.gugaart.ui.components.AppTip.show(HIDE_UNSUPPORTED)
+        return
+    }
     chrome.resumeHidden[id] = true
     val client = com.gugaart.ui.data.RemoteBrowse.contentClient(this) ?: return
     scope.launch {
         try {
             client.hideFromResume(id, true)
+            com.gugaart.ui.screens.home.HomeStore.drop(client, id, resumeOnly = true)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             chrome.resumeHidden.remove(id)
             val unsupported = (e as? com.gugugaga.core.EmbyException)?.status == 404
-            com.gugaart.ui.components.AppTip.show(if (unsupported) "移除失败 · 服务器不支持此操作" else "移除失败 · 请稍后重试")
+            com.gugaart.ui.components.AppTip.show(if (unsupported) HIDE_UNSUPPORTED else "移除失败 · 请稍后重试")
         }
     }
 }
+
+private const val HIDE_UNSUPPORTED = "移除失败 · 服务器不支持此操作"
+
+
+fun AppGraph.canHideFromResume(): Boolean = com.gugaart.ui.data.RemoteBrowse.contentClient(this)?.isJellyfin != true
 
 
 fun com.gugaart.ui.screens.home.HomeData.withoutHidden(hidden: Map<String, Boolean>): com.gugaart.ui.screens.home.HomeData {

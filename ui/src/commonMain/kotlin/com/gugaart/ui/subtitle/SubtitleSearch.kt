@@ -5,6 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.gugaart.ui.player.DanmakuSeasonFacts
+import com.gugaart.ui.servers.isJellyfin
+import com.gugaart.ui.servers.jellyfinStreamHeaders
+import com.gugaart.ui.servers.jellyfinUrl
 import com.gugugaga.app.model.isStrmSource
 import com.gugugaga.core.BaseItemDto
 import com.gugugaga.core.EmbyClient
@@ -189,8 +192,8 @@ data class SubtitleTarget(
                 remote != null -> ReadPlan(remote, remoteHeaders ?: source.requiredHttpHeaders, viaEmby = false)
 
                 client != null && !client.accessToken.isNullOrEmpty() -> ReadPlan(
-                    client.http.url("/Videos/${encodeURIComponent(item.id)}/stream", mapOf("Static" to "true", "MediaSourceId" to source.id)),
-                    client.streamHeaders(),
+                    client.jellyfinUrl(client.http.url("/Videos/${encodeURIComponent(item.id)}/stream", mapOf("Static" to "true", "MediaSourceId" to source.id))),
+                    client.jellyfinStreamHeaders(),
                     viaEmby = true,
                 )
                 else -> null
@@ -554,7 +557,7 @@ class SubtitleSearchSession(
 
     private suspend fun checkUpload() {
         if (uploadChecked || !online) return
-        val c = client ?: return
+        val c = client?.takeIf { !it.isJellyfin } ?: return
         val uid = c.userId ?: return
         uploadChecked = true
         canUpload = try {

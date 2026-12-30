@@ -88,7 +88,8 @@ internal fun PhoneBleed(
 
     val drawnW = if (upright) minOf(box.width, POSTER_MOST) else if (art.backdrop != null) box.height * WIDE_ASPECT else box.height * PressSpec.POSTER_IN_WIDE * POSTER_ASPECT
     val url = (if (upright) art.poster else art.backdrop ?: art.poster)?.let { ImageSizing.hero(it, drawnW.toInt()) }
-    val bmp = rememberImage(url, keepPrevious = true)
+
+    val bmp = rememberImage(url, keepPrevious = true, priority = if (look == PlateLook.Cover) com.gugugaga.app.data.ImagePriority.FirstScreen else com.gugugaga.app.data.ImagePriority.Visible)
     val cf = rememberCrossfade(bmp, clearOnNull = true)
     val current = cf.current
     if (onImage != null && current != null) LaunchedEffect(current) { onImage(current) }
@@ -102,7 +103,7 @@ internal fun PhoneBleed(
     val soft = rememberArrival(now?.edge, PressSpec.SHARPEN_MS, 0L)
     val full = Rect(Offset.Zero, box)
 
-    fun spot(size: Size): Rect = now?.let { if (seed == null) it.rect(size) else lerpRect(full, it.rect(size), over.value) } ?: full
+    fun spot(size: Size): Rect = bleedSpot(full, now?.rect(size), if (seed == null) 1f else over.value)
     val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     if (issue != null) {
         SideEffect {
@@ -147,6 +148,16 @@ internal fun PhoneBleed(
 }
 
 
+
+
+
+
+internal fun bleedSpot(full: Rect, own: Rect?, arrived: Float): Rect = if (own == null || own == full) full else lerpRect(full, own, arrived)
+
+
 private const val POSTER_MOST = 1280f
 private const val WIDE_ASPECT = 16f / 9f
+
+
+internal fun bleedUrl(backdrop: String, heightPx: Int): String = ImageSizing.hero(backdrop, (heightPx * WIDE_ASPECT).toInt())
 private const val POSTER_ASPECT = 2f / 3f

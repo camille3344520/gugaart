@@ -5,6 +5,9 @@ import com.gugaart.ui.components.civilFromEpochDay
 import com.gugaart.ui.data.Kind
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.data.Title
+import com.gugaart.ui.data.publicOnly
+import com.gugaart.ui.data.publicTotal
+import com.gugaart.ui.data.roomFor
 import com.gugaart.ui.data.titleOf
 import com.gugugaga.core.EmbyClient
 import com.gugugaga.core.ItemsRequestOptions
@@ -44,7 +47,9 @@ data class DiscoverData(
     val total: Int,
 
     val ranks: Map<String, Int> = emptyMap(),
-) {
+) : com.gugaart.ui.data.HoldsTitles {
+    override fun without(hidden: (Title) -> Boolean): DiscoverData = copy(top = top.filterNot(hidden))
+
     fun chart(c: Chart): List<Title> = top
 }
 
@@ -91,24 +96,26 @@ fun heroLine(t: Title): String =
     listOfNotNull(t.year?.toString(), t.rating?.let { "$it 分" }, if (t.kind == Kind.Series) t.count?.let { "全 ${thousands(it)} 集" } else t.runtimeSec?.let { Rules.minutes(it) }).joinToString(" · ")
 
 suspend fun loadDiscover(client: EmbyClient): DiscoverData {
-    val top = client.getItems(LibraryQuery(includeItemTypes = TYPES, recursive = true, sortBy = listOf("CommunityRating", "SortName"), sortOrder = "Descending", minCommunityRating = 0.1, limit = TOP_POOL), CARD)
+    val top = client.getItems(LibraryQuery(includeItemTypes = TYPES, recursive = true, sortBy = listOf("CommunityRating", "SortName"), sortOrder = "Descending", minCommunityRating = 0.1, limit = client.roomFor(TOP_POOL, TOP_POOL * 5)), CARD)
 
     val years = try {
-        client.getItems(
-            LibraryQuery(includeItemTypes = TYPES, recursive = true, limit = DECADE_SCAN),
-            ItemsRequestOptions(fields = listOf("ProductionYear"), enableImages = false, enableUserData = false),
-        ).items.map { it.productionYear }
+        client.publicOnly(
+            client.getItems(
+                LibraryQuery(includeItemTypes = TYPES, recursive = true, limit = DECADE_SCAN),
+                ItemsRequestOptions(fields = listOf("ProductionYear"), enableImages = false, enableUserData = false),
+            ).items,
+        ).map { it.productionYear }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
         emptyList()
     }
-    val pool = top.items.map { client.titleOf(it) }
-    return DiscoverData(pickTop(pool, CHART_SIZE, DiscoverDice.random.takeIf { DiscoverDice.live }), decadesOf(years), top.totalRecordCount, pool.withIndex().associate { (i, t) -> t.id to i + 1 })
+    val pool = client.publicOnly(top.items).take(TOP_POOL).map { client.titleOf(it) }
+    return DiscoverData(pickTop(pool, CHART_SIZE, DiscoverDice.random.takeIf { DiscoverDice.live }), decadesOf(years), client.publicTotal(top.totalRecordCount, TYPES, rated = true), pool.withIndex().associate { (i, t) -> t.id to i + 1 })
 }
 
 suspend fun loadLucky(client: EmbyClient): Title? =
-    client.getItems(LibraryQuery(includeItemTypes = TYPES, recursive = true, sortBy = listOf("Random"), limit = 1), CARD).items.firstOrNull()?.let { client.titleOf(it) }
+    client.publicOnly(client.getItems(LibraryQuery(includeItemTypes = TYPES, recursive = true, sortBy = listOf("Random"), limit = client.roomFor(1, 60)), CARD).items).firstOrNull()?.let { client.titleOf(it) }
 
 private val MONTH_DAYS = intArrayOf(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 

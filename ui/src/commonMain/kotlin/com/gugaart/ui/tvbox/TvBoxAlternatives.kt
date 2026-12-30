@@ -39,5 +39,7 @@ object TvBoxAlternatives {
 
     internal fun registered(primary: TvBoxRef): List<TvBoxRef> = alts[primary.item.routeId].orEmpty()
 
+    internal fun forget(gone: (TvBoxRef) -> Boolean) = alts.keys.forgetWorks(gone)
+
     internal fun clear() = alts.clear()
 }

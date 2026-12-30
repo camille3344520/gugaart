@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.gugaart.ui.components.BoxButton
 import com.gugaart.ui.components.Rule
+import com.gugaart.ui.components.wholeOrNone
 import com.gugaart.ui.theme.Guga
 import com.gugugaga.ds.icons.GuguIcon
 import com.gugugaga.ds.physics.pressGraphics
@@ -110,12 +111,12 @@ fun TitlePage(
                     val size = type.display * (if (title.length <= 4) 0.62f else 0.5f)
                     Row(Modifier.weight(1f).padding(start = 12.dp)) {
                         BasicText(title, Modifier.alignByBaseline().semantics { heading() }, style = Guga.song(size, FontWeight.Black, letterSpacing = 0.08.em, lineHeight = size * 1.2f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        BasicText(kicker.substringAfterLast(" · "), Modifier.alignByBaseline().padding(start = 10.dp), style = Guga.numeral(type.kicker * 1.05f, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
+                        BasicText(kicker.substringAfterLast(" · "), Modifier.alignByBaseline().wholeOrNone().padding(start = 10.dp), style = Guga.numeral(type.kicker * 1.05f, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
                     }
                 } else Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     BasicText(barTitle, style = Guga.song(type.row, FontWeight.Black, letterSpacing = 0.2.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (action != null && onAction != null) BoxButton(action, actionLabel, onAction) else Spacer(Modifier.size(48.dp))
+                if (action != null && onAction != null) BoxButton(action, actionLabel, onAction) else if (!once) Spacer(Modifier.size(48.dp))
             }
         }
     }

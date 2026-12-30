@@ -20,6 +20,7 @@ import com.gugaart.ui.tv.TvStateView
 import com.gugaart.ui.tv.resetToHome
 import com.gugaart.ui.wide.LocalWideNav
 import com.gugaart.ui.wide.WideTab
+import com.gugugaga.app.AppGraph
 import com.gugugaga.app.nav.Route
 import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.ds.theme.LocalWindowDp
@@ -36,6 +37,12 @@ internal const val FAVORITES_HINT = "在详情页收藏的影片显示在此处"
 internal fun favoriteNote(f: TvBoxFavorite): String? {
     val w = TvBoxRef.parse(f.item)?.let(TvBoxHistory::of)
     return if (w != null) tvboxSeenWords(w) else f.year?.toString()
+}
+
+
+internal fun openFavorite(g: AppGraph, f: TvBoxFavorite) {
+    TvBoxRef.parse(f.item)?.let { TvBoxDetails.rememberName(it, f.name) }
+    g.nav.navigate(Route.Item(f.item))
 }
 
 @Composable
@@ -68,7 +75,7 @@ fun TvBoxPhoneFavorites() {
         } else {
             val cardW = ((LocalWindowDp.current.width - Guga.dimens.margin * 2 - 24.dp) / 3) - 0.5.dp
             FlowRow(Modifier.padding(horizontal = Guga.dimens.margin).padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                for (f in kept) PhonePoster(f.name, f.pic, favoriteNote(f), cardW, item = f.item) { g.nav.navigate(Route.Item(f.item)) }
+                for (f in kept) PhonePoster(f.name, f.pic, favoriteNote(f), cardW, item = f.item) { openFavorite(g, f) }
             }
         }
     }

@@ -553,12 +553,12 @@ fun Modifier.deskTwinRule(ink: Color): Modifier = twinRule(ink, DeskSpec.RULE_TH
 
 
 @Composable
-fun RowScope.SectionNote(text: String, onClick: (() -> Unit)? = null) {
+fun RowScope.SectionNote(text: String, onClick: (() -> Unit)? = null, link: String? = null) {
     val colors = Guga.colors
     val hover = rememberHover()
     val press = rememberPressState()
     BasicText(
-        text,
+        com.gugaart.ui.components.linked(text, link, colors.ink),
         Modifier.alignByBaseline().then(
             if (onClick != null) Modifier.hover(hover).deskFocusRing(press).pressGraphics(press).pressable(press, label = text, onClick = onClick) else Modifier,
         ),

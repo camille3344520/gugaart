@@ -181,6 +181,15 @@ fun tvGlassBackend(perf: PerfPref, caps: GlassCaps, override: GlassBackend? = nu
     return if (caps.gles2) GlassBackend.ControlledGl else GlassBackend.Plates
 }
 
+
+
+
+
+fun phoneGlassBackend(perf: PerfPref, caps: GlassCaps, override: GlassBackend? = null): GlassBackend {
+    val best = glassBackendFor(perf, caps, override)
+    return if (override == null && best == GlassBackend.ControlledGl) GlassBackend.Plates else best
+}
+
 @OptIn(ExperimentalTime::class)
 @Composable
 private fun GugaartRoot(graph: AppGraph, windowSize: DpSize?) {
@@ -188,7 +197,7 @@ private fun GugaartRoot(graph: AppGraph, windowSize: DpSize?) {
     val settings by graph.settings.state.collectAsState()
     val ui = settings.uiSettings
     val caps = remember { platformGlassCaps() }
-    val backend = if (deps.uiMode == UiMode.Tv) tvGlassBackend(ui.perf, caps, deps.glassBackendOverride) else glassBackendFor(ui.perf, caps, deps.glassBackendOverride)
+    val backend = if (deps.uiMode == UiMode.Tv) tvGlassBackend(ui.perf, caps, deps.glassBackendOverride) else phoneGlassBackend(ui.perf, caps, deps.glassBackendOverride)
 
     LaunchedEffect(graph) {
         restoreSessionOffMain(
@@ -198,12 +207,16 @@ private fun GugaartRoot(graph: AppGraph, windowSize: DpSize?) {
         )
     }
 
+    LaunchedEffect(graph) { com.gugaart.ui.servers.repairJellyfinAddresses(graph) }
+
     LaunchedEffect(graph) { com.gugaart.ui.download.Downloads.bind(graph) }
 
     LaunchedEffect(graph) {
         com.gugaart.ui.screens.update.UpdateConsent.disableAutoDownload(graph)
         com.gugaart.ui.screens.update.UpdateConsent.load(graph.deps.local)
     }
+
+    com.gugaart.ui.screens.home.KeepHomesOfSavedAccounts(graph)
 
     val traktSession by graph.session.session.collectAsState()
     LaunchedEffect(traktSession?.serverId, traktSession?.userId) {
@@ -321,7 +334,7 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
             idle.sleep(com.gugaart.ui.idle.IdleRules.homeCheckIn(idle.idleMs()))
             val r = graph.nav.route
             if (r is Route.Play) {
-                idle.touch()
+                idle.stay()
                 continue
             }
             val atHome = r == Route.Home && wide.tab == WideTab.Home
@@ -437,7 +450,7 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
                 val door = remember { if (phone) PlayerDoor() else null }
                 door?.sync((route as? Route.Play)?.takeIf { inPlayer }, com.gugaart.ui.presswork.windowPx()) { stage.top?.print }
                 val playRoute = if (inPlayer) route as Route.Play else door?.route?.takeIf { door.lingering }
-                if (playRoute != null) DoorPlayer(door) { GugaPlayerScreen(playRoute) }
+                if (playRoute != null) DoorPlayer(door) { com.gugaart.ui.lock.PrivateGuard(playRoute.id, player = true) { GugaPlayerScreen(playRoute) } }
                 if (!inPlayer || pagesKept) PageLayer(door, inPlayer, { if (graph.nav.canGoBack) graph.nav.backOrHome() }) { CompositionLocalProvider(com.gugaart.ui.idle.LocalPageShown provides (!inPlayer && door?.lingering != true)) { GlassScene(
                     backend = sceneBackend,
 
@@ -532,6 +545,7 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
                 if (!playing && com.gugaart.tvbox.TvBoxFeature.enabled && mode == UiMode.Phone) {
                     com.gugaart.ui.tvbox.PhonePanLoginHost()
                     com.gugaart.ui.tvbox.PhoneTmdbPromptHost()
+                    com.gugaart.ui.tvbox.TvBoxPhoneManage.Host()
                     com.gugaart.ui.tvbox.TvBoxPhoneActionHost()
                     com.gugaart.ui.tvbox.TvBoxActionToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp), tv = false)
                 }
@@ -540,6 +554,8 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
 
                 if (playing && com.gugaart.tvbox.TvBoxFeature.enabled && mode == UiMode.Phone) com.gugaart.ui.tvbox.TvBoxPlayNoticeHost(Modifier.align(Alignment.TopCenter).padding(top = 56.dp), tv = false)
                 if (!playing && (session != null || tvboxIn) && mode == UiMode.Tv) com.gugaart.ui.tv.TvServerPanel.Host()
+
+                if (mode == UiMode.Tv) LaunchedEffect(playing) { if (playing) com.gugaart.ui.tv.TvServerPanel.close() }
 
                 if (!playing && mode != UiMode.Tv) SubtitleSearchPageHost()
 
@@ -553,6 +569,7 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
 
                 if (phone) SheetGhosts.Host()
 
+                com.gugaart.ui.lock.PrivateRoot(mode)
                 com.gugaart.ui.lock.AppLockHost(tv = mode == UiMode.Tv)
             }
         }
@@ -589,11 +606,12 @@ private fun PhonePage(page: IssuePage, today: Today, tvboxIn: Boolean, emby: Boo
             PhoneTab.Discover -> if (tvboxIn) com.gugaart.ui.tvbox.TvBoxPhoneLive(today) else DiscoverScreen(today)
             PhoneTab.Me -> if (tvboxIn && !emby) com.gugaart.ui.tvbox.TvBoxPhoneMe(today) else MeScreen(today)
         }
-        is Route.Library -> LibraryScreen(r.id)
+        is Route.Library -> com.gugaart.ui.lock.PrivateGuard(r.id, library = true) { LibraryScreen(r.id) }
         is Route.Search -> if (tvboxIn) com.gugaart.ui.tvbox.TvBoxPhoneSearch(r.q, today) else SearchScreen(r.q)
-        is Route.Item -> com.gugaart.ui.tvbox.TvBoxRef.parse(r.id)?.let { com.gugaart.ui.tvbox.TvBoxPhoneDetail(it, today) } ?: ItemScreen(r.id, today.day)
+        is Route.Item -> com.gugaart.ui.tvbox.TvBoxRef.parse(r.id)?.let { com.gugaart.ui.tvbox.TvBoxPhoneDetail(it, today) } ?: com.gugaart.ui.lock.PrivateGuard(r.id) { ItemScreen(r.id, today.day) }
         is Route.History -> when (r.tab) {
             "favorites" -> if (tvboxIn) com.gugaart.ui.tvbox.TvBoxPhoneFavorites() else FavsScreen()
+            com.gugaart.ui.lock.PRIVATE_TAB -> com.gugaart.ui.screens.me.PrivatePage()
             com.gugaart.ui.download.DOWNLOADS_TAB -> com.gugaart.ui.download.DownloadsScreen()
             else -> HistoryScreen()
         }

@@ -225,7 +225,7 @@ private fun LoginWelcome(model: LoginModel, saved: SavedList, signedIn: Boolean)
         maxLines = 2,
     )
     BasicText(
-        "连接 Emby 服务器，浏览和播放媒体库内容。\n封面、片单和主题色自动生成。",
+        "连接 Emby 或 Jellyfin 服务器，浏览和播放媒体库内容。\n封面、片单和主题色自动生成。",
         Modifier.padding(top = Guga.rem(2.4f)).widthIn(max = Guga.rem(DeskLoginSpec.LEAD_MAX)),
         style = Guga.song(rsp(DeskLoginSpec.LEAD), color = colors.dim, lineHeight = rsp(DeskLoginSpec.LEAD_LINE)),
     )
@@ -240,7 +240,7 @@ private fun LoginWelcome(model: LoginModel, saved: SavedList, signedIn: Boolean)
                             model.badPassword -> "密码错误，请注意区分大小写"
                             model.step == LoginStep.Login -> "登录后同步观看进度，密码不会保存"
 
-                            model.step == LoginStep.Add || first || saved.unknown -> "服务器地址可在 Emby 管理页面的地址栏中查看"
+                            model.step == LoginStep.Add || first || saved.unknown -> "服务器地址可在 Emby 或 Jellyfin 管理页面的地址栏中查看"
                             else -> "选择服务器即可登录，\n登录失效时需重新输入密码"
                         },
                         Modifier.padding(top = Guga.rem(0.6f)).then(settling),
@@ -273,7 +273,7 @@ private fun DeskServerList(model: LoginModel, saved: SavedList, flow: LoginFlow,
     if (servers.isNullOrEmpty()) {
         BasicText(
             when (saved) {
-                SavedList.None -> "请先添加 Emby 服务器"
+                SavedList.None -> "请先添加 Emby 或 Jellyfin 服务器"
                 SavedList.Failed -> "加载失败"
                 else -> "正在加载…"
             },

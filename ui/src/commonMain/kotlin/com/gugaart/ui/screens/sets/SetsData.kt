@@ -1,5 +1,7 @@
 package com.gugaart.ui.screens.sets
 
+import com.gugaart.ui.data.publicOnly
+import com.gugaart.ui.data.publicMembers
 import androidx.compose.runtime.Immutable
 import com.gugaart.ui.data.Kind
 import com.gugaart.ui.data.Title
@@ -10,14 +12,19 @@ import com.gugugaga.core.LibraryQuery
 
 
 suspend fun loadSets(client: EmbyClient, libraryId: String?): List<Title> =
-    client.getItems(
-        LibraryQuery(parentId = libraryId, includeItemTypes = listOf("BoxSet"), recursive = true, sortBy = listOf("SortName"), sortOrder = "Ascending", limit = 300),
-        ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio", "ChildCount", "Overview")),
-    ).items.map { client.titleOf(it) }
+    client.publicOnly(
+        client.getItems(
+            LibraryQuery(parentId = libraryId, includeItemTypes = listOf("BoxSet"), recursive = true, sortBy = listOf("SortName"), sortOrder = "Ascending", limit = 300),
+            ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio", "ChildCount", "Overview")),
+        ).items,
+        libraryId,
+    ).map { client.titleOf(it) }
 
 
 @Immutable
-data class SetData(val set: Title, val members: List<Title>) {
+data class SetData(val set: Title, val members: List<Title>) : com.gugaart.ui.data.HoldsTitles {
+    override fun without(hidden: (Title) -> Boolean): SetData = copy(members = members.filterNot(hidden))
+
 
     val years: String?
         get() {
@@ -62,7 +69,7 @@ suspend fun loadSet(client: EmbyClient, set: Title): SetData {
         LibraryQuery(parentId = set.id, limit = 300),
         ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio", "Overview", "Genres", "ProductionYear", "PremiereDate", "CommunityRating")),
     )
-    return SetData(set, byRelease(r.items.map { client.titleOf(it) }.filter { it.kind == Kind.Movie || it.kind == Kind.Series }))
+    return SetData(set, byRelease(client.publicMembers(set.id, r.items).map { client.titleOf(it) }.filter { it.kind == Kind.Movie || it.kind == Kind.Series }))
 }
 
 

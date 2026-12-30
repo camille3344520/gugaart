@@ -11,6 +11,7 @@ import com.gugaart.ui.presswork.issueOverprint
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
@@ -21,6 +22,7 @@ import com.gugugaga.ds.physics.rememberPressState
 import com.gugaart.ui.components.Thumb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -36,6 +38,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -100,7 +103,13 @@ import com.gugaart.ui.servers.MastheadServerLine
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.theme.coverScale
 import com.gugaart.ui.theme.feel
-import com.gugugaga.app.data.rememberImage
+import com.gugaart.ui.components.PictureSlot
+import com.gugaart.ui.components.pictureRow
+import com.gugaart.ui.components.bleedUrl
+import com.gugaart.ui.components.rememberCoverBox
+import com.gugaart.ui.components.rememberCoverPoster
+import com.gugaart.ui.data.ImageSizing
+import com.gugaart.ui.components.rememberPictureRow
 import com.gugugaga.app.nav.Route
 import com.gugugaga.app.ui.LocalGraph
 
@@ -117,6 +126,9 @@ private object HomePhoneSpec {
 
     val CARD = 158.dp
     val CARD_GAP = 12.dp
+
+    val POSTER = 128.dp
+    val POSTER_GAP = 16.dp
 }
 
 
@@ -127,7 +139,7 @@ private object HomePhoneSpec {
 
 
 @Composable
-fun HomePhone(data: HomeData, volume: Int, date: String, day: Int, offline: Boolean, onRefresh: () -> Unit, initialIssue: Int = 0, initialScroll: Int = 0) {
+fun HomePhone(data: HomeData, volume: Int, date: String, day: Int, offline: Boolean, onRefresh: () -> Unit, retry: HomeRetry = HomeRetry(false, onRefresh), initialIssue: Int = 0, initialScroll: Int = 0) {
     val graph = LocalGraph.current
     val chrome = LocalChrome.current
     val colors = Guga.colors
@@ -174,11 +186,17 @@ fun HomePhone(data: HomeData, volume: Int, date: String, day: Int, offline: Bool
     }
 
 
-    val poster = rememberImage(issue?.art?.poster, keepPrevious = true)
+    val poster = rememberCoverPoster(issue?.art?.poster, HomePhoneSpec.COVER * k)
     LaunchedEffect(poster, issue?.id) { if (poster != null || issue?.art?.poster == null) chrome.spot = poster?.spot() }
 
 
-    val inks = remember(covers) { mutableStateListOf<androidx.compose.ui.graphics.Color?>().also { l -> repeat(covers.size) { l += null } } }
+    val coverBox = rememberCoverBox(HomePhoneSpec.COVER * k)
+    val bleedPx = with(LocalDensity.current) { (HomePhoneSpec.BACKDROP * k).roundToPx() }
+    WarmNextCovers { next -> listOfNotNull(next.firstOrNull()?.art?.backdrop?.let { bleedUrl(it, bleedPx) }) + next.take(2).mapNotNull { t -> t.art.poster?.let { ImageSizing.sized(it, coverBox.width, coverBox.height) } } }
+
+
+    val mixed = remember { HashMap<String, androidx.compose.ui.graphics.Color>() }
+    val inks = remember(coverPosters) { mutableStateListOf<androidx.compose.ui.graphics.Color?>().also { l -> coverPosters.mapTo(l) { mixed[it] } } }
     val follows = com.gugaart.ui.mascot.LocalGugaPrefs.current.spotColorFollowsCover
     val roll = rememberInkRoll(inks) { flow.position }
     val still = com.gugugaga.ds.physics.LocalMotionPrefs.current.reducedMotion
@@ -193,7 +211,7 @@ fun HomePhone(data: HomeData, volume: Int, date: String, day: Int, offline: Bool
                     HomeBackdrop(issue, HomePhoneSpec.BACKDROP * k)
                     Column(Modifier.fillMaxWidth()) {
                         Spacer(Modifier.height(dimens.statusBar + 8.dp))
-                        if (offline) OfflineBar(onRetry = onRefresh)
+                        if (offline) OfflineBar(onRetry = retry.go, busy = retry.busy)
                         PhoneMasthead(volume, date)
                         CoverFlow(
                             flow,
@@ -202,7 +220,11 @@ fun HomePhone(data: HomeData, volume: Int, date: String, day: Int, offline: Bool
                             cardWidth = HomePhoneSpec.COVER * k,
                             names = coverNames,
                             issues = coverIssues,
-                            onPoster = { i, b -> if (i in inks.indices) inks[i] = b.spot() },
+                            onPoster = { i, b ->
+                                val ink = b.spot()
+                                if (i in inks.indices) inks[i] = ink
+                                coverPosters.getOrNull(i)?.let { mixed[it] = ink }
+                            },
                             onClick = { i -> covers.getOrNull(i)?.let { graph.open(it.seriesId ?: it.id) } },
 
 
@@ -238,15 +260,14 @@ fun HomePhone(data: HomeData, volume: Int, date: String, day: Int, offline: Bool
 
                             val favId = issue.seriesId ?: issue.id
                             val fav = chrome.isFavorite(favId, issue.favorite && issue.kind != Kind.Episode)
-                            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            val left = Rules.remaining(issue.progress, issue.runtimeSec)?.takeIf { issue.progress > 0f } ?: Rules.progressLabel(issue.progress, issue.runtimeSec, phone = true, played = issue.played)
+                            ActionLine(Modifier.fillMaxWidth().padding(top = 10.dp), left) {
                                 PrimaryButton(coverAction(issue), { graph.play(issue.id, issue.positionSec?.times(1000)) }, progress = issue.progress)
                                 TextLink(if (fav) "已收藏" else "收藏", {
                                     graph.toggleFavorite(chrome, favId, fav)
                                     voice.say(MascotLines.pick(if (fav) "fav.off" else "fav.on", hour = hour, seed = issue.id.hashCode() + day))
                                 })
                                 SealSlot(fav)
-                                Spacer(Modifier.weight(1f))
-                                BasicText(Rules.remaining(issue.progress, issue.runtimeSec)?.takeIf { issue.progress > 0f } ?: Rules.progressLabel(issue.progress, issue.runtimeSec, phone = true, played = issue.played), style = Guga.note(type.caption, colors.dim), maxLines = 1)
                             }
                         }
                     }
@@ -260,7 +281,8 @@ fun HomePhone(data: HomeData, volume: Int, date: String, day: Int, offline: Bool
             if (offline) com.gugaart.ui.download.DownloadsShelf(Modifier.padding(top = 26.dp))
 
             val homePrefs by com.gugaart.ui.screens.settings.rememberGugaStore().prefs.collectAsState()
-            val rows = HomeRows.shown(homePrefs, HomeRows.PHONE).filter { id -> if (id == HomeRows.RESUME) data.resume.isNotEmpty() else data.shelves.any { it.key == id } }
+            val shown = HomeRows.shown(homePrefs, HomeRows.PHONE)
+            val rows = shown.filter { id -> data.gap(id, shown) != null || if (id == HomeRows.RESUME) data.resume.isNotEmpty() else data.shelves.any { it.key == id } }
 
             if (rows.isNotEmpty()) {
                 val under = with(LocalDensity.current) { (dimens.statusBar + 8.dp).roundToPx() }
@@ -276,27 +298,41 @@ fun HomePhone(data: HomeData, volume: Int, date: String, day: Int, offline: Bool
             val noteShown = issue != null && editorNoteShown(notes.firstOrNull { it != null })
             for ((n, id) in rows.withIndex()) androidx.compose.runtime.key(id) {
                 val top = if (n == 0) 4.dp else dimens.sectionGap
+
+                val gap = data.gap(id, shown)
+                val stale = staleNote(gap, retry.busy)
                 if (id == HomeRows.RESUME) {
 
                     SectionHeader(
                         "继续观看",
                         "RESUME",
                         Modifier.padding(horizontal = dimens.margin).padding(top = top).testTag("home-resume"),
-                        trailing = "全部 ${data.resumeTotal} 条  →",
-                        onTrailing = { graph.nav.navigate(Route.History()) },
+                        trailing = if (data.resume.isEmpty()) null else stale ?: "全部 ${data.resumeTotal} 条  →",
+                        onTrailing = if (stale != null) retry.go else ({ graph.nav.navigate(Route.History()) }),
+                        link = if (stale != null) staleLink(retry.busy) else null,
                     )
                     val rail = rememberScrollState()
                     OnNewFront(remember(data.resume) { data.resume.map { it.id } }) { rail.backToStart() }
-                    Row(Modifier.padding(top = 10.dp).meltingRail(rail).padding(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(HomePhoneSpec.CARD_GAP)) {
-                        for (t in data.resume) ResumeCard(t, HomePhoneSpec.CARD) { graph.open(t.seriesId ?: t.id) }
+                    val turns = rememberPictureRow(scroll, rail, HomePhoneSpec.CARD, HomePhoneSpec.CARD_GAP, dimens.margin)
+                    if (data.resume.isEmpty() && gap != null) PhoneGap(id, gap, retry, HomePhoneSpec.CARD, HomePhoneSpec.CARD_GAP, wide = true, Modifier.padding(top = 10.dp))
+                    else Row(Modifier.padding(top = 10.dp).pictureRow(turns).meltingRail(rail).padding(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(HomePhoneSpec.CARD_GAP)) {
+                        for ((i, t) in data.resume.withIndex()) PictureSlot(turns, i) { ResumeCard(t, HomePhoneSpec.CARD) { graph.open(t.seriesId ?: t.id) } }
                     }
                 }
 
-                else data.shelves.firstOrNull { it.key == id }?.let { band ->
-                    SectionHeader("${band.name}", band.kind.english, Modifier.padding(top = top).padding(horizontal = dimens.margin).testTag("home-shelf-${band.key}"), trailing = "最近添加")
+                else {
+                    val kind = ShelfKind.entries.first { it.name.lowercase() == id }
+                    val titles = data.shelves.firstOrNull { it.kind == kind }?.titles.orEmpty()
+                    SectionHeader(
+                        kind.label, kind.english, Modifier.padding(top = top).padding(horizontal = dimens.margin).testTag("home-shelf-$id"),
+                        trailing = if (titles.isEmpty()) null else stale ?: "最近添加", onTrailing = if (stale != null) retry.go else null, link = if (stale != null) staleLink(retry.busy) else null,
+                    )
 
-                    Row(Modifier.padding(top = 16.dp).meltingRail().padding(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        for (t in band.titles) PosterCard(t, 128.dp, { graph.open(t.id) })
+                    val rail = rememberScrollState()
+                    val turns = rememberPictureRow(scroll, rail, HomePhoneSpec.POSTER, HomePhoneSpec.POSTER_GAP, dimens.margin)
+                    if (titles.isEmpty() && gap != null) PhoneGap(id, gap, retry, HomePhoneSpec.POSTER, HomePhoneSpec.POSTER_GAP, wide = false, Modifier.padding(top = 16.dp))
+                    else Row(Modifier.padding(top = 16.dp).pictureRow(turns).meltingRail(rail).padding(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(HomePhoneSpec.POSTER_GAP)) {
+                        for ((i, t) in titles.withIndex()) PictureSlot(turns, i) { PosterCard(t, HomePhoneSpec.POSTER, { graph.open(t.id) }) }
                     }
                 }
 
@@ -379,6 +415,29 @@ private fun PhoneMasthead(volume: Int, date: String) {
         Masthead(volume = "VOL. $volume", date = date, issue = volume, dateSlot = { com.gugaart.ui.screens.me.RankChip(date, it) })
 
         MastheadServerLine(Modifier.align(Alignment.BottomStart).offset(y = SERVER_LINE_DROP))
+    }
+}
+
+
+@Composable
+private fun ActionLine(modifier: Modifier, said: String, actions: @Composable RowScope.() -> Unit) {
+    val note = Guga.note(Guga.type.caption, Guga.colors.dim)
+    Layout(
+        {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp), content = actions)
+            BasicText(said, style = note, maxLines = 1)
+        },
+        modifier,
+    ) { (row, text), c ->
+        val gap = 14.dp.roundToPx()
+        val keys = row.measure(c.copy(minWidth = 0, minHeight = 0))
+        val words = text.measure(Constraints(maxWidth = c.maxWidth))
+        val beside = keys.width + gap + words.width <= c.maxWidth
+        val h = if (beside) maxOf(keys.height, words.height) else keys.height + 8.dp.roundToPx() + words.height
+        layout(c.maxWidth, h) {
+            keys.place(0, if (beside) (h - keys.height) / 2 else 0)
+            words.place(if (beside) c.maxWidth - words.width else 0, if (beside) (h - words.height) / 2 else h - words.height)
+        }
     }
 }
 

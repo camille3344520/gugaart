@@ -128,6 +128,10 @@ class GugaGestures(
     private val prefs: PlayerPrefsStore,
     private val controls: ControlsVisibility,
     private val scope: CoroutineScope,
+
+    private val seek: (Double) -> Unit,
+
+    private val toggle: () -> Unit,
     private val locked: () -> Boolean,
     private val duration: () -> Double,
 
@@ -352,7 +356,7 @@ class GugaGestures(
         step = null
         if (!controller.stillOn(aim.itemId)) return
         controller.noteUserActivity()
-        controller.seekTo(aim.targetMs)
+        seek(aim.targetMs)
         if (controls.visible) controls.bump()
     }
 
@@ -362,7 +366,7 @@ class GugaGestures(
         if (s.phase != PlayPhase.Ready || s.switching != null) return
         landStep()
         val goes = s.paused
-        controller.togglePlay()
+        toggle()
         mark = goes
         markJob?.cancel()
         markJob = scope.launch {
@@ -378,7 +382,7 @@ class GugaGestures(
 
     override fun onClick() {
         if (locked()) return
-        controller.togglePlay()
+        toggle()
     }
 
     override fun onDoubleClick() {}
@@ -405,7 +409,7 @@ class GugaGestures(
         }
         val from = seekFrom ?: return
         controller.setScrubbing(false)
-        controller.seekTo(target)
+        seek(target)
         show(EdgeHint.Seek(target, from, duration()), holdMs = SETTLE_MS)
         seekFrom = null
     }
@@ -487,7 +491,7 @@ class GugaGestures(
         val fill = GestureMath.pinchFill(ratio) ?: return
         val mode = if (fill) AspectMode.Cover else AspectMode.Contain
         if (prefs.state.value.aspect != mode) controller.setAspect(mode)
-        show(EdgeHint.Note(if (fill) "填充（裁切）" else "自适应"), holdMs = 900)
+        show(EdgeHint.Note(PictureShape.of(mode).label), holdMs = 900)
     }
 
     override fun read(): GestureStart {

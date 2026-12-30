@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
+import com.gugaart.tvbox.TvBoxConfig
 import com.gugaart.tvbox.TvBoxLiveParser
 import com.gugaart.tvbox.TvEpisode
 import com.gugaart.tvbox.TvLiveChannel
@@ -32,7 +33,9 @@ import com.gugaart.tvbox.TvLiveGroup
 import com.gugaart.tvbox.TvPlayLine
 import com.gugaart.tvbox.TvBoxProbe
 import com.gugaart.tvbox.TvVodDetail
+import com.gugaart.tvbox.asciiHeaderValue
 import com.gugaart.tvbox.decodeText
+import com.gugaart.tvbox.putHeader
 import com.gugaart.ui.Today
 import com.gugaart.ui.components.LoadingView
 import com.gugaart.ui.components.StateView
@@ -89,9 +92,33 @@ object TvBoxLives {
     private val good = HashMap<String, Int>()
 
 
+    var last: TvBoxRef? by mutableStateOf(null)
+        private set
+
+    fun opened(ref: TvBoxRef) {
+        last = ref
+    }
+
+
     internal fun clear() {
         cache.clear()
         good.clear()
+        cuts.clear()
+        cutOf = null
+        last = null
+    }
+
+
+
+
+
+    fun headersOf(ref: TvBoxRef, config: TvBoxConfig, url: String): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        for ((k, v) in headersFor(config, url)) putHeader(out, k, asciiHeaderValue(v))
+        val ua = config.lives.getOrNull(ref.site.removePrefix(LIVE_SITE).toIntOrNull() ?: -1)?.ua?.trim()
+        if (!ua.isNullOrEmpty() && out.keys.none { it.equals("User-Agent", ignoreCase = true) }) out["User-Agent"] = asciiHeaderValue(ua)
+        for ((k, v) in channelOf(ref)?.headers?.get(url).orEmpty()) putHeader(out, k, v)
+        return out
     }
 
 
@@ -121,11 +148,17 @@ object TvBoxLives {
     data class Place(val ref: TvBoxRef, val no: Int, val name: String, val group: String, val line: Int, val lines: Int)
 
 
-    private fun table(ref: TvBoxRef): List<Pair<String, TvLiveChannel>> {
-        val index = ref.site.removePrefix(LIVE_SITE).toIntOrNull() ?: return emptyList()
-        val seen = HashSet<String>()
-        return cached(ref.sub, index).orEmpty().flatMap { g -> g.channels.map { g.name to it } }.filter { seen.add(it.second.name) }
-    }
+    private fun inOrder(groups: List<TvLiveGroup>): List<Pair<String, TvLiveChannel>> = groups.flatMap { g -> g.channels.map { g.name to it } }.distinctBy { it.second.name }
+
+
+    fun numbers(groups: List<TvLiveGroup>): Map<String, Int> = inOrder(groups).withIndex().associate { (i, p) -> p.second.name to i + 1 }
+
+    private fun groupsOf(ref: TvBoxRef): List<TvLiveGroup> = ref.site.removePrefix(LIVE_SITE).toIntOrNull()?.let { cached(ref.sub, it) }.orEmpty()
+
+    private fun table(ref: TvBoxRef): List<Pair<String, TvLiveChannel>> = inOrder(groupsOf(ref))
+
+
+    private fun channelOf(ref: TvBoxRef): TvLiveChannel? = groupsOf(ref).firstNotNullOfOrNull { g -> g.channels.firstOrNull { it.name == ref.vod } }
 
 
     fun placeOf(itemId: String): Place? {
@@ -146,6 +179,12 @@ object TvBoxLives {
         val all = table(from.ref)
         if (all.isEmpty()) return from
         return place(from.ref, all, (from.no - 1 + by).mod(all.size), 0)
+    }
+
+
+    fun byNumber(from: Place, no: Int): Place? {
+        val all = table(from.ref)
+        return if (no in 1..all.size) place(from.ref, all, no - 1, 0) else null
     }
 
 
@@ -174,9 +213,7 @@ object TvBoxLives {
 
 
     fun detailOf(ref: TvBoxRef): TvVodDetail? {
-        val index = ref.site.removePrefix(LIVE_SITE).toIntOrNull() ?: return null
-        val groups = cached(ref.sub, index) ?: return null
-        val ch = groups.asSequence().flatMap { it.channels.asSequence() }.firstOrNull { it.name == ref.vod } ?: return null
+        val ch = channelOf(ref) ?: return null
         return TvVodDetail(
             siteKey = ref.site, id = ref.vod, name = ch.name, pic = ch.logo, typeName = "直播", year = null, area = null, actor = null,
             director = null, content = null, remarks = null,

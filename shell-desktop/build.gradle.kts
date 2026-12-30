@@ -312,7 +312,7 @@ compose.desktop {
                     extraKeysRawXml = listOf(
                         "CFBundleDisplayName" to "<string>咕咕嘎嘎</string>",
 
-                        "NSLocalNetworkUsageDescription" to "<string>用于连接局域网中的 Emby 服务器，以及发现可投屏的电视。</string>",
+                        "NSLocalNetworkUsageDescription" to "<string>用于连接局域网中的媒体服务器，以及发现可投屏的电视。</string>",
 
                         "NSRequiresAquaSystemAppearance" to "<false/>",
                     ).joinToString("\n") { (k, v) -> "  <key>$k</key>\n  $v" }

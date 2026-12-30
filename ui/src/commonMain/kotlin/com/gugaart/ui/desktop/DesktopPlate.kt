@@ -50,7 +50,7 @@ object DeskPlates {
 
 @Composable
 fun DeskPlate(url: String?, width: Dp, height: Dp, spec: FrostSpec, modifier: Modifier = Modifier, plates: FrostPlates = remember { FrostPlates() }) {
-    val got = rememberImageWithSource(remember(url) { listOfNotNull(url) })
+    val got = rememberImageWithSource(remember(url) { listOfNotNull(url) }, com.gugugaga.app.data.ImagePriority.FirstScreen)
     val image = got?.second?.takeIf { url != null }
     val paper = Guga.colors.paper
     val density = LocalDensity.current

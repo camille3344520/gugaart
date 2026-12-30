@@ -150,7 +150,7 @@ fun TvDiscoverScreen(today: Today) {
             TvPageHeader("发现", today = today)
             when {
                 data != null -> TvStateView("tv-discover-empty", "捧白纸", "服务器暂无内容", null)
-                load.error != null -> TvStateView("tv-discover-error", if (load.error!!.contains("网络")) "拔掉的电源插头" else "摊手", load.error!!, null, action = "重试", onAction = load::retry)
+                load.error != null -> TvErrorState("tv-discover-error", if (load.error!!.contains("网络")) "拔掉的电源插头" else "摊手", load.error!!, load::retry)
                 load.showSkeleton -> TvStateView("tv-discover-loading", "摆稿纸", "正在加载", MascotLines.pick("wall.loading", hour = LocalHour.current, seed = today.day))
             }
         }

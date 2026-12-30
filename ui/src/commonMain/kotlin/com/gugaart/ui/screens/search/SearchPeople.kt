@@ -1,5 +1,8 @@
 package com.gugaart.ui.screens.search
 
+import com.gugaart.ui.data.publicOnly
+import com.gugaart.ui.data.roomFor
+import com.gugaart.ui.data.peopleListed
 import androidx.compose.runtime.Immutable
 import com.gugaart.ui.data.Person
 import com.gugaart.ui.data.Pinyin
@@ -37,7 +40,7 @@ suspend fun loadPeopleIndex(client: EmbyClient): List<Person> = SearchIndexStore
 
 
 suspend fun loadPeopleIndexDirect(client: EmbyClient): List<Person> =
-    client.getPersons(NamedListOptions(limit = PEOPLE_MAX, sortBy = "SortName", sortOrder = "Ascending")).items
+    (if (!client.peopleListed()) emptyList() else client.getPersons(NamedListOptions(limit = PEOPLE_MAX, sortBy = "SortName", sortOrder = "Ascending")).items)
         .filter { !it.name.isNullOrBlank() }
         .map { Person(it.id, it.name.orEmpty(), photo = client.personImage(it.id, it.imageTags["Primary"], ImageUrlOptions(maxWidth = 360))) }
 
@@ -64,7 +67,9 @@ fun peopleFirst(query: String, titles: List<TitleHit>, people: List<PersonHit>):
 
 
 suspend fun loadPersonWorks(client: EmbyClient, personId: String, limit: Int = 40): List<Title> =
-    client.getItems(
-        LibraryQuery(personIds = listOf(personId), includeItemTypes = listOf("Movie", "Series"), recursive = true, sortBy = listOf("ProductionYear", "SortName"), sortOrder = "Descending", limit = limit),
-        ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio", "Genres", "Overview", "CommunityRating")),
-    ).items.map { client.titleOf(it) }
+    client.publicOnly(
+        client.getItems(
+            LibraryQuery(personIds = listOf(personId), includeItemTypes = listOf("Movie", "Series"), recursive = true, sortBy = listOf("ProductionYear", "SortName"), sortOrder = "Descending", limit = client.roomFor(limit, limit * 3)),
+            ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio", "Genres", "Overview", "CommunityRating")),
+        ).items,
+    ).take(limit).map { client.titleOf(it) }

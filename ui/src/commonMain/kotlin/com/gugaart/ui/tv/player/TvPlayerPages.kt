@@ -67,6 +67,7 @@ import com.gugaart.ui.mascot.MascotPose
 import com.gugaart.ui.player.PLAY_ERROR_TITLE
 import com.gugaart.ui.player.PlaySession
 import com.gugaart.ui.player.PlayWait
+import com.gugaart.ui.player.ReopeningPicture
 import com.gugaart.ui.player.nextPictureCaption
 import com.gugaart.ui.player.panNotSignedIn
 import com.gugaart.ui.player.plainWords
@@ -175,13 +176,17 @@ internal fun TvPlayerNext(play: PlaySession, snap: PlayerSnapshot, art: Art, liv
 
     val behind = remember(face, wide != null) { if (wide != null) setOfNotNull(face.backdrop) else setOfNotNull(face.backdrop, face.poster) }
     val picture = rememberNextPicture(snap, face, behind)
-    val groups = LocalTvGroups.current
-    groups.edge = { _, _ -> TvGroups.STAY }
+    val similar = if (live) emptyList() else com.gugaart.ui.player.rememberEndedSimilar(snap)
     LaunchedEffect(next?.id, live) { g.focus.awaitRequest("next-play") }
 
-    val sleepEnded = !live && play.sleepEnded
+    val sleepEnded = if (live) false else com.gugaart.ui.player.rememberSleepEnded(play)
     androidx.compose.runtime.DisposableEffect(play, live) { onDispose { if (!live) play.clearSleepEnded() } }
+    val again: @Composable () -> Unit = {
+        val go = { play.play() }
+        TvActionButton("next-again", com.gugaart.ui.player.replayLabel(play), go, Modifier.playKey(go), icon = GuguIcon.RotateCcw)
+    }
     Box(Modifier.fillMaxSize().testTag(if (live) "tv-player-next-live" else "tv-player-ended")) {
+        ReopeningPicture(play)
         Canvas(Modifier.fillMaxSize().liveHole(live).testTag(if (wide != null) "tv-next-wide" else if (rim != null) "tv-next-stand" else "tv-next-bare")) {
             val p = colors.paper
             drawRect(p)
@@ -233,7 +238,7 @@ internal fun TvPlayerNext(play: PlaySession, snap: PlayerSnapshot, art: Art, liv
                 if (lead.isNotEmpty()) BasicText(lead, Modifier.padding(top = 20.dp).width(980.dp).testTag("tv-next-lead"), style = Guga.song(28.sp, FontWeight.SemiBold, lineHeight = 43.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
 
                 val left = if (live) com.gugaart.ui.player.rememberNextCountdown(play, snap, { play.controller.clock.value.positionMs }, duration) else null
-                val keys = listOfNotNull("next-play", "next-cancel".takeIf { live }, "next-exit")
+                val keys = listOfNotNull("next-play", "next-cancel".takeIf { live }, "next-exit", "next-again".takeIf { !live && !asking })
                 TvGroup("next", keys, default = "next-play")
                 Row(Modifier.padding(top = NEXT_AIR), horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
                     if (asking) {
@@ -248,17 +253,22 @@ internal fun TvPlayerNext(play: PlaySession, snap: PlayerSnapshot, art: Art, liv
                         TvActionButton("next-play", com.gugaart.ui.player.nextButtonLabel(left), go, Modifier.playKey(go), icon = GuguIcon.Play, primary = true, default = true)
                         if (live) TvActionButton("next-cancel", "取消", onStay)
                         TvActionButton("next-exit", "返回详情", play.exit, icon = GuguIcon.ChevronLeft)
+                        if (!live) again()
                     }
                 }
             } else {
                 BasicText(if (sleepEnded) com.gugaart.ui.player.SLEEP_ENDED_LINE else com.gugaart.ui.player.endedKicker(snap.item?.seriesName), style = Guga.song(24.sp, FontWeight.Bold, colors.spot, letterSpacing = 0.16.em), maxLines = 1)
                 BasicText(snap.item?.let { com.gugaart.ui.player.episodeLines(it.indexNumber, it.name).title } ?: snap.title, Modifier.padding(top = 14.dp, bottom = NEXT_AIR).testTag("tv-next-title"), style = Guga.song(88.sp, FontWeight.Black, lineHeight = 101.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                TvGroup("next", listOf("next-play"), default = "next-play")
-                TvActionButton("next-play", "返回详情", play.exit, icon = GuguIcon.ChevronLeft, default = true)
+                TvGroup("next", listOf("next-play", "next-again"), default = "next-play")
+                Row(horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
+                    TvActionButton("next-play", "返回详情", play.exit, icon = GuguIcon.ChevronLeft, default = true)
+                    again()
+                }
             }
 
-            MascotPose("G13", 110.dp, Modifier.padding(top = NEXT_AIR), label = "鼓掌")
+            MascotPose("G13", 110.dp, Modifier.padding(top = if (similar.isEmpty()) NEXT_AIR else TvEndedSimilarSpec.HER_AIR), label = "鼓掌")
         }
+        if (similar.isNotEmpty()) TvEndedSimilar(similar, beside = stands, Modifier.align(Alignment.BottomStart).padding(start = TvSpec.LEFT, bottom = TvEndedSimilarSpec.BOTTOM))
     }
 }
 

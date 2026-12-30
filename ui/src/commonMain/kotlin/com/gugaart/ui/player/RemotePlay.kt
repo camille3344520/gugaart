@@ -56,7 +56,7 @@ object RemotePlay {
     internal fun take(homeItemId: String): RemoteHandoff? = pending?.takeIf { it.homeItemId == homeItemId }.also { if (it != null) pending = null }
 
 
-    internal fun playerClientOf(c: EmbyClient): PlayerClient = SubtitleAwareClient(EmbyPlayerClient(c))
+    internal fun playerClientOf(c: EmbyClient): PlayerClient = SubtitleAwareClient(JellyfinPlayerClient(EmbyPlayerClient(c), c))
 
 
 

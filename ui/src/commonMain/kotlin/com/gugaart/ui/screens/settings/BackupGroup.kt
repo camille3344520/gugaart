@@ -65,7 +65,7 @@ internal fun BackupGroup(startOpen: Boolean = false) {
 
     val saved = c.webdav
     var open by remember { mutableStateOf(startOpen) }
-    SettingRow("WebDAV", note = "设置、弹幕服务器、Emby 地址", tag = "backup-dav", onClick = { open = !open }) { ValueChevron(if (saved.complete) "已配置" else "未配置", open) }
+    SettingRow("WebDAV", note = "设置、弹幕服务器、媒体服务器地址", tag = "backup-dav", onClick = { open = !open }) { ValueChevron(if (saved.complete) "已配置" else "未配置", open) }
     AnimatedVisibility(open, enter = unfoldIn(), exit = unfoldOut()) {
         Column(
             Modifier.fillMaxWidth()
@@ -93,7 +93,7 @@ private fun WebDavRows(c: BackupController) {
     val colors = Guga.colors
     val saved = c.webdav
     BasicText(
-        "备份文件为所填目录下的 gugaart-backup.json，包含设置、弹幕服务器地址和令牌、TMDB 令牌、Emby 地址和用户名",
+        "备份至所填目录下的 gugaart-backup.json，包含设置、弹幕服务器地址和令牌、TMDB 令牌、媒体服务器地址和用户名",
         Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp),
         style = Guga.note(Guga.type.caption, colors.dim),
         maxLines = 4,

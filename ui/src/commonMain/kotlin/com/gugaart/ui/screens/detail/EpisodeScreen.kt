@@ -120,9 +120,7 @@ fun mediaRows(source: MediaSourceInfo?, tracks: Boolean = true): List<MediaRow> 
     val video = v?.let {
         listOfNotNull(specLine(source)?.substringBefore(" · "), it.codec?.uppercase(), it.videoRange?.trim()?.takeIf { r -> r.isNotEmpty() && r != "SDR" }, fps(it.realFrameRate ?: it.averageFrameRate)).joinToString(" · ")
     }
-    fun names(type: String) = streams.filter { it.type == type }.map { s ->
-        com.gugaart.ui.data.trackName(s).line
-    }
+    fun names(type: String) = com.gugaart.ui.data.trackNames(streams.filter { it.type == type }).map { it.line }
     val file = listOfNotNull(source.container?.lowercase()?.takeIf { it.isNotEmpty() }, sizeText(source.size)).joinToString(" · ")
     return listOfNotNull(
         video?.takeIf { it.isNotEmpty() }?.let { MediaRow("视频", it) },

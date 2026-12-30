@@ -32,6 +32,9 @@ internal object TvTitlePeekCache {
 
     private val map = LinkedHashMap<String, Title>()
 
+
+    fun forget() = map.clear()
+
     fun putAll(account: String?, items: List<Title>) {
         if (account == null || items.isEmpty()) return
         for (t in items) {

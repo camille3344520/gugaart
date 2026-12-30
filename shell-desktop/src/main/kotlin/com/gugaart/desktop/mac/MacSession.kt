@@ -24,12 +24,15 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.gugaart.desktop.AppIcon
 import com.gugaart.desktop.backupFileHost
+import com.gugaart.desktop.fileDrop
 import com.gugaart.desktop.fontImportHost
 import com.gugaart.desktop.upstream.WindowStateStore
 import com.gugaart.desktop.upstream.installDesktopCrashGuard
 import com.gugaart.ui.GugaartApp
 import com.gugaart.ui.backup.LocalBackupFiles
 import com.gugaart.ui.data.LocalFontImport
+import com.gugaart.ui.data.publicOnly
+import com.gugaart.ui.data.roomFor
 import com.gugaart.ui.desktop.DesktopHost
 import com.gugaart.ui.desktop.LocalDesktopHost
 import com.gugaart.ui.desktop.ModifierGlyph
@@ -139,7 +142,7 @@ internal class MacSession private constructor(val options: MacOptions) {
         artworkUrl = { snap ->
             val item = snap.item
             val client = graph.session.session.value?.client
-            if (item == null || client == null) null
+            if (item == null || client == null || com.gugaart.ui.player.PrivatePlay.covers(snap)) null
             else client.itemImage(item, com.gugugaga.core.ImageKind.Poster, com.gugugaga.core.ImageUrlOptions(maxWidth = 600, format = com.gugugaga.core.ImageFormat.Jpg))
         },
         fetch = com.gugugaga.app.data.HttpFetcher()::fetch,
@@ -314,9 +317,10 @@ internal class MacSession private constructor(val options: MacOptions) {
                     LocalFontImport provides fontImportHost(options.dataDir),
                     com.gugaart.ui.lock.LocalBiometric provides remember { MacBiometric.host() },
                     LocalBackupFiles provides backupFileHost(),
+                    com.gugaart.ui.desktop.LocalFileDrop provides ::fileDrop,
 
                     com.gugaart.ui.player.LocalPlaySessionSink provides {
-                        nowPlaying.attach(it.controller, it::play, it::togglePlay, it::seekTo)
+                        nowPlaying.attach(it.controller, it::play, it::togglePlay, it::seekTo, it::pause, it::next, it::prev, it.haltedNow)
                         accept?.onController(it.controller)
                         perfController = it.controller
 
@@ -429,7 +433,7 @@ internal class MacSession private constructor(val options: MacOptions) {
     private fun refreshDockMenu() {
         scope.launch {
             val resume = runCatching {
-                graph.session.session.value?.client?.getResume(limit = 3)?.items.orEmpty()
+                graph.session.session.value?.client?.let { c -> c.publicOnly(c.getResume(limit = c.roomFor(3, 30)).items).take(3) }.orEmpty()
             }.getOrNull().orEmpty()
             val reprintReady = com.gugaart.ui.desktop.DesktopCommandSink.reprintReady?.invoke() == true
             val entries = dockMenuItems(resumeTitlesOf(resume), reprintReady)

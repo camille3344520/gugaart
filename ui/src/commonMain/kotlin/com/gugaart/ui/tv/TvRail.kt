@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.gugaart.ui.screens.home.ExitHint
+import com.gugaart.ui.servers.namelessServer
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.wide.LocalWideNav
 import com.gugaart.ui.wide.WideNav
@@ -48,8 +49,6 @@ import com.gugugaga.app.nav.ExitConfirm
 import com.gugugaga.app.nav.Route
 import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.ds.focus.FocusZoneScope
-import com.gugugaga.ds.focus.ZoneRestore
-import com.gugugaga.ds.focus.focusZone
 import com.gugugaga.ds.glass.MaterialName
 import com.gugugaga.ds.glass.glass
 import com.gugugaga.ds.icons.GuguIcon
@@ -163,7 +162,7 @@ fun TvChrome(route: Route, modifier: Modifier = Modifier) {
                     Modifier
                         .then(if (open) Modifier.size(TvSpec.RAIL_OPEN_WIDTH, TvSpec.RAIL_OPEN_HEIGHT) else Modifier.width(TvSpec.RAIL_WIDTH))
                         .glass(if (open) MaterialName.Panel else MaterialName.Bar, if (open) TvRailSpec.OPEN_RADIUS else TvRailSpec.RADIUS)
-                        .focusZone(TV_RAIL_ZONE, ZoneRestore.Nearest, trap = true, trapActive = { nav.railOpen })
+                        .tvTrap(TV_RAIL_ZONE) { nav.railOpen }
                         .padding(vertical = if (open) TvRailSpec.OPEN_PAD_V else TvRailSpec.PAD, horizontal = if (open) TvRailSpec.OPEN_PAD_H else TvRailSpec.PAD)
                         .testTag(if (open) "tv-rail-open" else "tv-rail"),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -236,7 +235,7 @@ fun TvChrome(route: Route, modifier: Modifier = Modifier) {
                                 if (s != null) {
                                     BasicText("账号 · ${s.userName}", Modifier.weight(1f, fill = false), style = foot, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Spacer(Modifier.weight(0.01f))
-                                    BasicText(s.serverName.ifBlank { "Emby 服务器" }, Modifier.weight(1f, fill = false), style = foot, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    BasicText(s.serverName.ifBlank { s.client.namelessServer() }, Modifier.weight(1f, fill = false), style = foot, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }

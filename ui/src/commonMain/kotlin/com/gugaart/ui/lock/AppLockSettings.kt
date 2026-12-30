@@ -26,9 +26,9 @@ fun AppLockGroup() {
     val bio = LocalBiometric.current?.takeIf { it.available() }
     SettingGroup("应用锁", "APP LOCK")
     SettingRow("应用锁", note = "启动时或离开一段时间后需输入 4 位密码", tag = "set-appLock") {
-        OnOff(prefs.appLock, { on -> AppLock.begin(if (on) LockTask.Set else LockTask.Disable) })
+        OnOff(prefs.appLock, ::toggleAppLock)
     }
-    if (!prefs.appLock) return
+    if (!prefs.appLock) return PrivateRows(false)
     SettingRow("自动锁定时间", tag = "set-appLockAfter") {
         Segmented(AppLock.AFTER_STEPS.map { it to AppLock.afterLabel(it) }, prefs.appLockAfterMin, { v -> store.update { it.copy(appLockAfterMin = v) } })
     }
@@ -38,12 +38,13 @@ fun AppLockGroup() {
         }
     }
     SettingRow("修改密码", tag = "set-appLockChange", onClick = { AppLock.begin(LockTask.Change) }) { ValueChevron(null) }
+    PrivateRows(true)
 }
 
 
 fun tvAppLockRows(prefs: GugaPrefs, store: GugaSettingsStore): List<TvSetting> = listOf(
     TvHead("应用锁", "APP LOCK"),
-    TvToggle("appLock", "应用锁", "启动时或离开一段时间后需输入 4 位密码", prefs.appLock) { on -> AppLock.begin(if (on) LockTask.Set else LockTask.Disable) },
+    TvToggle("appLock", "应用锁", "启动时或离开一段时间后需输入 4 位密码", prefs.appLock, ::toggleAppLock),
 ) + if (!prefs.appLock) emptyList() else listOf(
     TvChoice(
         "appLockAfter", "自动锁定时间", null, AppLock.afterLabel(prefs.appLockAfterMin),

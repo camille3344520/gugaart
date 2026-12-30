@@ -130,7 +130,7 @@ data class RestoreSummary(val sections: Int, val serversAdded: Int, val serversK
         add("设置已恢复")
         if (danmakuServers > 0) add("弹幕服务器 $danmakuServers 台")
         if (tmdb) add("TMDB 令牌")
-        if (serversAdded > 0) add("新增 $serversAdded 台 Emby 服务器 · 需重新登录")
+        if (serversAdded > 0) add("新增 $serversAdded 台媒体服务器 · 需重新登录")
         if (serversKept > 0) add("$serversKept 台已存在")
     }.joinToString(" · ")
 }

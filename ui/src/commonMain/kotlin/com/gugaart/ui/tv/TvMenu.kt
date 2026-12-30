@@ -1,5 +1,6 @@
 package com.gugaart.ui.tv
 
+import com.gugaart.ui.screens.canHideFromResume
 import com.gugaart.ui.screens.hideFromResume
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -53,8 +54,6 @@ import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.wide.LocalWideNav
 import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.ds.focus.FocusZoneScope
-import com.gugugaga.ds.focus.ZoneRestore
-import com.gugugaga.ds.focus.focusZone
 import com.gugugaga.ds.icons.GuguIcon
 import com.gugugaga.ds.icons.Icon
 import com.gugugaga.ds.physics.PressState
@@ -160,11 +159,18 @@ object TvLongPressMenu {
         var stage by remember(t) { mutableStateOf("menu") }
         var status by remember(t) { mutableStateOf<String?>(null) }
         var busy by remember(t) { mutableStateOf(false) }
-        var wasDel by remember(t) { mutableStateOf(false) }
+        var from by remember(t) { mutableStateOf<String?>(null) }
+
+        val secret = if (only != null) null else com.gugaart.ui.lock.rememberPrivateMenu(t)
+        LaunchedEffect(secret?.asking != null) { if (secret?.asking != null) stage = "private" else if (stage == "private") stage = "menu" }
 
         LaunchedEffect(t, stage) {
-            if (stage == "del") wasDel = true else if (!wasDel) return@LaunchedEffect
-            val key = if (stage == "del") "$TV_MENU_ZONE/del-cancel" else "$TV_MENU_ZONE/delete"
+            if (stage != "menu") from = stage else if (from == null) return@LaunchedEffect
+            val key = when {
+                stage == "del" -> "$TV_MENU_ZONE/del-cancel"
+                stage == "private" -> "$TV_MENU_ZONE/private-here"
+                else -> if (from == "del") "$TV_MENU_ZONE/delete" else "$TV_MENU_ZONE/private"
+            }
             repeat(30) {
                 if (g.focus.request(key)) return@LaunchedEffect
                 delay(16)
@@ -173,7 +179,7 @@ object TvLongPressMenu {
         val own = remember(t) { only }
         val manage = own == null && ItemManage.canManage() && t.kind != Kind.Person
         TvModal()
-        TvBack { if (stage == "del" && !busy) stage = "menu" else if (!busy) close() }
+        TvBack { if (stage == "private") secret?.back() else if (stage == "del" && !busy) stage = "menu" else if (!busy) close() }
         val favId = if (t.kind == Kind.Episode) t.seriesId ?: t.id else t.id
         val fav = chrome.isFavorite(favId, t.favorite && t.kind != Kind.Episode)
         val played = chrome.isPlayed(t.id, t.played)
@@ -190,8 +196,9 @@ object TvLongPressMenu {
                 add(TvMenuAction("fav", if (fav) "取消收藏" else "收藏", GuguIcon.Heart, stay = true) { g.toggleFavorite(chrome, favId, fav) })
                 if (t.kind != Kind.BoxSet) add(TvMenuAction("played", if (played) "标记未看" else "标记已看", GuguIcon.Check, stay = true) { g.togglePlayed(chrome, t.id, played) })
 
-                if (playable && t.progress > 0f && !played) add(TvMenuAction("hide-resume", "从继续观看移除", GuguIcon.X) { g.hideFromResume(chrome, t.id) })
+                if (playable && t.progress > 0f && !played && g.canHideFromResume()) add(TvMenuAction("hide-resume", "从继续观看移除", GuguIcon.X) { g.hideFromResume(chrome, t.id) })
             }
+            if (secret != null) add(TvMenuAction("private", secret.label, GuguIcon.Lock, closes = false) { secret.press { onSkipRestore(); close(); g.scope.launch { delay(120); tvRescueFocus(g, tv) } } })
             addAll(more)
             if (manage) {
                 add(TvMenuAction("refresh", "刷新元数据", GuguIcon.RefreshCw, closes = false) {
@@ -205,7 +212,12 @@ object TvLongPressMenu {
                 add(TvMenuAction("delete", "删除…", GuguIcon.Trash, closes = false, danger = true) { status = null; stage = "del" })
             }
         }.let { menu ->
-            if (stage != "del") menu else listOf(
+            val done = { onSkipRestore(); close(); g.scope.launch { delay(120); tvRescueFocus(g, tv) }; Unit }
+            if (stage == "private" && secret != null) listOf(
+                TvMenuAction("private-here", com.gugaart.ui.lock.PrivateCopy.HERE, GuguIcon.Lock, closes = false) { secret.hide(false, done) },
+                TvMenuAction("private-all", com.gugaart.ui.lock.PrivateCopy.EVERYWHERE, GuguIcon.Lock, closes = false) { secret.hide(true, done) },
+                TvMenuAction("private-back", "取消", GuguIcon.X, closes = false) { secret.back() },
+            ) else if (stage != "del") menu else listOf(
                 TvMenuAction("del-cancel", "取消", GuguIcon.X, closes = false) { if (!busy) stage = "menu" },
                 TvMenuAction("del-confirm", if (busy) "正在删除…" else "删除文件", GuguIcon.Trash, closes = false, danger = true) {
                     if (!busy) {
@@ -266,7 +278,7 @@ object TvLongPressMenu {
                             val a = 12.dp.toPx()
                             drawPath(Path().apply { moveTo(0f, 60.dp.toPx()); lineTo(-a, 60.dp.toPx() + a); lineTo(0f, 60.dp.toPx() + 2 * a); close() }, colors.seal)
                         }
-                        .focusZone(TV_MENU_ZONE, ZoneRestore.Nearest, trap = true, trapActive = { target != null })
+                        .tvTrap(TV_MENU_ZONE) { target != null }
                         .padding(start = 26.dp + TvMenuSpec.EDGE, end = 26.dp, top = 24.dp, bottom = 14.dp)
                         .testTag("tv-menu"),
                 ) {
@@ -280,6 +292,7 @@ object TvLongPressMenu {
                         overflow = TextOverflow.Ellipsis,
                     )
                     Box(Modifier.padding(top = 14.dp, bottom = 4.dp).fillMaxWidth().height(2.dp).background(colors.onInk))
+                    if (stage == "private") BasicText(com.gugaart.ui.lock.PrivateCopy.ASK, Modifier.padding(top = 12.dp, bottom = 20.dp), style = Guga.song(27.sp, FontWeight.Black, colors.onInk), maxLines = 1)
                     if (stage == "del") {
                         BasicText("确定删除？", Modifier.padding(top = 12.dp), style = Guga.song(27.sp, FontWeight.Black, TvMenuSpec.LABEL), maxLines = 1)
                         BasicText("将从服务器删除媒体文件，且无法恢复", Modifier.padding(top = 6.dp, bottom = 10.dp).testTag("tv-menu-del-note"), style = Guga.song(22.sp, color = colors.onInk.copy(alpha = 0.8f)), maxLines = 2)

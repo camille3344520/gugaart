@@ -58,6 +58,8 @@ data class DownloadEntry(
 
     val positionTicks: Long? = null,
     val itemJson: String = "",
+
+    val private: Boolean = false,
 ) {
 
     val fraction: Float get() = if (total > 0) (done.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
@@ -82,6 +84,9 @@ data class DownloadEntry(
     val fullName: String
         get() = if (kind == "Episode" && episodeNo != null) "${seriesName ?: name} 第 $episodeNo 集" else displayName
 
+
+    val shownName: String get() = if (private) PRIVATE_NAME else displayName
+
     fun encode(): JsonObject = buildJsonObject {
         put("key", key)
         put("serverId", serverId)
@@ -102,6 +107,7 @@ data class DownloadEntry(
         put("addedAt", addedAt)
         positionTicks?.let { put("positionTicks", it) }
         put("item", itemJson)
+        if (private) put("private", true)
     }
 
     companion object {
@@ -135,10 +141,14 @@ data class DownloadEntry(
                 addedAt = l("addedAt") ?: 0,
                 positionTicks = l("positionTicks"),
                 itemJson = s("item") ?: "",
+                private = (o["private"] as? JsonPrimitive)?.content == "true",
             )
         }
     }
 }
+
+
+const val PRIVATE_NAME = "私密内容"
 
 
 fun fileNameFor(key: String, container: String?): String {

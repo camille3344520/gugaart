@@ -70,7 +70,7 @@ fun rememberWatchStats(): WatchStats? {
     val session by g.session.session.collectAsState()
     val s = session ?: return null
     val account = RankStore.accountOf(s.serverId, s.userId)
-    LaunchedEffect(account) {
+    LaunchedEffect(account, com.gugaart.ui.data.Privacy.stamp()) {
         if (RankBoard.factsFor == account) return@LaunchedEffect
         try {
             val facts = withContext(Dispatchers.Default) { loadWatchFacts(s.client, ::localUtcOffsetMs) }

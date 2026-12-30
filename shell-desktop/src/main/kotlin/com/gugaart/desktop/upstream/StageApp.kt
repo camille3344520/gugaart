@@ -7,6 +7,7 @@
 
 
 
+
 package com.gugaart.desktop.upstream
 
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -289,6 +290,8 @@ class StageSession private constructor(val options: StageOptions) {
             "--vd-lavc-threads=0",
 
             "--force-media-title=咕咕嘎嘎",
+
+            "--media-controls=no",
         ),
     )
     val vlc = VlcHost(
@@ -305,6 +308,9 @@ class StageSession private constructor(val options: StageOptions) {
 
         graph.log.sink = { level, message -> println("GuguPlayer [$level] $message") }
     }
+
+
+    private val nowPlaying = com.gugaart.desktop.win.WindowsNowPlaying(graph) { stage?.frame }
     private val windowState = WindowStateStore(File(options.dataDir, "window-state.properties"))
     @Volatile private var quitting = false
     private var minimum: com.gugaart.desktop.StageMinimum? = null
@@ -315,7 +321,7 @@ class StageSession private constructor(val options: StageOptions) {
 
 
         val s = VideoStage(graph.deps.productName, NEUTRAL_DARK, bounds, alwaysOnTop = options.alwaysOnTop, onKey = { e -> com.gugugaga.app.player.PlayerKeyRouter.dispatch(e) }, onCloseRequest = ::quit) { st ->
-            StageContent(st, graph, controls, mpv, { minimum?.player = it }, options.wrap)
+            StageContent(st, graph, controls, mpv, { minimum?.player = it; if (!it) nowPlaying.detach() }) { app -> options.wrap { nowPlaying.Provide(app) } }
         }
         stage = s
 
@@ -338,6 +344,7 @@ class StageSession private constructor(val options: StageOptions) {
     fun quit() {
         if (quitting) return
         quitting = true
+        nowPlaying.close()
         val s = stage
         if (s != null && options.persistWindow) {
             val r = s.normalDeviceRect

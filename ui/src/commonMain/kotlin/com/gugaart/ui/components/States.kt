@@ -35,6 +35,7 @@ import com.gugaart.ui.theme.Guga
 
 
 
+
 @Composable
 fun StateView(
     tag: String,
@@ -46,15 +47,16 @@ fun StateView(
     onAction: (() -> Unit)? = null,
     second: String? = null,
     onSecond: (() -> Unit)? = null,
+    plain: Boolean = false,
 ) {
     val colors = Guga.colors
     val type = Guga.type
-    val speaks = LocalGugaPrefs.current.mascotSpeaks
+    val speaks = plain || LocalGugaPrefs.current.mascotSpeaks
     Column(modifier.fillMaxWidth().padding(horizontal = Guga.dimens.margin, vertical = 36.dp).testTag(tag), horizontalAlignment = Alignment.CenterHorizontally) {
         MascotPoseNamed(pose, 112.dp)
         BasicText(title, Modifier.padding(top = 20.dp), style = Guga.song(type.section, FontWeight.Black).copy(textAlign = TextAlign.Center))
         if (line != null && speaks) {
-            BasicText(line, Modifier.padding(top = 10.dp), style = Guga.song(type.lead * 0.96f, color = colors.dim, lineHeight = type.leadLine * 0.9f).copy(textAlign = TextAlign.Center, fontStyle = FontStyle.Italic))
+            BasicText(line, Modifier.padding(top = 10.dp), style = Guga.song(type.lead * 0.96f, color = colors.dim, lineHeight = type.leadLine * 0.9f).copy(textAlign = TextAlign.Center, fontStyle = if (plain) FontStyle.Normal else FontStyle.Italic))
         }
         if (action != null && onAction != null) {
             PrimaryButton(action, onAction, Modifier.padding(top = 24.dp), icon = null)
@@ -90,20 +92,33 @@ fun FilterNoneView(conditions: Int, onClear: () -> Unit, modifier: Modifier = Mo
 
 @Composable
 fun EmptyLibraryView(modifier: Modifier = Modifier) {
-    StateView("state-empty-library", "捧白纸", "暂无内容", "请先在 Emby 服务器中添加影片", modifier)
+    StateView("state-empty-library", "捧白纸", "暂无内容", "请先在服务器中添加影片", modifier)
 }
 
 
 @Composable
 fun ErrorView(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    if (errorKindOf(message) == ErrorKind.Private) {
+
+        val reset = com.gugaart.ui.lock.rememberPrivateReset()
+        return StateView("state-private-unreadable", "捧白纸", message, com.gugaart.ui.lock.PrivateSettingsCopy.RESET_NOTE, modifier, reset.label, reset.run, plain = true)
+    }
+    val copy = errorCopy(message)
+    StateView("state-error", copy.pose, copy.title, copy.line, modifier, "重试", onRetry)
+}
+
+
+internal class ErrorCopy(val pose: String, val title: String, val line: String?)
+
+@Composable
+internal fun errorCopy(message: String): ErrorCopy {
     val offline = message.contains("网络")
 
     val expired = message.contains("登录已失效")
 
     val server = errorKindOf(message) == ErrorKind.Server
     val serverName = if (server) currentServerTitle() else null
-    StateView(
-        "state-error",
+    return ErrorCopy(
         if (offline) "拔掉的电源插头" else if (expired) "捧白纸" else "摊手",
         if (server) unreachableTitle(serverName) else message,
         when {
@@ -111,9 +126,6 @@ fun ErrorView(message: String, onRetry: () -> Unit, modifier: Modifier = Modifie
             server -> MascotLines.pick("server", hour = LocalHour.current, seed = 0)
             else -> null
         },
-        modifier,
-        "重试",
-        onRetry,
     )
 }
 
@@ -122,14 +134,15 @@ fun ErrorView(message: String, onRetry: () -> Unit, modifier: Modifier = Modifie
 
 
 
+
 @Composable
-fun OfflineBar(modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null, cachedList: Boolean = true) {
+fun OfflineBar(modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null, cachedList: Boolean = true, busy: Boolean = false) {
     val colors = Guga.colors
     Row(modifier.fillMaxWidth().padding(horizontal = Guga.dimens.margin).padding(bottom = 10.dp).testTag("offline-bar"), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         BasicText("离线", Modifier.background(colors.seal).padding(horizontal = 6.dp, vertical = 2.dp), style = Guga.song(Guga.type.kicker, FontWeight.Black, colors.ink, letterSpacing = 0.2.em), maxLines = 1)
         if (cachedList) BasicText("无法连接服务器，显示缓存内容", Modifier.weight(1f), style = Guga.song(Guga.type.caption, color = colors.dim), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         else Spacer(Modifier.weight(1f))
-        if (onRetry != null) TextLink("重试", onRetry)
+        if (onRetry != null) TextLink(if (busy) "正在重试…" else "重试", onRetry)
     }
 }
 

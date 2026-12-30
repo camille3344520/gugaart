@@ -54,13 +54,13 @@ import com.gugaart.ui.servers.serverLookSpec
 import com.gugaart.ui.servers.serverTitle
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.theme.GugaColors
+import com.gugaart.ui.tv.detail.LocalTvGroups
 import com.gugaart.ui.tv.detail.TvSecHead
+import com.gugaart.ui.tv.detail.tvMember
 import com.gugaart.ui.tv.system.TvEditText
 import com.gugaart.ui.wide.LocalWideNav
 import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.ds.focus.FocusZoneScope
-import com.gugugaga.ds.focus.ZoneRestore
-import com.gugugaga.ds.focus.focusZone
 import com.gugugaga.ds.icons.GuguIcon
 import com.gugugaga.ds.icons.Icon
 import com.gugugaga.ds.physics.PressState
@@ -77,7 +77,14 @@ object TvServerSpec {
     val PAD = 48.dp
 
     val MANAGE_ROW = 72.dp
+
+    val MANAGE_NOTE = 20.sp
+
+
+    val FIELD_H = 44.dp
+    val FIELD_TEXT = 27.sp
 }
+
 
 
 
@@ -117,6 +124,12 @@ object TvServerPanel {
         val entries by switcher.entries.collectAsState()
         val rows = state.visible(entries)
 
+        val subs = remember { com.gugaart.ui.tvbox.TvBoxTvSubsState() }
+        subs.onOpen = {
+            lastManaged = null
+            state.closeManage()
+        }
+
         var editing by remember { mutableStateOf<String?>(null) }
         var typed by remember { mutableStateOf<String?>(null) }
 
@@ -142,6 +155,7 @@ object TvServerPanel {
                 lastManaged = null
                 state.query = ""
                 state.closeManage()
+                subs.reset()
                 val want = "$TV_SERVERS_ZONE/" + openingRow(rows.indexOfFirst { it.isCurrent }, rows.size)
                 var steady = 0
                 repeat(80) {
@@ -168,6 +182,7 @@ object TvServerPanel {
         val stage = state.stage
         LaunchedEffect(managing, stage) {
             if (!isOpen) return@LaunchedEffect
+            if (managing != null) subs.reset()
             val want = when {
                 managing == null -> rows.indexOfFirst { it.key == lastManaged }.takeIf { it >= 0 }?.let { "$TV_SERVERS_ZONE/srv-$it" } ?: return@LaunchedEffect
                 stage == ManageStage.Menu -> "$TV_SERVERS_ZONE/mng-rename"
@@ -201,12 +216,12 @@ object TvServerPanel {
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .focusZone(TV_SERVERS_ZONE, ZoneRestore.Nearest, trap = true, trapActive = { open })
+                        .tvTrap(TV_SERVERS_ZONE) { open }
 
                         .onPreviewKeyEvent { e ->
                             if (e.key != Key.DirectionLeft || editing != null) return@onPreviewKeyEvent false
                             if (e.type == KeyEventType.KeyDown) {
-                                if (state.managing != null) state.closeManage() else close()
+                                if (state.managing != null) state.closeManage() else if (subs.open) subs.close() else close()
                             }
                             true
                         }
@@ -233,8 +248,7 @@ object TvServerPanel {
                         if (com.gugaart.tvbox.TvBoxFeature.enabled) {
                             Spacer(Modifier.height(30.dp))
 
-                            val key = com.gugaart.ui.tvbox.TVBOX_ADD_KEY
-                            com.gugaart.ui.tvbox.TvBoxTvSubs(editing == key, { editing = if (it) key else null }, onEnter = { close() })
+                            com.gugaart.ui.tvbox.TvBoxTvSubs(subs, editing, { editing = it }, onEnter = { close() })
                         }
                     }
                 }
@@ -327,10 +341,11 @@ private fun TvManage(e: ServerEntry, state: ServerListState, editing: Boolean, o
     }
 }
 
+
 @Composable
-private fun TvManageRow(key: String, icon: GuguIcon, text: String, danger: Boolean = false, enabled: Boolean = true, hint: String? = null, onClick: () -> Unit) {
+internal fun TvManageRow(key: String, icon: GuguIcon?, text: String, danger: Boolean = false, enabled: Boolean = true, hint: String? = null, note: String? = null, failed: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val colors = Guga.colors
-    TvFocusable(onClick = onClick, modifier = Modifier.fillMaxWidth(), key = key, label = text) { focused ->
+    TvFocusable(onClick = onClick, modifier = Modifier.fillMaxWidth().then(Modifier.tvMember(LocalTvGroups.current, key)), key = key, label = text, onLongClick = onLongClick) { focused ->
         val ink = when {
             !enabled -> if (focused) colors.onInk.copy(alpha = 0.5f) else colors.faint
             danger -> if (focused) GugaColors.SEAL_ON_INK else colors.seal
@@ -338,10 +353,14 @@ private fun TvManageRow(key: String, icon: GuguIcon, text: String, danger: Boole
             else -> colors.ink
         }
         Row(Modifier.fillMaxWidth().heightIn(min = TvServerSpec.MANAGE_ROW).padding(horizontal = 18.dp, vertical = 6.dp).testTag("tv-$key"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Icon(icon, ink, 26.dp)
-            Column {
+            if (icon != null) Icon(icon, ink, 26.dp) else Spacer(Modifier.width(26.dp))
+            Column(Modifier.weight(1f)) {
                 BasicText(text, style = Guga.song(25.sp, FontWeight.Bold, ink), maxLines = 1)
                 if (hint != null) BasicText(hint, style = Guga.song(19.sp, color = if (focused) colors.onInk.copy(alpha = 0.7f) else colors.faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (note != null) {
+                val tone = if (failed) (if (focused) GugaColors.SEAL_ON_INK else colors.seal) else if (focused) colors.onInk.copy(alpha = 0.7f) else colors.dim
+                BasicText(note, style = Guga.song(TvServerSpec.MANAGE_NOTE, color = tone), maxLines = 1)
             }
         }
     }
@@ -349,24 +368,26 @@ private fun TvManageRow(key: String, icon: GuguIcon, text: String, danger: Boole
 
 
 @Composable
-private fun TvLineField(key: String, label: String, value: String, placeholder: String, editing: Boolean, onEdit: () -> Unit, onChange: (String) -> Unit, onDone: () -> Unit) {
+internal fun TvLineField(key: String, label: String, value: String, placeholder: String, editing: Boolean, onEdit: () -> Unit, onChange: (String) -> Unit, onLeave: (() -> Unit)? = null, onLongClick: (() -> Unit)? = null, onDone: () -> Unit) {
     val colors = Guga.colors
     TvFocusable(
         onClick = onEdit,
-        modifier = Modifier.fillMaxWidth().then(if (editing) Modifier.background(colors.paper).border(3.dp, colors.spot) else Modifier).drawBehind { if (!editing) drawLine(colors.line, Offset(0f, size.height), Offset(size.width, size.height), 2.dp.toPx()) },
+        onLongClick = onLongClick,
+        modifier = Modifier.fillMaxWidth().then(Modifier.tvMember(LocalTvGroups.current, key)).then(if (editing) Modifier.background(colors.paper).border(3.dp, colors.spot) else Modifier).drawBehind { if (!editing) drawLine(colors.line, Offset(0f, size.height), Offset(size.width, size.height), 2.dp.toPx()) },
         key = key,
         label = label,
     ) { focused ->
         val ink = if (focused && !editing) colors.onInk else colors.ink
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp).testTag(if (editing) "tv-$key-editing" else "tv-$key")) {
             BasicText(label, style = Guga.song(19.sp, color = if (focused && !editing) colors.onInk.copy(alpha = 0.75f) else colors.spot), maxLines = 1)
-            Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(44.dp), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(TvServerSpec.FIELD_H), contentAlignment = Alignment.CenterStart) {
+                val style = Guga.song(TvServerSpec.FIELD_TEXT, FontWeight.Bold, ink)
                 if (editing) {
-                    TvEditText(value, onChange, false, KeyboardType.Text, ImeAction.Done, onDone) { onDone() }
+                    TvEditText(value, onChange, false, KeyboardType.Text, ImeAction.Done, onDone, style) { (onLeave ?: onDone)() }
                 } else if (value.isEmpty()) {
                     BasicText(placeholder, style = Guga.song(22.sp, color = if (focused) colors.onInk.copy(alpha = 0.55f) else colors.faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else {
-                    BasicText(value, style = Guga.song(27.sp, FontWeight.Bold, ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicText(value, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

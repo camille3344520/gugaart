@@ -1,5 +1,6 @@
 package com.gugaart.ui.desktop
 
+import com.gugaart.ui.screens.canHideFromResume
 import com.gugaart.ui.screens.hideFromResume
 import com.gugaart.ui.update.updater
 import com.gugaart.ui.data.ItemManage
@@ -371,13 +372,24 @@ object DesktopContextMenu {
                     close()
                 }
 
-                if (playable && t.progress > 0f && !seen) CtxRow(GuguIcon.X, "从继续观看移除", tag = "ctx-hide-resume") {
+                if (playable && t.progress > 0f && !seen && g.canHideFromResume()) CtxRow(GuguIcon.X, "从继续观看移除", tag = "ctx-hide-resume") {
                     g.hideFromResume(chrome, t.id)
                     close()
                 }
                 CtxRow(GuguIcon.Info, "查看详情") {
                     close()
                     g.open(if (t.kind == Kind.Episode) t.seriesId ?: t.id else t.id)
+                }
+                com.gugaart.ui.lock.rememberPrivateMenu(t)?.let { secret ->
+                    if (secret.asking == null) CtxRow(GuguIcon.Lock, secret.label, tag = "ctx-private") { secret.press(::close) }
+                    else Column(
+                        Modifier.fillMaxWidth().drawBehind { drawRect(colors.ink, size = Size(3.dp.toPx(), size.height)) }.padding(vertical = Guga.rem(0.8f)).testTag("ctx-private-ask"),
+                    ) {
+                        BasicText(com.gugaart.ui.lock.PrivateCopy.ASK, Modifier.padding(start = Guga.rem(1.8f), top = Guga.rem(0.4f), bottom = Guga.rem(0.4f)), style = Guga.song(rsp(1.5f), FontWeight.Bold), maxLines = 1)
+                        CtxRow(GuguIcon.Lock, com.gugaart.ui.lock.PrivateCopy.HERE, tag = "ctx-private-here") { secret.hide(false, ::close) }
+                        CtxRow(GuguIcon.Lock, com.gugaart.ui.lock.PrivateCopy.EVERYWHERE, tag = "ctx-private-all") { secret.hide(true, ::close) }
+                        CtxRow(GuguIcon.X, "取消", tag = "ctx-private-back") { secret.back() }
+                    }
                 }
 
                 if (playable) CtxRow(GuguIcon.Captions, "搜索字幕…", tag = "ctx-subs") {

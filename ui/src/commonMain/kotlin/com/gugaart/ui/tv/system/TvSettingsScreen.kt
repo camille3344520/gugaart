@@ -226,8 +226,10 @@ fun TvSettings(section: String?, today: Today) {
     var dmFirst by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(dmServers == null) { if (dmFirst == null) dmFirst = dmServers?.isEmpty() }
     val serverFirst = dmFirst ?: (dmServers?.isEmpty() == true)
-    val rows = remember(current, sub, session, source, sites, images, comments, historyCount, serverFirst, settings, prefs, status, secrets, dmServers, backup.webdav, backup.pending, backup.message, backup.busy, traktState, traktPrefs, traktSync, traktMessage, traktMark, traktCalendar.second, fonts, otherPrefs, savedServers, diagOpen, queriesCleared, aiConfig, aiTest) {
-        if (sub == TV_BACKUP) tvBackupRows(backup) else if (sub == TV_BLOCK_WORDS) tvBlockWordRows(settings, g) else tvSettingRows(
+
+    val privateLibs = com.gugaart.ui.lock.rememberPrivateLibraries(session?.client, sub == com.gugaart.ui.lock.TV_PRIVATE)
+    val rows = remember(com.gugaart.ui.data.Privacy.stamp(), privateLibs.list, privateLibs.error, current, sub, session, source, sites, images, comments, historyCount, serverFirst, settings, prefs, status, secrets, dmServers, backup.webdav, backup.pending, backup.message, backup.busy, traktState, traktPrefs, traktSync, traktMessage, traktMark, traktCalendar.second, fonts, otherPrefs, savedServers, diagOpen, queriesCleared, aiConfig, aiTest) {
+        if (sub == TV_BACKUP) tvBackupRows(backup) else if (sub == TV_BLOCK_WORDS) tvBlockWordRows(settings, g) else if (sub == com.gugaart.ui.lock.TV_PRIVATE) com.gugaart.ui.lock.tvPrivateLibraryRows(g, session?.client, privateLibs) else tvSettingRows(
             current, settings, prefs, g, store, secrets,
             saveSecret = { tmdb, dm -> g.scope.launch { g.secrets.save(tmdbToken = tmdb, danmakuApiUrl = dm) } },
             danmakuServers = dmServers?.map { it.url },
@@ -292,10 +294,18 @@ fun TvSettings(section: String?, today: Today) {
         follow = true
         groups.forget("rows")
     }
+    LaunchedEffect(com.gugaart.ui.lock.PrivateGate.open) { if (!com.gugaart.ui.lock.PrivateGate.open && sub == com.gugaart.ui.lock.TV_PRIVATE) openSub(null) }
 
     LaunchedEffect(sub) {
         if (follow) {
             follow = false
+            groups.enterWhenReady("rows", g.focus)
+        }
+    }
+
+    LaunchedEffect(privateLibs.list == null, privateLibs.error == null) {
+        if (sub == com.gugaart.ui.lock.TV_PRIVATE) {
+            groups.forget("rows")
             groups.enterWhenReady("rows", g.focus)
         }
     }
@@ -445,7 +455,7 @@ fun TvSettings(section: String?, today: Today) {
                                     is TvChoice, is TvOrder, is TvPanel -> openPicker(r.id)
                                     is TvText -> editing = r.id
                                     is TvLink -> r.run()
-                                    is TvSub -> openSub(r.id)
+                                    is TvSub -> if (r.id == com.gugaart.ui.lock.TV_PRIVATE) com.gugaart.ui.lock.PrivateGate.ask(prefs.appLock) { openSub(r.id) } else openSub(r.id)
                                     is TvAction -> if (r.confirm != null && confirming != r.id) confirming = r.id else {
                                         confirming = null
                                         ran = r.id
@@ -577,7 +587,8 @@ private fun TvSettingLine(r: TvSetting, confirming: Boolean, open: Boolean, defa
                     BasicText(if (r.secret) tvSecretSummary(r.value) else r.value.ifEmpty { if (r.words) "" else "未配置" }, Modifier.weight(1f, fill = false), style = Guga.song(26.sp, color = if (focused) colors.onInk else colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Icon(GuguIcon.ChevronRight, ink.copy(alpha = 0.6f), 26.dp)
                 }
-                is TvInfo -> BasicText(r.value ?: "—", style = Guga.song(26.sp, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+                is TvInfo -> if (r.value != null || r.note == null) BasicText(r.value ?: "—", style = Guga.song(26.sp, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 else -> Unit
             }
         }

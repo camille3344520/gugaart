@@ -1,6 +1,8 @@
 package com.gugaart.ui.trakt
 
 import com.gugaart.ui.data.GugaPrefs
+import com.gugaart.ui.data.privateKeys
+import com.gugaart.ui.data.publicOnly
 import com.gugugaga.app.AppGraph
 import com.gugugaga.app.platform.LocalStore
 import com.gugugaga.app.player.ClockSnapshot
@@ -262,6 +264,12 @@ object TraktService {
     val lastMark: StateFlow<String?> = _lastMark.asStateFlow()
 
 
+    fun forgetTitles() {
+        _lastMark.value = null
+        libraryIndex = null
+    }
+
+
     fun install(clientId: String, clientSecret: String, transport: Transport? = null) {
         app = TraktApp(clientId.trim(), clientSecret.trim())
         this.transport = transport
@@ -433,6 +441,8 @@ object TraktService {
         g.scope.launch {
             try {
                 val tk = token() ?: return@launch
+
+                if (com.gugaart.ui.data.Privacy.settledSecret(client, itemId)) return@launch
                 val body = historyBody(client, itemId) ?: return@launch
                 if (client().history(tk, body, remove = !played) == TraktClient.UNAUTHORIZED) onUnauthorized()
             } catch (e: CancellationException) {
@@ -467,7 +477,7 @@ object TraktService {
                 "Trakt 授权已过期"
             } else {
                 val n = markWatched(client, movies, shows)
-                if (n == 0) "已是最新" else "已同步：在 Emby 标记 $n 个已看"
+                if (n == 0) "已是最新" else "已同步：在服务器标记 $n 个已看"
             }
         } catch (e: CancellationException) {
             throw e
@@ -591,7 +601,7 @@ object TraktService {
         val now = currentTimeMillis()
         libraryIndex?.takeIf { now - it.first < 30 * 60_000L }?.let { return it.second }
         val map = HashMap<String, String>()
-        for (s in allItems(client, "Series", ItemsRequestOptions(fields = listOf("ProviderIds"), enableImages = false, enableUserData = false))) {
+        for (s in client.publicOnly(allItems(client, "Series", ItemsRequestOptions(fields = listOf("ProviderIds"), enableImages = false, enableUserData = false)))) {
             for (k in idKeys(s.providerIds)) map.getOrPut(k) { s.id }
         }
         libraryIndex = now to map
@@ -611,6 +621,14 @@ object TraktService {
         } catch (_: Exception) {
             return null
         } ?: return null.also { onUnauthorized() }
+
+        val secret = try {
+            client.privateKeys()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        }
         val library = try {
             seriesIndex(client)
         } catch (e: CancellationException) {
@@ -618,9 +636,14 @@ object TraktService {
         } catch (_: Exception) {
             emptyMap()
         }
-        return calendarDays(arr, library, nowMs, utcOffsetMs)
+        return calendarDays(withoutShows(arr, secret), library, nowMs, utcOffsetMs)
     }
 }
+
+
+fun withoutShows(arr: JsonArray, secret: Set<String>): JsonArray =
+    if (secret.isEmpty()) arr
+    else JsonArray(arr.filterNot { e -> traktIds(((e as? JsonObject)?.get("show") as? JsonObject)?.get("ids")).any { (k, v) -> "tv/$k/${v.lowercase()}" in secret } })
 
 
 data class CalendarEntry(val epochDay: Long, val time: String, val show: String, val season: Int?, val number: Int?, val title: String?, val seriesId: String?)

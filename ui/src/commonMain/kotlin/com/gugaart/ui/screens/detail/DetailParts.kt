@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.gugaart.ui.components.Kicker
 import com.gugaart.ui.components.PersonChip
+import com.gugaart.ui.components.PosterCard
 import com.gugaart.ui.components.Rule
 import com.gugaart.ui.components.SealSlot
 import com.gugaart.ui.components.SectionHeader
@@ -39,8 +40,12 @@ import com.gugaart.ui.components.TitleLogo
 import com.gugaart.ui.data.Fold
 import com.gugaart.ui.data.Person
 import com.gugaart.ui.data.Title
+import com.gugaart.ui.data.loadSimilar
+import com.gugaart.ui.data.rememberLoad
 import com.gugaart.ui.screens.LocalPreset
+import com.gugaart.ui.screens.open
 import com.gugaart.ui.theme.Guga
+import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.ds.icons.GuguIcon
 
 
@@ -200,6 +205,21 @@ fun Overview(fold: Fold, modifier: Modifier = Modifier, foldLines: Int = PHONE_F
             if (fold.folded) {
                 TextLink(if (open) "收起" else "展开全文（${fold.chars} 字）", { open = !open }, Modifier.padding(top = 2.dp), color = colors.dim)
             }
+        }
+    }
+}
+
+
+@Composable
+fun SimilarBand(of: Title, modifier: Modifier = Modifier) {
+    val graph = LocalGraph.current
+    val dimens = Guga.dimens
+    val list = rememberLoad("phone-similar", of.id) { loadSimilar(it, of.id) }.value.orEmpty()
+    if (list.isEmpty()) return
+    Column(modifier.testTag("similar-band")) {
+        SectionHeader("相似", "SIMILAR", Modifier.padding(horizontal = dimens.margin), trailing = "${list.size} 部")
+        Row(Modifier.padding(top = 16.dp).meltingRail().padding(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            for (t in list) PosterCard(t, 104.dp, { graph.open(t.id) }, subtitle = null)
         }
     }
 }

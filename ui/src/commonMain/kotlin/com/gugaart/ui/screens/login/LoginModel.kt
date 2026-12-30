@@ -6,6 +6,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.gugaart.ui.data.serverProblem
+import com.gugaart.ui.data.upstreamText
+import com.gugaart.ui.servers.defaultServerName
+import com.gugaart.ui.servers.knowsJellyfin
 import com.gugugaga.app.session.SessionManager
 import com.gugugaga.app.session.SignInInput
 import com.gugugaga.app.session.TestExtras
@@ -23,7 +27,6 @@ import com.gugugaga.core.StoredServer
 import com.gugugaga.core.Transport
 import com.gugugaga.core.UserDto
 import com.gugugaga.core.apiBaseOf
-import com.gugugaga.core.describeEmbyError
 import com.gugugaga.core.identityForServer
 import com.gugugaga.core.isSameAddress
 import com.gugugaga.core.platformHttpClient
@@ -100,12 +103,25 @@ fun shortVersion(v: String): String {
 fun userGlyph(name: String): String = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "？"
 
 
+
+
+
+internal fun ownAuthorizationProblem(status: Int?, jellyfin: Boolean, version: String?, headers: Map<String, String>?): String? {
+    if (status != 400 || !jellyfin || headers.orEmpty().keys.none { it.equals("Authorization", ignoreCase = true) }) return null
+    val parts = version.orEmpty().split('.')
+    val name = if ((parts[0].toIntOrNull() ?: 0) >= 12) " " + parts[0] else if (parts.size > 1) " " + parts.take(2).joinToString(".") else ""
+    return "此服务器设置了自定义 Authorization 请求头，无法登录 Jellyfin$name"
+}
+
+
 data class LoginTarget(
     val name: String,
 
     val server: String,
     val resolved: ServerAddress?,
     val stored: StoredServer? = null,
+
+    val version: String? = null,
 ) {
     val accounts: List<StoredAccount> get() = stored?.accounts.orEmpty()
 }
@@ -316,12 +332,12 @@ class LoginModel(
             try {
                 val r = session.testServer(input)
                 val known = session.saved().servers.firstOrNull { isSameAddress(it.address, r.address) }
-                found = LoginTarget(r.info.serverName.ifBlank { "Emby 服务器" }, apiBaseOf(r.address), r.address, known)
+                found = LoginTarget(r.info.serverName.ifBlank { defaultServerName(r.info.productName) }, apiBaseOf(r.address), r.address, known, r.info.version)
                 foundInfo = foundLine(r.info.productName, r.info.version, r.latencyMs)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                addError = describeEmbyError(e)
+                addError = serverProblem(e)
                 nextWhenFound = false
             } finally {
 
@@ -439,9 +455,9 @@ class LoginModel(
                     openLogin(targetOf(s), a.userName, "「${a.userName}」的登录已失效")
                 } else if (isUnreachable(e)) {
                     latency[s.id] = -1L
-                    if (step == LoginStep.Login) error = describeEmbyError(e)
+                    if (step == LoginStep.Login) error = serverProblem(e)
                 } else {
-                    openLogin(targetOf(s), a.userName, describeEmbyError(e))
+                    openLogin(targetOf(s), a.userName, serverProblem(e))
                 }
             }
             entering = null
@@ -489,7 +505,7 @@ class LoginModel(
                 try {
                     val r = session.testServer(u)
                     val known = session.saved().servers.firstOrNull { isSameAddress(it.address, r.address) }
-                    val t = LoginTarget(r.info.serverName.ifBlank { "Emby 服务器" }, apiBaseOf(r.address), r.address, known)
+                    val t = LoginTarget(r.info.serverName.ifBlank { defaultServerName(r.info.productName) }, apiBaseOf(r.address), r.address, known, r.info.version)
                     found = t
                     foundInfo = foundLine(r.info.productName, r.info.version, r.latencyMs)
                     target = t
@@ -502,7 +518,7 @@ class LoginModel(
                     last = e
                 }
             }
-            addError = last?.let(::describeEmbyError)
+            addError = last?.let(::serverProblem)
             probing = false
         }
     }
@@ -522,7 +538,7 @@ class LoginModel(
                 throw e
             } catch (e: Exception) {
                 badPassword = e is EmbyException && e.kind == EmbyException.Kind.Unauthorized
-                error = describeLoginError(e)
+                error = ownAuthorizationProblem((e as? EmbyException)?.status, transport.knowsJellyfin(t.server), t.version, t.stored?.headers) ?: upstreamText(describeLoginError(e))
             } finally {
                 busy = false
             }

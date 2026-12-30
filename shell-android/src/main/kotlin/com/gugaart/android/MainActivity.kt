@@ -17,6 +17,7 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.LinearInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
@@ -25,9 +26,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
 import com.gugaart.ui.GugaartApp
 import com.gugaart.ui.player.LocalPlayerPanelDriver
+import com.gugaart.ui.player.pipByHand
+import com.gugaart.ui.player.uiFadeMoves
 import com.gugaart.ui.screens.home.ExitHint
+import com.gugaart.ui.theme.LocalPhoneHost
+import com.gugaart.ui.theme.PhoneHost
+import com.gugaart.ui.theme.PressSpec
 import com.gugugaga.app.AppGraph
 import com.gugugaga.app.nav.ExitConfirm
 import com.gugugaga.app.nav.Route
@@ -103,6 +110,10 @@ class MainActivity : ComponentActivity() {
     private var engineHost: AndroidEngineHost? = null
     private var player: AndroidPlayerPlatform? = null
     private var composeView: ComposeView? = null
+
+
+    private var pip: PipControls? = null
+    private var shortcuts: Shortcuts? = null
     private val tv: Boolean get() = BuildConfig.DEVICE_FLAVOR == "tv"
     private val panelDriver = mutableStateOf<String?>(null)
 
@@ -315,6 +326,13 @@ class MainActivity : ComponentActivity() {
         }
         applyDebugExtras(intent, graph, first = true)
 
+
+        if (!tv) appScope.launch(Dispatchers.Main) {
+            androidx.compose.runtime.snapshotFlow { com.gugaart.ui.lock.PrivateGate.open || com.gugaart.ui.lock.PrivateGate.lingering }.collect { on ->
+                if (on) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+
         if (tv) com.gugaart.ui.player.FrameRateMatch.host = { fps, minHz -> runOnUiThread { applyFrameRate(fps, minHz) } }
         if (tv) {
 
@@ -331,6 +349,14 @@ class MainActivity : ComponentActivity() {
                 if (launched) wait.await() else null
             })
             openWatchNext(intent, graph)
+        } else {
+            if (pipAvailable && Build.VERSION.SDK_INT >= 31) pip = PipControls(this, host, graph).also { it.start(appScope) }
+            shortcuts = Shortcuts(applicationContext, graph, appScope).also {
+                it.start()
+
+                if (savedInstanceState == null) it.open(intent)
+            }
+            PlaybackService.graph = graph
         }
 
 
@@ -364,6 +390,8 @@ class MainActivity : ComponentActivity() {
             }
         })
 
+
+        val phoneHost = pip?.let { PhoneHost(onPictureRect = it::pictureAt) } ?: PhoneHost()
         val compose = ComposeView(this).apply {
             setContent {
 
@@ -381,7 +409,12 @@ class MainActivity : ComponentActivity() {
 
                     com.gugaart.ui.backup.LocalBackupFiles provides backupFiles.takeIf { !tv },
 
-                    com.gugaart.ui.player.LocalPlaySessionSink provides (if (tv) null else { s: com.gugaart.ui.player.PlaySession -> PlaybackService.play = s }),
+                    com.gugaart.ui.player.LocalPlaySessionSink provides (if (tv) null else { s: com.gugaart.ui.player.PlaySession ->
+                        PlaybackService.play = s
+                        pip?.playing(s)
+                        shortcuts?.playing(s)
+                    }),
+                    LocalPhoneHost provides phoneHost,
                 ) {
 
                     if (!tv) {
@@ -524,12 +557,11 @@ class MainActivity : ComponentActivity() {
         appGraph?.let {
             applyDebugExtras(intent, it, first = false)
             if (BuildConfig.AUDIT) startAudit(intent, it)
-            if (tv) {
 
 
-                com.gugaart.ui.lock.AppLock.onShown()
-                openWatchNext(intent, it)
-            }
+            com.gugaart.ui.lock.AppLock.onShown()
+            if (tv) openWatchNext(intent, it)
+            shortcuts?.open(intent)
         }
     }
 
@@ -565,11 +597,20 @@ class MainActivity : ComponentActivity() {
         get() = !tv && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
 
+
+
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        if (pip?.autoEnter == true) return
         val p = player ?: return
         val h = engineHost ?: return
-        if (!pipAvailable || !p.playerShowing || !h.isPlayingVideo) return
+        if (!pipAvailable || !p.playerShowing) return
+        val c = PlaybackService.play?.controller ?: return
+
+        if (com.gugaart.ui.player.PrivatePlay.covers(c.value)) return
+        val covered = com.gugaart.ui.lock.AppLock.let { it.shown || it.task != null }
+        if (!pipByHand(h.isPlayingVideo, c.value, c.clock.value, com.gugaart.ui.player.AudioOnly.on, com.gugaart.ui.cast.Cast.active != null, covered)) return
         if (!p.enterPictureInPicture()) Log.w(TAG, "enterPictureInPictureMode refused")
     }
 
@@ -577,7 +618,52 @@ class MainActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         composeView?.visibility = if (isInPictureInPictureMode) View.INVISIBLE else View.VISIBLE
+        uiNow()
         player?.onPictureInPictureChanged(isInPictureInPictureMode)
+
+        if (!isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) leftApp()
+    }
+
+
+
+
+
+    @android.annotation.TargetApi(29)
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        if (isInPictureInPictureMode) return
+        fadeUi(isTopResumedActivity || pip?.autoEnter != true || isInMultiWindowMode)
+    }
+
+    private val uiBack = Runnable { if (!isInPictureInPictureMode) fadeUi(true) }
+
+
+    private var uiLeaving = false
+
+    private fun fadeUi(shown: Boolean) {
+        val v = composeView ?: return
+        v.removeCallbacks(uiBack)
+        if (!shown) v.postDelayed(uiBack, UI_BACK_MS)
+        val moves = uiFadeMoves(shown, v.alpha, uiLeaving)
+        uiLeaving = !shown
+        if (!moves) return
+
+        v.animate().alpha(if (shown) 1f else 0f).setDuration((if (shown) PressSpec.OSD_IN_MS else PressSpec.OSD_OUT_MS).toLong()).setInterpolator(LinearInterpolator()).start()
+    }
+
+
+    private fun uiNow() {
+        val v = composeView ?: return
+        v.removeCallbacks(uiBack)
+        v.animate().cancel()
+        v.alpha = 1f
+        uiLeaving = false
+    }
+
+
+    private fun leftApp() {
+        engineHost?.pauseAllForBackground()
+        if (appGraph?.nav?.route is Route.Play) PlaybackService.play?.left()
     }
 
     override fun onResume() {
@@ -592,14 +678,24 @@ class MainActivity : ComponentActivity() {
         super.onStart()
 
         com.gugaart.ui.lock.AppLock.onShown()
+        PlaybackService.play?.back()
+
+        com.gugaart.ui.tv.phone.PhoneSites.onShown()
     }
 
     override fun onStop() {
         super.onStop()
 
-        if (!isInPictureInPictureMode) engineHost?.pauseAllForBackground()
+        if (!isInPictureInPictureMode) {
+            leftApp()
+            uiNow()
+        }
 
         com.gugaart.ui.lock.AppLock.onHidden()
+        shortcuts?.left()
+        shortcuts?.update()
+
+        com.gugaart.ui.tv.phone.PhoneSites.onHidden()
     }
 
 
@@ -638,6 +734,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (!isChangingConfigurations) PlaybackService.stop(this)
+        if (PlaybackService.graph === appGraph) PlaybackService.graph = null
+        pip?.stop()
         engineHost?.releaseAll()
         scope?.cancel()
         super.onDestroy()
@@ -707,7 +805,11 @@ class MainActivity : ComponentActivity() {
 
         com.gugaart.ui.search.SearchIndexStore.disk = FileBlobCache(File(cacheDir, "search-index"), maxEntries = com.gugaart.ui.search.SearchIndexStore.DISK_MAX_ENTRIES, maxBytes = com.gugaart.ui.search.SearchIndexStore.DISK_MAX_BYTES)
 
+        com.gugaart.ui.screens.home.HomeStore.disk = FileBlobCache(File(cacheDir, "home"), maxEntries = com.gugaart.ui.screens.home.HomeStore.DISK_MAX_ENTRIES, maxBytes = com.gugaart.ui.screens.home.HomeStore.DISK_MAX_BYTES)
+
         com.gugaart.ui.data.DevMockServers.urls = com.gugaart.ui.data.DevMockServers.fromMockAccountJson(BuildConfig.MOCK_ACCOUNT)
+
+        com.gugaart.ui.data.ExtraStore.install(com.gugaart.ui.data.extraPlaceOf(this, "gugaart_extras"))
         return PlatformDeps(
             uiMode = if (tv) UiMode.Tv else UiMode.Phone,
             identity = ClientInfo(device = Build.MODEL ?: "Android", deviceId = deviceId, version = BuildConfig.VERSION_NAME),
@@ -718,6 +820,8 @@ class MainActivity : ComponentActivity() {
             platformLabel = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${if (tv) "TV" else "手机"}",
 
             debug = DebugOptions(mockAccount = parseMockAccount(BuildConfig.MOCK_ACCOUNT)),
+
+            transport = com.gugaart.ui.servers.serverTransport(),
             glassBackendOverride = glassOverride,
             glLayer = { host, mod, onFailure -> ControlledGlLayer(host, mod) { msg -> onFailure(msg) } },
             copyText = { text ->
@@ -777,6 +881,9 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "GugaArt"
+
+
+        const val UI_BACK_MS = 1_500L
 
 
         val picClient by lazy { com.gugugaga.core.platformTmdbHttpClient() }

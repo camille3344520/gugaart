@@ -40,6 +40,6 @@ internal fun BoxScope.TvPlayerNotice(play: PlaySession, controls: Boolean, on: B
 }
 
 
-private const val AFTER_FADE_MS = 80
+internal const val AFTER_FADE_MS = 80
 private const val SCALE = 1.9f
 private val MAX_W = 1100.dp

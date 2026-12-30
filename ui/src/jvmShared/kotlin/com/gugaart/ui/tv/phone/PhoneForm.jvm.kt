@@ -31,8 +31,7 @@ private class JvmPhoneFormHost(
     private val ss: ServerSocket,
     override val url: String,
     private val key: String,
-    private val page: () -> PhonePage,
-    private val submit: suspend (PhoneForm) -> String?,
+    private val site: PhoneSite,
 ) : PhoneFormHost {
 
 
@@ -43,7 +42,7 @@ private class JvmPhoneFormHost(
     private val busy = Mutex()
 
     init {
-        thread(isDaemon = true, name = "gugaart-phone-login") {
+        thread(isDaemon = true, name = "gugaart-phone-form") {
             while (!ss.isClosed) {
                 val c = try { ss.accept() } catch (_: Exception) { break }
                 if (open.size >= MAX_CONN) {
@@ -88,24 +87,24 @@ private class JvmPhoneFormHost(
         val path = parts[1].substringBefore('?')
         if (path != "/$key") return reply(c, 404, "<p>页面不存在</p>")
         when (method) {
-            "GET" -> reply(c, 200, PhoneFormPage.html(page()))
+            "GET" -> reply(c, 200, site.form())
             "POST" -> {
                 val len = lines.firstOrNull { it.startsWith("content-length:", ignoreCase = true) }?.substringAfter(':')?.trim()?.toIntOrNull() ?: 0
-                if (len <= 0 || len > PhoneFormPage.MAX_BODY) return reply(c, 413, PhoneFormPage.html(page(), "提交内容过长"))
+                if (len <= 0 || len > PhoneFormPage.MAX_BODY) return reply(c, 413, site.form("提交内容过长"))
                 val body = ByteArray(len)
                 var got = 0
                 while (got < len) {
                     val n = input.read(body, got, len - got)
-                    if (n < 0) break
+
+                    if (n < 0) return
                     got += n
                 }
-                val form = PhoneFormPage.form(PhoneFormPage.parse(body.decodeToString(0, got)))
-                if (!busy.tryLock()) return reply(c, 200, PhoneFormPage.html(page(), "电视正在登录，请稍后重试", last = form.copy(password = "")))
+                val fields = PhoneFormPage.parse(body.decodeToString())
+                if (!busy.tryLock()) return reply(c, 200, site.form(site.busy, fields))
                 try {
 
-                    val why = withTimeoutOrNull(45_000) { submit(form) ?: "" } ?: "电视无响应"
-                    if (why.isEmpty()) reply(c, 200, PhoneFormPage.html(page(), ok = true))
-                    else reply(c, 200, PhoneFormPage.html(page(), why, last = form.copy(password = "")))
+                    val why = withTimeoutOrNull(45_000) { site.submit(fields) ?: "" } ?: "电视无响应"
+                    reply(c, 200, if (why.isEmpty()) site.done() else site.form(why, fields))
                 } finally {
                     busy.unlock()
                 }
@@ -143,14 +142,16 @@ private class JvmPhoneFormHost(
 }
 
 
-actual fun startPhoneForm(page: () -> PhonePage, submit: suspend (PhoneForm) -> String?): PhoneFormHost? {
-    val ip = lanAddress() ?: return null
+actual fun startPhoneSite(site: PhoneSite): PhoneFormHost? = lanAddress()?.let { servePhoneSite(site, it) }
+
+
+internal fun servePhoneSite(site: PhoneSite, ip: InetAddress): PhoneFormHost? {
     val rnd = SecureRandom()
     val key = (1..10).map { "abcdefghjkmnpqrstuvwxyz23456789"[rnd.nextInt(31)] }.joinToString("")
     repeat(24) {
         val port = PhoneFormPage.PORT_FROM + rnd.nextInt(PhoneFormPage.PORT_TO - PhoneFormPage.PORT_FROM + 1)
         val ss = runCatching { ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(ip, port), 8) } }.getOrNull() ?: return@repeat
-        return JvmPhoneFormHost(ss, "http://${ip.hostAddress}:$port/$key", key, page, submit)
+        return JvmPhoneFormHost(ss, "http://${ip.hostAddress}:$port/$key", key, site)
     }
     return null
 }

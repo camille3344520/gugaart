@@ -1,5 +1,6 @@
 package com.gugaart.ui.screens.search
 
+import com.gugaart.ui.data.publicOnly
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -138,7 +139,7 @@ class EmbyOtherTitleSearch(private val pool: OtherServerPool, private val homeEm
                 if (index != null) {
                     searchTitles(SearchIndex(index.titles, index.titles.size, index.engine), query, OtherSearchRules.PER_SERVER).map { it.title }
                 } else {
-                    c.searchItems(query, LibraryQuery(includeItemTypes = listOf("Movie", "Series"), limit = OtherSearchRules.PER_SERVER), OTHER_FIELDS).items.map { c.titleOf(it) }
+                    c.publicOnly(c.searchItems(query, LibraryQuery(includeItemTypes = listOf("Movie", "Series"), limit = OtherSearchRules.PER_SERVER), OTHER_FIELDS).items).map { c.titleOf(it) }
                 }
             }
         } catch (_: TimeoutCancellationException) {
@@ -210,9 +211,11 @@ fun rememberOtherServerSearch(query: String, ask: Boolean, home: List<Title>): O
     val override = LocalOtherTitleSearch.current
     val account = g.session.session.value?.let { "${it.serverId}/${it.userId}" }.orEmpty()
     var asked by rememberSaveable { mutableStateOf("") }
-    var result by remember { mutableStateOf(OtherSearchMemo.get("$account|$asked")) }
+
+    val stamp = com.gugaart.ui.data.Privacy.stamp()
+    var result by remember(stamp) { mutableStateOf(OtherSearchMemo.get("$account|$asked")) }
     LaunchedEffect(q, ask) { if (ask && q.isNotEmpty()) asked = q }
-    LaunchedEffect(asked, account) {
+    LaunchedEffect(asked, account, stamp) {
         if (asked.isEmpty()) return@LaunchedEffect
         val memo = OtherSearchMemo.get("$account|$asked")
         if (memo != null && memo.pending == 0) {

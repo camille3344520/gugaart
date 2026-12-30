@@ -1,6 +1,7 @@
 package com.gugaart.ui.subtitle
 
 import com.gugaart.ui.player.PlaySession
+import com.gugaart.ui.servers.jellyfinUrl
 
 
 
@@ -52,7 +53,7 @@ object SubtitleSimplify {
 
         val home = client?.takeIf { play.controller.currentClient === play.homeClient }
         return simplifySource(snap.subtitleIndex, r?.externalSubtitles.orEmpty(), LocalSubtitles::find) { idx ->
-            embeddedSimplifySource(r?.mediaSource, idx) { msid, ext -> home?.subtitleUrl(snap.itemId, msid, idx, ext) }
+            embeddedSimplifySource(r?.mediaSource, idx) { msid, ext -> home?.let { c -> c.jellyfinUrl(c.subtitleUrl(snap.itemId, msid, idx, ext)) } }
         }
     }
 

@@ -16,6 +16,10 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -26,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gugaart.ui.theme.Guga
+import com.gugaart.ui.tv.TvBack
 import com.gugaart.ui.tv.TvSpec
 import com.gugaart.ui.tv.detail.TvActionButton
 import com.gugaart.ui.tv.detail.TvBlockFocus
@@ -35,7 +40,13 @@ import com.gugaart.ui.tv.TvFocusSpec
 import com.gugaart.ui.tv.detail.TvGroup
 import com.gugaart.ui.tv.detail.TvGroups
 import com.gugaart.ui.tv.detail.enterWhenReady
+import com.gugaart.ui.tv.phone.PhoneAsk
+import com.gugaart.ui.tv.phone.PhoneField
+import com.gugaart.ui.tv.phone.TvPhoneAsk
+import com.gugaart.ui.tv.phone.TvPhoneSpec
 import com.gugugaga.ds.focus.FocusRegistry
+
+
 
 
 
@@ -51,6 +62,7 @@ object TvSettingsEdit {
     const val SAVE = "edit-save"
     const val CLEAR = "edit-clear"
     const val REVEAL = "edit-reveal"
+    const val PHONE = "edit-phone"
 
 
     var typing: Boolean = false
@@ -62,6 +74,24 @@ object TvSettingsEdit {
 
 
     fun keyboardOf(edit: TvText): KeyboardType = if (edit.words) KeyboardType.Text else if (edit.hint.startsWith("http")) KeyboardType.Uri else KeyboardType.Ascii
+
+    internal const val PHONE_VALUE = "value"
+
+
+    internal fun phoneAsk(edit: TvText, save: String = "保存", lead: String = phoneLead(edit.label)): PhoneAsk = PhoneAsk(
+        edit.label,
+        listOf(PhoneField(PHONE_VALUE, edit.label, edit.hint.takeUnless { "留空" in it }.orEmpty(), if (keyboardOf(edit) == KeyboardType.Uri) PhoneField.URL else PhoneField.TEXT, secret = edit.secret)),
+        "发送到电视",
+        lead = lead,
+        again = true,
+        sent = "已发送到电视，请在电视上选择「$save」",
+    )
+
+
+    private fun phoneLead(label: String): String {
+        val what = label.removePrefix("添加")
+        return "扫码后输入" + (if (what.firstOrNull()?.let { it.code < 0x80 } == true) " " else "") + what
+    }
 }
 
 @Composable
@@ -77,11 +107,18 @@ internal fun TvSettingsEditPane(
     onSave: () -> Unit,
     groups: TvGroups,
     focus: FocusRegistry,
+
+    save: String = "保存",
+    lead: String? = null,
 ) {
     val colors = Guga.colors
     val mask = edit.secret && !reveal
+    var phone by remember(edit.id) { mutableStateOf(false) }
+    TvBack(phone) { phone = false }
     LaunchedEffect(typing) {
         TvSettingsEdit.typing = typing
+
+        if (typing) phone = false
         if (!typing) {
 
             groups.forget(TvSettingsEdit.ACTIONS)
@@ -109,7 +146,7 @@ internal fun TvSettingsEditPane(
                         draft, onDraft, mask, TvSettingsEdit.keyboardOf(edit), ImeAction.Done,
                         onIme = onSave,
                         onLeave = { dir -> if (dir == TvDir.Down || dir == TvDir.Up) onTyping(false) },
-                        words = edit.words,
+                        style = if (edit.words) Guga.song(38.sp) else Guga.numeral(46.sp),
                     )
                 } else {
                     val shown = if (mask) "•".repeat(draft.length) else draft
@@ -124,13 +161,14 @@ internal fun TvSettingsEditPane(
         }
         edit.note?.let { BasicText(it, Modifier.padding(top = 14.dp), style = Guga.song(24.sp, color = colors.dim), maxLines = 2, overflow = TextOverflow.Ellipsis) }
         Spacer(Modifier.height(36.dp))
-        val actions = listOfNotNull(TvSettingsEdit.SAVE, TvSettingsEdit.REVEAL.takeIf { edit.secret }, TvSettingsEdit.CLEAR)
+        val actions = listOfNotNull(TvSettingsEdit.SAVE, TvSettingsEdit.REVEAL.takeIf { edit.secret }, TvSettingsEdit.CLEAR, TvSettingsEdit.PHONE)
         TvGroup(TvSettingsEdit.ACTIONS, actions, horizontal = true, default = TvSettingsEdit.SAVE)
         Row(horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
             for (id in actions) {
                 val label = when (id) {
-                    TvSettingsEdit.SAVE -> "保存"
+                    TvSettingsEdit.SAVE -> save
                     TvSettingsEdit.REVEAL -> if (reveal) "隐藏" else "显示"
+                    TvSettingsEdit.PHONE -> "手机输入"
                     else -> "清空"
                 }
                 TvActionButton(
@@ -140,12 +178,21 @@ internal fun TvSettingsEditPane(
                         when (id) {
                             TvSettingsEdit.SAVE -> onSave()
                             TvSettingsEdit.REVEAL -> onReveal()
+                            TvSettingsEdit.PHONE -> phone = !phone
                             else -> onDraft("")
                         }
                     },
                     Modifier.width(200.dp),
                     primary = id == TvSettingsEdit.SAVE,
                 )
+            }
+        }
+        if (phone) {
+            val ask = remember(edit.id) { if (lead == null) TvSettingsEdit.phoneAsk(edit, save) else TvSettingsEdit.phoneAsk(edit, save, lead) }
+            TvPhoneAsk(ask, Modifier.padding(top = TvPhoneSpec.TOP)) { sent ->
+                onDraft(sent.getValue(TvSettingsEdit.PHONE_VALUE))
+                focus.request(TvSettingsEdit.SAVE)
+                null
             }
         }
     }

@@ -113,7 +113,7 @@ internal fun TraktGroup() {
             SettingRow("同步观看进度到 Trakt", note = lastMark, tag = "trakt-scrobble") {
                 OnOff(prefs.scrobble, { TraktService.setPrefs(g.deps.local, prefs.copy(scrobble = it)) })
             }
-            SettingRow("同步 Trakt 已看记录到 Emby", note = syncMsg ?: "仅将未看条目标记为已看", tag = "trakt-sync") {
+            SettingRow("同步 Trakt 已看记录到服务器", note = syncMsg ?: "仅将未看条目标记为已看", tag = "trakt-sync") {
                 ActionWord(if (syncMsg == "同步中…") "同步中…" else "同步", {
                     val client = g.session.session.value?.client ?: return@ActionWord
                     scope.launch { TraktService.syncToEmby(client) }

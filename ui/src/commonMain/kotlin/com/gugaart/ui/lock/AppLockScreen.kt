@@ -7,12 +7,14 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -35,14 +37,17 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.gugaart.ui.components.AppTip
+import com.gugaart.ui.data.Privacy
 import com.gugaart.ui.screens.settings.rememberGugaStore
 import com.gugaart.ui.theme.Guga
 import com.gugugaga.app.ui.LocalGraph
@@ -53,15 +58,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 
-fun lockPrompt(task: LockTask, step: Int): String = when (task) {
+fun lockPrompt(task: LockTask, step: Int, forPrivate: Boolean = false): String = when (task) {
     LockTask.Unlock -> "输入密码"
-    LockTask.Set -> if (step == 0) "设置 4 位密码" else "再次输入密码"
+    LockTask.Set -> if (step != 0) "再次输入密码" else if (forPrivate) "私密内容需要应用锁，请设置 4 位密码" else "设置 4 位密码"
     LockTask.Disable -> "输入密码以关闭应用锁"
     LockTask.Change -> when (step) {
         0 -> "输入当前密码"
         1 -> "输入新密码"
         else -> "再次输入密码"
     }
+    LockTask.Private -> "输入密码以打开私密内容"
 }
 
 
@@ -110,7 +116,19 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
     val g = LocalGraph.current
     val colors = Guga.colors
     val store = rememberGugaStore()
-    val bio = LocalBiometric.current?.takeIf { task == LockTask.Unlock && bioOn && it.available() }
+
+    var old by remember(task) { mutableStateOf(if (task == LockTask.Set && Privacy.any) null else false) }
+    if (old == null) LaunchedEffect(task) {
+        old = try {
+            AppLock.pinSaved(g.deps.secure)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+    val checksOld = task == LockTask.Change || old == true
+    val bio = LocalBiometric.current?.takeIf { (task == LockTask.Unlock || task == LockTask.Private) && bioOn && it.available() }
     val scope = rememberCoroutineScope()
     var entered by remember(task) { mutableStateOf("") }
     var step by remember(task) { mutableIntStateOf(0) }
@@ -143,7 +161,8 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
     }
     LaunchedEffect(task) {
         repeat(10) {
-            if (runCatching { focus.requestFocus() }.isSuccess) return@LaunchedEffect
+
+            if (runCatching { focus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
             delay(16)
         }
     }
@@ -164,6 +183,19 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
     }
     fun runBio() {
         val b = bio ?: return
+        if (task == LockTask.Private) {
+
+            val ticket = PrivateGate.ticket
+            scope.launch {
+                val secure = g.deps.secure
+                if (!AppLock.pinSaved(secure)) msg = PIN_LOST
+                else if (b.authenticate("打开私密内容") && AppLock.pinSaved(secure)) {
+                    PrivateGate.passed(ticket)
+                    AppLock.saveTries(secure)
+                }
+            }
+            return
+        }
         scope.launch {
             if (b.authenticate("解锁咕咕嘎嘎")) {
                 AppLock.unlockedByBiometric()
@@ -185,6 +217,12 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
                         is PinResult.Wrong -> msg = "密码错误 · 还可尝试 ${r.left} 次"
                         is PinResult.Cooling -> cooling = r.seconds
                     }
+                    LockTask.Private -> when (val r = withContext(Dispatchers.Default) { PrivateGate.verify(secure, pin) }) {
+                        null -> msg = PIN_LOST
+                        PinResult.Ok -> PrivateGate.passed()
+                        is PinResult.Wrong -> msg = "密码错误 · 还可尝试 ${r.left} 次"
+                        is PinResult.Cooling -> cooling = r.seconds
+                    }
                     LockTask.Disable -> when (val r = withContext(Dispatchers.Default) { AppLock.check(secure, pin) }) {
                         PinResult.Ok -> {
                             AppLock.clear(secure)
@@ -197,9 +235,9 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
                         is PinResult.Cooling -> cooling = r.seconds
                     }
                     LockTask.Set, LockTask.Change -> {
-                        val firstStep = if (task == LockTask.Change) 1 else 0
+                        val firstStep = if (checksOld) 1 else 0
                         when {
-                            task == LockTask.Change && step == 0 -> when (val r = withContext(Dispatchers.Default) { AppLock.check(secure, pin) }) {
+                            checksOld && step == 0 -> when (val r = withContext(Dispatchers.Default) { AppLock.check(secure, pin) }) {
                                 PinResult.Ok -> { step = 1; msg = null }
                                 is PinResult.Wrong -> msg = "密码错误 · 还可尝试 ${r.left} 次"
                                 is PinResult.Cooling -> cooling = r.seconds
@@ -212,10 +250,17 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
                                 AppLock.enabled = true
                                 AppLock.done()
                                 AppTip.show(if (task == LockTask.Set) "应用锁已开启" else "密码已修改")
+
+                                if (task == LockTask.Set) PrivateGate.passed()
                             }
                         }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+
+                msg = "无法读写应用锁密码，请重试"
             } finally {
                 entered = ""
                 busy = false
@@ -224,7 +269,7 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
     }
 
     fun press(k: String?) {
-        if (busy || k == null) return
+        if (busy || old == null || k == null) return
         when (k) {
             KEY_BIO -> runBio()
             KEY_CANCEL -> AppLock.cancel()
@@ -237,10 +282,8 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
         }
     }
 
-    val keySize: Dp = if (tv) 112.dp else 68.dp
     val gap: Dp = if (tv) 20.dp else 12.dp
-    val digit: TextUnit = if (tv) 44.sp else 26.sp
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(colors.paper)
@@ -274,9 +317,20 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
             .testTag("app-lock"),
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            BasicText(if (task == LockTask.Unlock) "已锁定" else "应用锁", style = Guga.song(if (tv) 44.sp else 26.sp, FontWeight.Black, letterSpacing = 0.12.em), maxLines = 1)
-            BasicText(lockPrompt(task, step), Modifier.padding(top = if (tv) 14.dp else 8.dp), style = Guga.song(if (tv) 26.sp else 15.sp, color = colors.dim), maxLines = 1)
+
+        val low = !tv && maxHeight < LockSpec.LOW
+
+        val lowKey: Dp = minOf(
+            (maxHeight - LockSpec.LOW_MARGIN * 2 - gap * 3) / 4,
+            (maxWidth - LockSpec.LOW_MARGIN * 2 - LockSpec.LOW_GAP - LockSpec.LOW_SIDE_MIN - gap * 2) / 3,
+        ).coerceIn(LockSpec.KEY_MIN, LockSpec.KEY)
+
+        val lines = if (tv) 1 else if (low) 3 else 2
+
+        val msgRoom = if (tv) 64.dp else with(LocalDensity.current) { maxOf(LockSpec.MSG, LockSpec.MSG.value.sp.toDp()) }
+        val head: @Composable () -> Unit = {
+            BasicText(if (task == LockTask.Unlock) "已锁定" else if (task == LockTask.Private) PrivateSettingsCopy.TITLE else "应用锁", style = Guga.song(if (tv) 44.sp else 26.sp, FontWeight.Black, letterSpacing = 0.12.em), maxLines = 1)
+            BasicText(lockPrompt(if (checksOld) LockTask.Change else task, step, PrivateGate.asking), Modifier.padding(top = if (tv) 14.dp else 8.dp), style = Guga.song(if (tv) 26.sp else 15.sp, color = colors.dim).copy(textAlign = TextAlign.Center), maxLines = lines)
             Row(Modifier.padding(top = if (tv) 40.dp else 26.dp), horizontalArrangement = Arrangement.spacedBy(if (tv) 26.dp else 16.dp)) {
                 repeat(AppLock.LENGTH) { i ->
                     val filled = i < entered.length
@@ -287,9 +341,15 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
                     )
                 }
             }
-            Box(Modifier.height(if (tv) 64.dp else 40.dp), contentAlignment = Alignment.Center) {
-                msg?.let { BasicText(it, style = Guga.song(if (tv) 24.sp else 13.sp, FontWeight.Bold, colors.seal), maxLines = 1, modifier = Modifier.testTag("lock-msg")) }
+            Box(Modifier.height(msgRoom), contentAlignment = Alignment.Center) {
+                msg?.let { BasicText(it, style = Guga.song(if (tv) 24.sp else 13.sp, FontWeight.Bold, colors.seal).copy(textAlign = TextAlign.Center), maxLines = lines, modifier = Modifier.testTag("lock-msg")) }
             }
+        }
+        val keyboard: @Composable (Dp) -> Unit = { keySize ->
+
+            val density = LocalDensity.current
+            val digit = if (tv) 44.sp else with(density) { minOf(LockSpec.DIGIT.value.sp.toDp(), keySize * LockSpec.DIGIT_MAX).toSp() }
+            val word = if (tv) 22.sp else with(density) { minOf(LockSpec.WORD.value.sp.toDp(), keySize * LockSpec.WORD_MAX).toSp() }
             Column(verticalArrangement = Arrangement.spacedBy(gap)) {
                 for (r in 0 until 4) {
                     Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -314,7 +374,7 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
                                 val small = k == KEY_BIO || k == KEY_CANCEL
                                 BasicText(
                                     label,
-                                    style = if (small) Guga.song(if (tv) 22.sp else 13.sp, FontWeight.Bold, if (focused) colors.onInk else colors.ink) else Guga.numeral(digit, if (focused) colors.onInk else colors.ink),
+                                    style = if (small) Guga.song(word, FontWeight.Bold, if (focused) colors.onInk else colors.ink) else Guga.numeral(digit, if (focused) colors.onInk else colors.ink),
                                     maxLines = 1,
                                 )
                             }
@@ -322,11 +382,66 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
                     }
                 }
             }
+        }
+        val forgot: @Composable (Modifier, Int) -> Unit = { m, lines ->
             if (task == LockTask.Unlock) {
-                BasicText("忘记密码时，需清除应用数据并重新登录", Modifier.padding(top = if (tv) 36.dp else 22.dp), style = Guga.note(if (tv) 20.sp else 11.sp, colors.faint), maxLines = 1)
+                BasicText("忘记密码时，需清除应用数据并重新登录", m, style = Guga.note(if (tv) 20.sp else 11.sp, colors.faint).copy(textAlign = TextAlign.Center), maxLines = lines)
+            } else if (task == LockTask.Private && bio != null) {
+
+                com.gugaart.ui.components.TextLink("取消", { AppLock.cancel() }, m.testTag("lock-cancel"), color = colors.dim)
+            }
+        }
+        if (low) {
+            Row(Modifier.padding(horizontal = LockSpec.LOW_MARGIN), horizontalArrangement = Arrangement.spacedBy(LockSpec.LOW_GAP), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f, fill = false).width(LockSpec.LOW_SIDE), horizontalAlignment = Alignment.CenterHorizontally) {
+                    head()
+                    forgot(Modifier, lines)
+                }
+                keyboard(lowKey)
+            }
+        } else if (tv) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                head()
+                keyboard(112.dp)
+                forgot(Modifier.padding(top = 36.dp), lines)
+            }
+        } else {
+            Column(Modifier.padding(LockSpec.LOW_MARGIN), horizontalAlignment = Alignment.CenterHorizontally) {
+                head()
+
+                BoxWithConstraints(Modifier.weight(1f, fill = false)) {
+                    keyboard(minOf((maxHeight - gap * 3) / 4, (maxWidth - gap * 2) / 3).coerceIn(LockSpec.KEY_MIN, LockSpec.KEY))
+                }
+                forgot(Modifier.padding(top = 22.dp), lines)
             }
         }
     }
+}
+
+
+private object LockSpec {
+    val KEY = 68.dp
+    val KEY_MIN = 32.dp
+
+
+    val DIGIT = 26.dp
+    const val DIGIT_MAX = 0.62f
+    val WORD = 13.dp
+    const val WORD_MAX = 0.4f
+
+
+    val MSG = 40.dp
+
+
+    val LOW = 520.dp
+
+
+    val LOW_MARGIN = 24.dp
+    val LOW_GAP = 40.dp
+    val LOW_SIDE = 240.dp
+
+
+    val LOW_SIDE_MIN = 150.dp
 }
 
 private fun digitOf(k: Key): String? = when (k) {

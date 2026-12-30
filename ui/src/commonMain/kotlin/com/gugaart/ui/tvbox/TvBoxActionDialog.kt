@@ -76,6 +76,7 @@ import com.gugaart.tvbox.decodeBase64Lenient
 import com.gugaart.ui.components.Chip
 import com.gugaart.ui.components.PaperField
 import com.gugaart.ui.components.PrimaryButton
+import com.gugaart.ui.components.noticePaper
 import com.gugaart.ui.components.typingTarget
 import com.gugaart.ui.desktop.DeskChip
 import com.gugaart.ui.desktop.DesktopKeys
@@ -92,14 +93,13 @@ import com.gugaart.ui.tv.TvSpec
 import com.gugaart.ui.tv.system.TvEditText
 import com.gugaart.ui.tv.tv
 import com.gugaart.ui.tv.tvRescueFocus
+import com.gugaart.ui.tv.tvTrap
 import com.gugugaga.app.data.decodeImage
 import com.gugugaga.app.data.rememberImage
 import com.gugugaga.app.nav.NavController
 import com.gugugaga.app.nav.Route
 import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.ds.focus.FocusZoneScope
-import com.gugugaga.ds.focus.ZoneRestore
-import com.gugugaga.ds.focus.focusZone
 import com.gugugaga.ds.icons.GuguIcon
 import com.gugugaga.ds.icons.Icon
 import com.gugugaga.ds.physics.PressState
@@ -574,7 +574,7 @@ fun TvBoxTvActionHost() {
                     .heightIn(max = 920.dp)
                     .background(colors.paper)
                     .border(1.dp, colors.ink.copy(alpha = 0.6f))
-                    .focusZone(TV_ACTION_ZONE, ZoneRestore.Nearest, trap = true, trapActive = { TvBoxActionState.active != null })
+                    .tvTrap(TV_ACTION_ZONE) { TvBoxActionState.active != null }
                     .padding(44.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1137,7 +1137,7 @@ fun TvBoxActionToastHost(modifier: Modifier = Modifier, tv: Boolean = false) {
         if (tv) {
             Row(
                 Modifier
-                    .background(colors.ink)
+                    .noticePaper(tv = true)
                     .drawBehind { drawRect(colors.seal, size = Size(8.dp.toPx(), size.height)) }
                     .padding(start = 40.dp, end = 36.dp, top = 16.dp, bottom = 16.dp)
                     .testTag("tvbox-action-toast"),
@@ -1153,7 +1153,7 @@ fun TvBoxActionToastHost(modifier: Modifier = Modifier, tv: Boolean = false) {
         } else {
             Row(
                 Modifier
-                    .background(colors.ink)
+                    .noticePaper(tv = false)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
                     .testTag("tvbox-action-toast"),
                 verticalAlignment = Alignment.CenterVertically,

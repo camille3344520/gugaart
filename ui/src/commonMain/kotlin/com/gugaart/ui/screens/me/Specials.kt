@@ -1,5 +1,7 @@
 package com.gugaart.ui.screens.me
 
+import com.gugaart.ui.data.publicOnly
+import com.gugaart.ui.data.publicCount
 import androidx.compose.runtime.Immutable
 import com.gugaart.ui.components.civilFromEpochDay
 import com.gugaart.ui.data.GugaPrefs
@@ -320,20 +322,22 @@ private const val IDS_PER_REQUEST = 60
 suspend fun loadWatchFacts(client: EmbyClient, utcOffsetMs: (Long) -> Long): WatchFacts {
     val fields = listOf("DateCreated", "Genres", "ProductionYear", "CommunityRating", "ParentId")
     val opts = ItemsRequestOptions(fields = fields, enableImages = false, enableUserData = true)
-    val movies = client.getItems(LibraryQuery(includeItemTypes = listOf("Movie"), recursive = true, status = listOf("IsPlayed"), limit = EPISODE_SCAN), opts).items
-    val episodes = client.getItems(LibraryQuery(includeItemTypes = listOf("Episode"), recursive = true, status = listOf("IsPlayed"), limit = EPISODE_SCAN), opts).items
+    val movies = client.publicOnly(client.getItems(LibraryQuery(includeItemTypes = listOf("Movie"), recursive = true, status = listOf("IsPlayed"), limit = EPISODE_SCAN), opts).items)
+    val episodes = client.publicOnly(client.getItems(LibraryQuery(includeItemTypes = listOf("Episode"), recursive = true, status = listOf("IsPlayed"), limit = EPISODE_SCAN), opts).items)
     val seriesIds = episodes.mapNotNull { it.seriesId }.distinct()
     val series = seriesIds.chunked(IDS_PER_REQUEST).flatMap { ids ->
         client.getItemsByIds(ids, ItemsRequestOptions(fields = listOf("Genres", "ProductionYear", "CommunityRating"), enableImages = false, enableUserData = false))
     }.associateBy { it.id }
-    val longDone = client.getItems(
-        LibraryQuery(includeItemTypes = listOf("Series"), recursive = true, status = listOf("IsPlayed"), limit = 2000),
-        ItemsRequestOptions(fields = listOf("RecursiveItemCount"), enableImages = false, enableUserData = false),
-    ).items.count { (it.recursiveItemCount ?: 0) >= LONG_SERIES }
+    val longDone = client.publicOnly(
+        client.getItems(
+            LibraryQuery(includeItemTypes = listOf("Series"), recursive = true, status = listOf("IsPlayed"), limit = 2000),
+            ItemsRequestOptions(fields = listOf("RecursiveItemCount"), enableImages = false, enableUserData = false),
+        ).items,
+    ).count { (it.recursiveItemCount ?: 0) >= LONG_SERIES }
 
     val count = ItemsRequestOptions(fields = listOf("ParentId"), enableImages = false, enableUserData = false)
-    val seasonsDone = client.getItems(LibraryQuery(includeItemTypes = listOf("Season"), recursive = true, status = listOf("IsPlayed"), limit = 1), count).totalRecordCount
-    val favorites = client.getItems(LibraryQuery(includeItemTypes = listOf("Movie", "Series"), recursive = true, status = listOf("IsFavorite"), limit = 1), count).totalRecordCount
+    val seasonsDone = client.publicCount(LibraryQuery(includeItemTypes = listOf("Season"), recursive = true, status = listOf("IsPlayed")), count)
+    val favorites = client.publicCount(LibraryQuery(includeItemTypes = listOf("Movie", "Series"), recursive = true, status = listOf("IsFavorite")), count)
     val records = movies.map { playedRecordOf(it) } + episodes.map { playedRecordOf(it, it.seriesId?.let(series::get)) }
     return WatchFacts(records, longDone, utcOffsetMs, seasonsDone, favorites)
 }

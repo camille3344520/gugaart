@@ -54,7 +54,7 @@ internal enum class PlateLook(
     Headed(PlateFrame.Wide, PressSpec.WIDE_FROST_FROM, PressSpec.WIDE_FROST_TO, PressSpec.WIDE_MELT_FROM, PressSpec.WIDE_MELT_TO, PressSpec.HEADED_TOP_SOLID, PressSpec.HEADED_TOP, 1f),
 
 
-    Face(PlateFrame.Tall, PressSpec.FACE_FROST_FROM, PressSpec.FACE_FROST_TO, PressSpec.FACE_MELT_FROM, PressSpec.FACE_MELT_TO, PressSpec.TOP_NONE, PressSpec.TOP_EDGE, PressSpec.TOP_EDGE_PEAK),
+    Face(PlateFrame.Portrait, PressSpec.FACE_FROST_FROM, PressSpec.FACE_FROST_TO, PressSpec.FACE_MELT_FROM, PressSpec.FACE_MELT_TO, PressSpec.TOP_NONE, PressSpec.TOP_EDGE, PressSpec.TOP_EDGE_PEAK),
 
 
     Cover(PlateFrame.Wide, PressSpec.HOME_FROST_FROM, PressSpec.HOME_FROST_TO, PressSpec.HOME_MELT_FROM, PressSpec.HOME_MELT_TO, PressSpec.HOME_TOP_SOLID, PressSpec.HOME_TOP, 1f),
@@ -64,7 +64,7 @@ internal enum class PlateLook(
 }
 
 
-internal enum class PlateFrame { Tall, Wide, Screen }
+internal enum class PlateFrame { Tall, Portrait, Wide, Screen }
 
 
 internal fun plateRect(width: Int, height: Int, box: Size, frame: PlateFrame): Rect {
@@ -76,8 +76,10 @@ internal fun plateRect(width: Int, height: Int, box: Size, frame: PlateFrame): R
     val most = width * PressSpec.MAX_ENLARGE
     fun middle(w: Float, top: Float) = Rect((box.width - w) / 2f, top, (box.width + w) / 2f, top + w / aspect)
     return when {
-        frame == PlateFrame.Tall && !upright -> Rect(0f, 0f, box.width, (box.width / aspect).coerceAtLeast(box.height * PressSpec.BAND_LEAST).coerceAtMost(box.height))
-        frame == PlateFrame.Tall -> if (most >= box.width * PressSpec.NEARLY_FULL) full else {
+        (frame == PlateFrame.Tall || frame == PlateFrame.Portrait) && !upright -> Rect(0f, 0f, box.width, (box.width / aspect).coerceAtLeast(box.height * PressSpec.BAND_LEAST).coerceAtMost(box.height))
+
+        frame == PlateFrame.Tall && width >= PressSpec.POSTER_FILLS_FROM -> full
+        frame == PlateFrame.Tall || frame == PlateFrame.Portrait -> if (most >= box.width * PressSpec.NEARLY_FULL) full else {
             val w = minOf(most, box.height * PressSpec.TITLE_AT * aspect)
             middle(w, ((box.height * PressSpec.TITLE_AT - w / aspect) / 2f).coerceAtLeast(0f))
         }

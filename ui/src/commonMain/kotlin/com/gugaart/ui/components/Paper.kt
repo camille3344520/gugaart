@@ -28,9 +28,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -62,29 +69,73 @@ fun Kicker(parts: List<String>, modifier: Modifier = Modifier) {
 
 
 
+
 @Composable
-fun SectionHeader(title: String, english: String, modifier: Modifier = Modifier, number: String? = null, trailing: String? = null, onTrailing: (() -> Unit)? = null) {
+fun SectionHeader(title: String, english: String, modifier: Modifier = Modifier, number: String? = null, trailing: String? = null, onTrailing: (() -> Unit)? = null, link: String? = null) {
     val colors = Guga.colors
     val type = Guga.type
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
         if (number != null) {
             BasicText(number, Modifier.padding(end = 10.dp), style = Guga.numeral(type.section, colors.spot))
         }
-        BasicText(title, style = Guga.song(type.section, FontWeight.Black), maxLines = 1)
-        Spacer(Modifier.width(12.dp))
-        BasicText(english, Modifier.padding(bottom = 3.dp).inked(), style = Guga.numeral(type.kicker * 1.05f, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
+        HeadLine(Modifier.weight(1f)) {
+            BasicText(title, style = Guga.song(type.section, FontWeight.Black), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(english, Modifier.padding(start = 12.dp, bottom = 3.dp).inked(), style = Guga.numeral(type.kicker * 1.05f, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
 
-        Box(Modifier.weight(1f).padding(start = 12.dp, end = if (trailing != null) 12.dp else 0.dp).padding(bottom = 8.dp).height(Guga.dimens.ruleHair).background(colors.line))
+            Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = if (trailing != null) 12.dp else 0.dp).padding(bottom = 8.dp).height(Guga.dimens.ruleHair).background(colors.line))
+        }
         if (trailing != null) {
             val press = rememberPressState()
             BasicText(
-                trailing,
-                Modifier.padding(bottom = 3.dp).then(if (onTrailing != null) Modifier.pressGraphics(press).pressable(press, label = trailing, onClick = onTrailing) else Modifier),
+                linked(trailing, link, colors.ink),
+                Modifier.padding(bottom = 3.dp).then(if (onTrailing != null) Modifier.then(if (link != null) Modifier.tallTouch() else Modifier).pressGraphics(press).pressable(press, label = trailing, onClick = onTrailing).padding(vertical = if (link != null) TALL_TOUCH else 0.dp) else Modifier),
                 style = Guga.note(type.caption, colors.dim),
                 maxLines = 1,
             )
         }
     }
+}
+
+
+@Composable
+private fun HeadLine(modifier: Modifier, content: @Composable () -> Unit) = Layout(content, modifier) { (title, english, rule), c ->
+    val loose = c.copy(minWidth = 0, minHeight = 0)
+    val small = english.measure(loose.copy(maxWidth = Constraints.Infinity))
+    val name = title.measure(loose)
+
+    val whole = !c.hasBoundedWidth || name.width + small.width <= c.maxWidth
+    val after = name.width + if (whole) small.width else 0
+    val wide = if (c.hasBoundedWidth) c.maxWidth else after
+    val line = rule.measure(loose.copy(maxWidth = (wide - after).coerceAtLeast(0)))
+    val h = maxOf(name.height, if (whole) small.height else 0, line.height)
+    layout(wide, h) {
+        name.place(0, h - name.height)
+        if (whole) small.place(name.width, h - small.height)
+        line.place(after, h - line.height)
+    }
+}
+
+
+fun Modifier.wholeOrNone(): Modifier = layout { measurable, c ->
+    val p = measurable.measure(c.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+    if (p.width > c.maxWidth) layout(0, 0) {} else layout(p.width, p.height) { p.place(0, 0) }
+}
+
+
+fun linked(text: String, link: String?, ink: Color): AnnotatedString = buildAnnotatedString {
+    append(text)
+    val at = if (link == null) -1 else text.lastIndexOf(link)
+    if (link != null && at >= 0) addStyle(SpanStyle(color = ink, textDecoration = TextDecoration.Underline), at, at + link.length)
+}
+
+
+private val TALL_TOUCH = 14.dp
+
+
+private fun Modifier.tallTouch(): Modifier = layout { measurable, c ->
+    val p = measurable.measure(c)
+    val more = TALL_TOUCH.roundToPx()
+    layout(p.width, p.height - more * 2) { p.place(0, -more) }
 }
 
 
@@ -224,7 +275,7 @@ private object HatchTiles {
 
 
 @Composable
-fun HatchPlate(text: String, modifier: Modifier = Modifier, caption: String? = null, textSize: androidx.compose.ui.unit.TextUnit = Guga.type.section) {
+fun HatchPlate(text: String, modifier: Modifier = Modifier, caption: String? = null, textSize: androidx.compose.ui.unit.TextUnit = Guga.type.section, captionLines: Int = 2, captionColor: Color = Guga.colors.faint) {
     val colors = Guga.colors
     Box(
         modifier
@@ -238,7 +289,7 @@ fun HatchPlate(text: String, modifier: Modifier = Modifier, caption: String? = n
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(6.dp)) {
             BasicText(text, style = Guga.song(textSize, FontWeight.Black, colors.dim), maxLines = 1)
-            if (caption != null) BasicText(caption, Modifier.padding(top = 4.dp), style = Guga.song(Guga.type.fine, color = colors.faint), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (caption != null) BasicText(caption, Modifier.padding(top = 4.dp), style = Guga.song(Guga.type.fine, color = captionColor), maxLines = captionLines, overflow = TextOverflow.Ellipsis)
         }
     }
 }

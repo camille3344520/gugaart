@@ -195,10 +195,10 @@ private fun DesktopPageOf(page: IssuePage, today: Today, tvbox: Boolean, signedI
             WideTab.Me -> if (tvbox && !signedIn) com.gugaart.ui.tvbox.TvBoxDesktopMe(today) else DesktopMeScreen(today, null)
         }
         Route.Discover -> DesktopDiscoverScreen(today)
-        is Route.Library -> DesktopLibraryScreen(route.id, today)
+        is Route.Library -> com.gugaart.ui.lock.PrivateGuard(route.id, library = true) { DesktopLibraryScreen(route.id, today) }
         is Route.Search -> if (tvbox) com.gugaart.ui.tvbox.TvBoxDesktopSearch(route.q, today) else DesktopSearchScreen(route.q, today)
-        is Route.Item -> DesktopItemScreen(route.id, today)
-        is Route.History -> if (tvbox && (!signedIn || route.tab == "favorites")) com.gugaart.ui.tvbox.TvBoxDesktopMe(today, favorites = route.tab == "favorites") else DesktopMeScreen(today, route.tab)
+        is Route.Item -> com.gugaart.ui.lock.PrivateGuard(route.id) { DesktopItemScreen(route.id, today) }
+        is Route.History -> if (route.tab == com.gugaart.ui.lock.PRIVATE_TAB) com.gugaart.ui.screens.me.PrivatePage() else if (tvbox && (!signedIn || route.tab == "favorites")) com.gugaart.ui.tvbox.TvBoxDesktopMe(today, favorites = route.tab == "favorites") else DesktopMeScreen(today, route.tab)
         is Route.Settings -> if (com.gugaart.ui.tvbox.TvBoxHub.active != null && route.section == com.gugaart.ui.screens.settings.SETTINGS_SITES) com.gugaart.ui.tvbox.TvBoxDesktopSites(today) else DesktopSettingsScreen(route.section, today)
         Route.Servers, is Route.Login -> DesktopLoginScreen(today, chrome = true)
         else -> DesktopComing(today, "此页面")

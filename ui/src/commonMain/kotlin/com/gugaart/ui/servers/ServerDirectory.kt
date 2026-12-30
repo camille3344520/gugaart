@@ -18,7 +18,6 @@ import com.gugugaga.core.Transport
 import com.gugugaga.core.apiBaseOf
 import com.gugugaga.core.buildEmbyHeaders
 import com.gugugaga.core.currentTimeMillis
-import com.gugugaga.core.describeEmbyError
 import com.gugugaga.core.identityForServer
 import com.gugugaga.core.joinUrl
 import com.gugugaga.core.platformHttpClient
@@ -123,7 +122,7 @@ class ServerDirectory(
             when (e.kind) {
                 EmbyException.Kind.Unauthorized -> SwitchResult.NeedsLogin
                 EmbyException.Kind.Network, EmbyException.Kind.Timeout -> SwitchResult.Offline
-                else -> SwitchResult.Failed(describeEmbyError(e))
+                else -> SwitchResult.Failed(com.gugaart.ui.data.serverProblem(e))
             }
         } catch (e: Exception) {
             SwitchResult.Failed(e.message ?: "切换失败")

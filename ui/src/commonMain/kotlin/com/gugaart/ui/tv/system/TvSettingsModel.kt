@@ -323,10 +323,10 @@ fun tvSettingRows(
         if (sources != null) listOfNotNull(
             TvHead("订阅", "SUBSCRIPTION"),
             TvLink("source", "订阅源", "切换或添加订阅", sources.name ?: "未使用", sources.openServers),
-            if (sources.name != null) TvLink("sites", "站点", "检测站点可用性", sources.sites?.let { "$it 个" }.orEmpty(), sources.openSites) else null,
+            if (sources.name != null) TvLink("sites", "站点", "查看站点，登录网盘", sources.sites?.let { "$it 个" }.orEmpty(), sources.openSites) else null,
         ) + tmdb + listOf(
-            TvHead("服务器", "EMBY"),
-            TvLink("emby", "Emby 服务器", "连接 Emby 媒体库", sources.emby ?: "登录", sources.openEmby),
+            TvHead("服务器", "SERVER"),
+            TvLink("emby", "媒体服务器", "Emby 或 Jellyfin", sources.emby ?: "登录", sources.openEmby),
         ) + others + synced
         else listOf(
             TvHead("当前账号", "SIGNED IN"),
@@ -488,7 +488,7 @@ fun tvSettingRows(
             TvToggle("cdnPick", "CDN 优选", "低速时切换节点", a.cdnPick) { put(com.gugugaga.app.player.ACCEL_CDN_PICK_KEY, JsonPrimitive(it)) },
             one("connections", "连接数", null, com.gugugaga.app.player.ACCEL_CONNECTION_CHOICES.map { it to "$it 条" }, a.connections, "CONN") { put(com.gugugaga.app.player.ACCEL_CONNECTIONS_KEY, JsonPrimitive(it)) },
             one("proxyMode", "连接方式", null, listOf("auto" to "自动", "direct" to "始终直连", "proxy" to "始终经代理"), a.strmProxyMode, "ROUTE") { put(STRM_PROXY_MODE_KEY, JsonPrimitive(it)) },
-            TvToggle("preferStrm", "优先直连 strm 目标", "跳过 Emby 中转", a.preferStrmTarget) { put("preferStrmTarget", JsonPrimitive(it)) },
+            TvToggle("preferStrm", "优先直连 strm 目标", "跳过服务器中转", a.preferStrmTarget) { put("preferStrmTarget", JsonPrimitive(it)) },
             TvHead("缓存", "CACHE"),
 
             one(
@@ -511,8 +511,8 @@ fun tvSettingRows(
         TvHead("更新", "UPDATE"),
         if (g.updater.enabled) TvAction("about-check", "检查更新", com.gugaart.ui.screens.settings.updateNote(g.deps.appVersion, g.updater.status.value.lastResult), "检查") { com.gugaart.ui.screens.update.UpdateConsent.checkByHand(g) }
         else TvInfo("about-check", "检查更新", "未开启", "当前版本 ${g.deps.appVersion} · 不支持检查更新"),
-    ) + com.gugaart.ui.lock.tvAppLockRows(prefs, store) + (backup?.let {
-        listOf(TvHead("备份与恢复", "BACKUP"), TvSub(TV_BACKUP, "WebDAV", "设置、弹幕服务器、Emby 地址", if (it.webdav.complete) "已配置" else "未配置"))
+    ) + com.gugaart.ui.lock.tvAppLockRows(prefs, store) + com.gugaart.ui.lock.tvPrivateRows(g.session.session.value != null, prefs.appLock, onClearQueries) + (backup?.let {
+        listOf(TvHead("备份与恢复", "BACKUP"), TvSub(TV_BACKUP, "WebDAV", "设置、弹幕服务器、媒体服务器地址", if (it.webdav.complete) "已配置" else "未配置"))
     } ?: emptyList()) + listOf(
         TvHead("设备信息", "DEVICE"),
 
@@ -543,7 +543,11 @@ const val TV_BACKUP = "backup"
 const val TV_BLOCK_WORDS = "dm-blockWords"
 
 
-fun tvSubTitle(sub: String): Pair<String, String> = if (sub == TV_BLOCK_WORDS) "屏蔽词" to "MUTED WORDS" else "WebDAV" to "BACKUP"
+fun tvSubTitle(sub: String): Pair<String, String> = when (sub) {
+    TV_BLOCK_WORDS -> "屏蔽词" to "MUTED WORDS"
+    com.gugaart.ui.lock.TV_PRIVATE -> "私密内容" to "PRIVATE"
+    else -> "WebDAV" to "BACKUP"
+}
 
 
 fun tvBlockWordRows(words: List<String>, write: (List<String>) -> Unit): List<TvSetting> =
@@ -689,7 +693,7 @@ internal fun tvTraktRows(t: TvTrakt): List<TvSetting> {
         is com.gugaart.ui.trakt.TraktState.Connected -> {
             rows += TvAction("trakt-account", "已连接 Trakt", s.user?.let { "@$it" }, "断开", confirm = "再按一次确定：断开 Trakt") { t.disconnect() }
             rows += TvToggle("trakt-scrobble", "同步观看进度到 Trakt", t.lastMark, t.prefs.scrobble) { t.setPrefs(t.prefs.copy(scrobble = it)) }
-            rows += TvAction("trakt-sync", "同步 Trakt 已看记录到 Emby", t.syncMessage ?: "仅将未看条目标记为已看", if (t.syncMessage == "同步中…") "同步中…" else "同步") { if (t.syncMessage != "同步中…") t.sync() }
+            rows += TvAction("trakt-sync", "同步 Trakt 已看记录到服务器", t.syncMessage ?: "仅将未看条目标记为已看", if (t.syncMessage == "同步中…") "同步中…" else "同步") { if (t.syncMessage != "同步中…") t.sync() }
             rows += TvToggle("trakt-autosync", "打开应用时自动同步", null, t.prefs.autoSync) { t.setPrefs(t.prefs.copy(autoSync = it)) }
 
             rows += TvHead("追更日历", "TRAKT CALENDAR")

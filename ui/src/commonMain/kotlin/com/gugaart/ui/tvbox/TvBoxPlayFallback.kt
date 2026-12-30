@@ -340,6 +340,11 @@ object TvBoxLineHealth {
         }
     }
 
+
+    internal fun forget(gone: (TvBoxRef) -> Boolean) {
+        rounds.keys.removeAll { TvBoxRef.parse(it.substringBeforeLast('#'))?.let(gone) == true }
+    }
+
     internal fun reset() {
         rounds.clear()
         TvBoxPlaying.reset()

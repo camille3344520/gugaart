@@ -33,9 +33,10 @@ internal enum class NextShape { None, Wide, Tall }
 
 
 
+
 internal data class EndedStack(
     val hero: Dp, val words: Dp, val her: Dp, val herTop: Dp, val herMiddle: Boolean,
-    val next: Dp, val picture: DpSize, val beside: Boolean, val actions: Dp, val tall: Dp,
+    val next: Dp, val picture: DpSize, val beside: Boolean, val actions: Dp, val tall: Dp, val more: Boolean = false,
 )
 
 internal object EndedStackSpec {
@@ -76,8 +77,9 @@ internal object EndedStackSpec {
 
 
 
+
 internal fun endedStack(
-    width: Dp, height: Dp, clear: Dp, foot: Dp, words: Dp, shape: NextShape, below: Dp, beside: (Dp) -> Dp, actions: Dp, her: Boolean,
+    width: Dp, height: Dp, clear: Dp, foot: Dp, words: Dp, shape: NextShape, below: Dp, beside: (Dp) -> Dp, actions: Dp, her: Boolean, more: Dp = 0.dp,
 ): EndedStack {
     val s = EndedStackSpec
     val wide = width - s.SIDE * 2
@@ -95,7 +97,9 @@ internal fun endedStack(
     fun top(b: Block, withHer: Boolean) = tall - foot - actions - b.tall - s.GROUP - words - (if (withHer) herRow else 0.dp)
     fun fits(b: Block, withHer: Boolean, least: Float) = top(b, withHer) >= width * least * PressSpec.TITLE_AT
     val shown = blocks.filter { it !== bare || shape == NextShape.None }
-    val (block, stays) = shown.firstNotNullOfOrNull { b -> listOf(true, false).filter { !it || her }.firstOrNull { fits(b, it, s.HERO_LEAST) }?.let { b to it } }
+    val row = Block(DpSize.Zero, false, more + s.TO_KEYS).takeIf { shape == NextShape.None && more > 0.dp }
+    val (block, stays) = row?.takeIf { fits(it, her, s.HERO_LEAST) }?.let { it to her }
+        ?: shown.firstNotNullOfOrNull { b -> listOf(true, false).filter { !it || her }.firstOrNull { fits(b, it, s.HERO_LEAST) }?.let { b to it } }
         ?: shown.firstOrNull { fits(it, false, s.HERO_TIGHT) }?.let { it to false }
         ?: (bare to false)
     val room = top(block, stays)
@@ -109,7 +113,7 @@ internal fun endedStack(
         hero = at / PressSpec.TITLE_AT, words = at,
         her = if (big) s.HER_BIG else if (stays) s.HER else 0.dp,
         herTop = if (big) at + words + (free - s.HER_BIG) / 2 else at + words + s.HER_ABOVE, herMiddle = big,
-        next = next, picture = block.picture, beside = block.side, actions = actionsTop, tall = tall,
+        next = next, picture = block.picture, beside = block.side, actions = actionsTop, tall = tall, more = block === row,
     )
 }
 
@@ -120,7 +124,7 @@ internal fun endedStack(
 @Composable
 internal fun EndedUpright(
     height: Dp, face: Art, framing: Framing, shape: NextShape, picture: NextPictureState,
-    words: @Composable () -> Unit, label: @Composable () -> Unit, actions: @Composable () -> Unit,
+    words: @Composable () -> Unit, label: @Composable () -> Unit, actions: @Composable () -> Unit, more: (@Composable () -> Unit)? = null,
 ) {
     val foot = LocalPhoneInsets.current.bottom + EndedStackSpec.FOOT
     val clear = LocalPhoneInsets.current.top + EndedStackSpec.BACK
@@ -141,17 +145,20 @@ internal fun EndedUpright(
 
             { Box { NextPicturePlate(picture, 560.dp, PlayerSpec.NEXT_TALL) } },
             { if (her) MascotPose("G13", EndedStackSpec.HER_BIG, label = "鼓掌") },
+            { if (more != null) Box { more() } },
         ),
         modifier = Modifier.testTag("player-ended-upright").verticalScroll(rememberScrollState()),
     ) { parts, c ->
         val (heroIn, wordsIn, labelIn, actionsIn, pictureIn) = parts
         val herIn = parts[5]
+        val moreIn = parts[6]
         val side = EndedStackSpec.SIDE.roundToPx()
         val wide = c.maxWidth - side * 2
         fun List<Measurable>.high(width: Int) = first().maxIntrinsicHeight(width)
         val beside = { w: Dp -> labelIn.high(wide - (w + EndedStackSpec.BESIDE).roundToPx()).toDp() }
         val plan = endedStack(
             c.maxWidth.toDp(), height, clear, foot, wordsIn.high(wide).toDp(), shape, labelIn.high(wide).toDp(), beside, actionsIn.high(wide).toDp(), her = herIn.isNotEmpty(),
+            more = if (moreIn.isEmpty()) 0.dp else moreIn.high(wide).toDp(),
         )
         val hero = heroIn.first().measure(Constraints.fixed(c.maxWidth, plan.hero.roundToPx()))
         val said = wordsIn.first().measure(Constraints(maxWidth = wide))
@@ -161,6 +168,7 @@ internal fun EndedUpright(
         val shot = pictureIn.first().takeIf { pw > 0 }?.measure(Constraints(maxWidth = pw, maxHeight = ph))
         val textX = if (plan.beside) pw + EndedStackSpec.BESIDE.roundToPx() else 0
         val named = labelIn.first().measure(Constraints(maxWidth = wide - textX))
+        val row = moreIn.firstOrNull()?.takeIf { plan.more }?.measure(Constraints(maxWidth = wide))
         val pose = herIn.firstOrNull()?.takeIf { plan.her > 0.dp }?.measure(plan.her.roundToPx().let { Constraints(maxWidth = it, maxHeight = it) })
         layout(c.maxWidth, plan.tall.roundToPx()) {
             hero.place(0, 0)
@@ -168,6 +176,7 @@ internal fun EndedUpright(
             pose?.place(if (plan.herMiddle) (c.maxWidth - pose.width) / 2 else side, plan.herTop.roundToPx())
             val next = plan.next.roundToPx()
             shot?.place(side, next)
+            row?.place(side, next)
 
             named.place(side + textX, if (plan.beside) next + ((ph - named.height) / 2).coerceAtLeast(0) else next + if (ph > 0) ph + EndedStackSpec.BELOW.roundToPx() else 0)
             keys.place(side, plan.actions.roundToPx())

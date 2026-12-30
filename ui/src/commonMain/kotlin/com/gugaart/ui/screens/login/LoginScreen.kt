@@ -214,7 +214,7 @@ private fun ServerList(model: LoginModel, saved: SavedList, first: Boolean, onFo
             if (first && saved == SavedList.None) "登录 · SIGN IN" else null,
             "选择",
             "服务器",
-            "连接 Emby 服务器，浏览和播放媒体库内容",
+            "连接 Emby 或 Jellyfin 服务器，播放影片",
         )
 
         if (saved == SavedList.Waiting) return@Column
@@ -252,7 +252,7 @@ private fun ServerList(model: LoginModel, saved: SavedList, first: Boolean, onFo
                 Rule()
             }
         }
-        WideButton(if (saved == SavedList.None) "Emby 服务器" else "添加服务器", model::openAdd, Modifier.padding(top = 26.dp).testTag("login-add"), leading = GuguIcon.Plus)
+        WideButton("添加服务器", model::openAdd, Modifier.padding(top = 26.dp).testTag("login-add"), leading = GuguIcon.Plus)
 
         if (com.gugaart.tvbox.TvBoxFeature.enabled) com.gugaart.ui.tvbox.TvBoxPhoneSubs(onEnter = {})
         Rule(Modifier.padding(top = 30.dp))
@@ -298,7 +298,7 @@ private fun AddServer(model: LoginModel) {
 
     androidx.compose.runtime.LaunchedEffect(model.address, model.scheme) { model.probeWhenIdle() }
     Column(Modifier.testTag(if (found != null) "login-found" else "login-add-step")) {
-        Headline("添加服务器 · STEP 1 / 2", "添加", "服务器", "请输入 Emby 服务器地址")
+        Headline("添加服务器 · STEP 1 / 2", "添加", "服务器", "请输入 Emby 或 Jellyfin 服务器地址")
         if (model.discovered.isNotEmpty()) {
             SectionHeader("局域网中的服务器", "ON THIS NETWORK", Modifier.padding(top = 24.dp))
             for (s in model.discovered) {

@@ -86,7 +86,10 @@ internal fun subTracksOf(snap: PlayerSnapshot): List<SubTrack> =
         .map { SubTrack(it.index, it.language, it.title ?: it.displayTitle, it.isExternal == true, it.isDefault == true) }
 
 
-class SecondSubtitleRow(val labels: List<String>, val at: Int, val pick: (Int) -> Unit)
+class SecondSubtitleRow(val labels: List<String>, val at: Int, val names: List<com.gugaart.ui.data.TrackName>, val pick: (Int) -> Unit) {
+
+    val below: String? get() = names.getOrNull(at - 1)?.takeIf { n -> names.count { it.plain == n.plain } > 1 }?.below
+}
 
 @Composable
 fun rememberSecondSubtitleRow(play: PlaySession, snap: PlayerSnapshot): SecondSubtitleRow? {
@@ -95,9 +98,12 @@ fun rememberSecondSubtitleRow(play: PlaySession, snap: PlayerSnapshot): SecondSu
     val choices = secondSubtitleChoices(snap, engine?.id)
     if (choices.isEmpty()) return null
     val current = play.secondSubtitleIndex
+    val names = choices.map { trackLabel(snap, it, "Subtitle") }
     return SecondSubtitleRow(
-        listOf("关") + choices.map { trackLabel(snap, it, "Subtitle").text },
+
+        listOf("关") + names.map { n -> if (names.count { it.text == n.text } > 1) n.line else n.text },
         choices.indexOfFirst { it.index == current }.let { if (it < 0) 0 else it + 1 },
+        names,
     ) { i -> play.chooseSecondSubtitle(if (i <= 0) null else choices.getOrNull(i - 1)?.index) }
 }
 

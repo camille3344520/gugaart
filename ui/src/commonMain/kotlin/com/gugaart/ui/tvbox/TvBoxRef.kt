@@ -83,3 +83,8 @@ data class TvBoxRef(
         fun isTvBox(id: String?): Boolean = id != null && id.startsWith(PREFIX)
     }
 }
+
+
+internal fun MutableCollection<String>.forgetWorks(gone: (TvBoxRef) -> Boolean) {
+    removeAll { id -> TvBoxRef.parse(id)?.let(gone) == true }
+}

@@ -77,6 +77,11 @@ internal fun deskErrorCopy(kind: ErrorKind, server: String?): DeskErrorCopy {
             "收藏和进度仍保存在服务器上",
             "捧白纸", "401 Unauthorized · 令牌已失效",
         )
+        ErrorKind.Private -> DeskErrorCopy(
+            "PRIVATE · 私密内容", "私密设置", "无法读取",
+            com.gugaart.ui.lock.PrivateSettingsCopy.RESET_NOTE,
+            "捧白纸", "附加功能数据无法读取",
+        )
     }
 }
 
@@ -157,7 +162,10 @@ fun DesktopErrorPage(message: String, onRetry: () -> Unit) {
     val session by g.session.session.collectAsState()
     val kind = errorKindOf(message)
     val copy = deskErrorCopy(kind, session?.serverName)
-    val actions = if (kind == ErrorKind.Auth) {
+    val reset = com.gugaart.ui.lock.rememberPrivateReset()
+    val actions = if (kind == ErrorKind.Private) {
+        listOf(DeskNoticeAction(reset.label, GuguIcon.Lock, reset.run))
+    } else if (kind == ErrorKind.Auth) {
         listOf(
             DeskNoticeAction("重新登录", GuguIcon.User) { g.nav.navigate(Route.Login(switch = true, server = session?.serverUrl, user = session?.userName)) },
             DeskNoticeAction("切换账号") { g.nav.navigate(Route.Servers) },

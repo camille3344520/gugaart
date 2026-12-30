@@ -1,8 +1,11 @@
 package com.gugaart.ui.download
 
 import com.gugaart.ui.data.GugaPrefs
+import com.gugaart.ui.data.Privacy
 import com.gugaart.ui.data.GugaSettingsStore
 import com.gugaart.ui.data.Title
+import com.gugaart.ui.servers.itemWithSegments
+import com.gugaart.ui.servers.jellyfinUrl
 import com.gugugaga.app.AppGraph
 import com.gugugaga.app.net.STRM_DEFAULT_UA
 import com.gugugaga.app.player.StrmSettings
@@ -67,7 +70,7 @@ fun pickNext(entries: List<DownloadEntry>, serverId: String, userId: String): Do
 fun notificationText(rows: List<DownloadRow>): Pair<String, String>? {
     val r = rows.firstOrNull { it.running } ?: return null
     val queued = rows.count { !it.running && it.entry.status == DlStatus.Queued }
-    val name = r.entry.episodeLine?.let { "${r.entry.displayName} · $it" } ?: r.entry.displayName
+    val name = if (r.entry.private) r.entry.shownName else r.entry.episodeLine?.let { "${r.entry.displayName} · $it" } ?: r.entry.displayName
     val state = downloadLabel(r)
     return name to (if (queued > 0) "$state · 另有 $queued 项排队中" else state)
 }
@@ -160,6 +163,7 @@ object Downloads {
         g.scope.launch {
             g.session.session.collect { s ->
                 session.value = s
+                if (s != null) settlePrivate(s)
                 wake.trySend(Unit)
                 if (s != null) reportCmds.trySend(ReportCmd.Flush)
             }
@@ -176,6 +180,41 @@ object Downloads {
 
     fun rowFor(serverId: String, userId: String, itemId: String): DownloadRow? =
         rows.value.firstOrNull { it.entry.serverId == serverId && it.entry.userId == userId && it.entry.itemId == itemId }
+
+
+    fun privateFlag(serverId: String, userId: String, itemId: String): Boolean? =
+        entries.value.firstOrNull { it.serverId == serverId && it.userId == userId && it.itemId == itemId }?.private
+
+
+    fun privacyChanged() {
+        if (entries.value.isEmpty()) return
+        entries.update { list -> list.map { e -> e.copy(private = Privacy.storedVerdict("${e.serverId}/${e.userId}", e.itemId, e.seriesId) ?: true) } }
+        save()
+        session.value?.let(::settlePrivate)
+    }
+
+
+    private fun settlePrivate(s: AppSession) {
+        if (!Privacy.any) return
+        scope.launch {
+            val mine = entries.value.filter { it.serverId == s.serverId && it.userId == s.userId }
+            if (mine.isEmpty()) return@launch
+            fun owner(e: DownloadEntry) = if (e.kind == "Episode") e.seriesId else e.itemId
+            val serial = Privacy.serial
+
+            val open = try {
+                Privacy.filter(s.client)?.settle(s.client, mine.mapNotNull(::owner))
+            } catch (x: kotlinx.coroutines.CancellationException) {
+                throw x
+            } catch (_: Exception) {
+                return@launch
+            }
+            if (serial != Privacy.serial) return@launch
+            val keys = mine.mapTo(HashSet()) { it.key }
+            entries.update { list -> list.map { e -> if (e.key in keys) e.copy(private = open != null && owner(e) !in open) else e } }
+            save()
+        }
+    }
 
 
     fun playable(serverId: String, userId: String, itemId: String): DownloadEntry? {
@@ -241,11 +280,13 @@ object Downloads {
                     fileName = fileNameFor(key, src?.container),
                     total = src?.size?.coerceAtLeast(0) ?: 0,
                     addedAt = at + i,
+                    private = Privacy.hides(s.client, t.id, t.seriesId) != false,
                 )
             }
             out
         }
         save()
+        settlePrivate(s)
         wake.trySend(Unit)
     }
 
@@ -319,7 +360,7 @@ object Downloads {
 
         if (e.itemJson.isEmpty()) {
             val item = try {
-                s.client.getItem(e.itemId)
+                s.client.itemWithSegments(e.itemId, waitMs = 5_000, withinMs = Long.MAX_VALUE) { s.client.getItem(e.itemId) }
             } catch (x: CancellationException) {
                 throw x
             } catch (_: Exception) {
@@ -397,7 +438,7 @@ object Downloads {
             val strm = StrmSettings.of(graph?.settings?.value ?: JsonObject(emptyMap()))
             return DownloadRequest(path, strmDownloadHeaders(src.requiredHttpHeaders, strm))
         }
-        val base = s.client.getDownloadUrl(e.itemId)
+        val base = s.client.jellyfinUrl(s.client.getDownloadUrl(e.itemId))
         return DownloadRequest(e.mediaSourceId?.let { setQueryParams(base, mapOf("MediaSourceId" to it)) } ?: base, emptyMap())
     }
 

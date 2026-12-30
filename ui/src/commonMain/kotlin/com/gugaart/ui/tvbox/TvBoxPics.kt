@@ -13,6 +13,7 @@ import com.gugugaga.core.KtorTransport
 import com.gugugaga.core.platformHttpClient
 import com.gugugaga.danmaku.match.TmdbClient
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration.Companion.minutes
@@ -188,6 +189,74 @@ object TvBoxPosters {
         busy.clear()
         missed.clear()
         instead.clear()
+        known.clear()
+        shelf = null
+        saving?.cancel()
+        saving = null
+    }
+
+
+
+
+
+    private const val BLOB = "tvbox-posters-1"
+    private const val KNOWN_MAX = 800
+    private const val KNOWN_FOR_MS = 30L * 24 * 3600 * 1000
+
+
+    internal var saveAfterMs = 3_000L
+
+    private class Known(val at: Long, val answer: Answer)
+
+    private val known = LinkedHashMap<String, Known>()
+    private var shelf: com.gugugaga.app.platform.BlobCache? = null
+    private var saving: kotlinx.coroutines.Job? = null
+
+
+    private fun mark(key: String): String {
+        var h = -3750763034362895579L
+        for (c in key) h = (h xor c.code.toLong()) * 1099511628211L
+        return h.toULong().toString(36)
+    }
+
+
+    private suspend fun recall(g: AppGraph, key: String): Answer? {
+        val blob = g.deps.blobCache ?: return null
+        if (shelf !== blob) {
+
+            val text = try {
+                blob.get(BLOB)?.decodeToString()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            shelf = blob
+            known.clear()
+
+            for (line in text.orEmpty().lineSequence()) {
+                val f = line.split('\t')
+                if (f.size == 6) known[f[0]] = Known(f[1].toLongOrNull() ?: continue, Answer(f[4], f[5].ifEmpty { null }, tall = f[2] == "1", sure = f[3] == "1"))
+            }
+        }
+        return known[mark(key)]?.takeIf { com.gugugaga.core.currentTimeMillis() - it.at in 0..KNOWN_FOR_MS }?.answer
+    }
+
+    private fun keep(g: AppGraph, key: String, a: Answer) {
+        val blob = shelf ?: return
+        if (a.url == null) return
+        mark(key).let {
+            known.remove(it)
+            known[it] = Known(com.gugugaga.core.currentTimeMillis(), a)
+        }
+        while (known.size > KNOWN_MAX) known.remove(known.keys.first())
+        saving?.cancel()
+        saving = g.scope.launch {
+            kotlinx.coroutines.delay(saveAfterMs)
+            fun bit(b: Boolean) = if (b) "1" else "0"
+            val text = lock.withLock { known.entries.joinToString("\n") { (m, k) -> k.answer.run { listOf(m, k.at.toString(), bit(tall), bit(sure), url.orEmpty(), wide.orEmpty()).joinToString("\t") } } }
+            runCatching { blob.put(BLOB, text.encodeToByteArray()) }
+        }
     }
 
 
@@ -202,6 +271,10 @@ object TvBoxPosters {
         val key = "$title|$year|$kind"
         val job = lock.withLock {
             cache[key]?.let { return it }
+            recall(g, key)?.let {
+                cache[key] = it
+                return it
+            }
             if (missed[key]?.hasNotPassedNow() == true) return null
             busy[key]?.let { return@withLock it }
             val scope = g.scope
@@ -213,7 +286,9 @@ object TvBoxPosters {
         lock.withLock {
             when {
                 answer === FAILED -> missed[key] = clock.markNow() + MISS_FOR
-                answer != null -> cache[key] = answer
+                answer != null -> {
+                    if (cache.put(key, answer) !== answer) keep(g, key, answer)
+                }
             }
             busy.remove(key)
         }
@@ -302,6 +377,13 @@ internal fun rememberStandInPoster(url: String?, name: String, year: Int?): Stri
 private fun androidx.compose.ui.graphics.ImageBitmap.lying() = width > height * 1.1f
 
 private const val STAND_IN_AFTER_MS = 900L
+
+
+internal suspend fun findCardPoster(g: AppGraph, url: String?, name: String): String? {
+    if (url != null) return url
+    val asked = tvboxPosterQuery(name)
+    return TvBoxPosters.resolve(g, tvboxCleanTitle(asked).ifEmpty { asked }, tvboxTitleFacts(name).year, "tv")
+}
 
 
 @Composable

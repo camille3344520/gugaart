@@ -107,7 +107,10 @@ internal class JsonFileMap(private val path: String) {
         return out
     }
 
+
+    @OptIn(ExperimentalForeignApi::class)
     private fun save() {
+        NSFileManager.defaultManager.createDirectoryAtPath(path.substringBeforeLast('/'), true, null, null)
         writeBytes(path, buildJsonObject { for ((k, v) in data) put(k, v) }.toString().encodeToByteArray())
     }
 

@@ -57,7 +57,7 @@ class EmbySourceRepository(
         if (item.type == "Movie") {
             val q = providerQueryValue(item.providerIds)
             if (q != null) {
-                for (d in queryByProvider(q)) {
+                for (d in client.publicMembers(item.id, queryByProvider(q))) {
                     if (!isDuplicateItem(item, d)) continue
                     val sources = d.mediaSources.ifEmpty { fetchSources(d.id) }
                     for (ms in sources) out += toSource(d.id, ms, SourceKind.Duplicate)

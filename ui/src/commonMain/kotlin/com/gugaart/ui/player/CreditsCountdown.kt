@@ -107,7 +107,13 @@ fun nextButtonLabel(seconds: Int?): String = if (seconds == null) "下一集" el
 
 
 @Composable
-fun rememberNextCountdown(play: PlaySession, snap: PlayerSnapshot, position: () -> Double, duration: Double): Int? {
+fun rememberNextCountdown(play: PlaySession, snap: PlayerSnapshot, position: () -> Double, duration: Double): Int? = rememberNextCount(play, snap, position, duration)()
+
+
+
+
+@Composable
+internal fun rememberNextCount(play: PlaySession, snap: PlayerSnapshot, position: () -> Double, duration: Double): () -> Int? {
     val enabled = com.gugaart.ui.mascot.LocalGugaPrefs.current.creditsAutoNext
     val credits = snap.markers.credits?.startMs
     val positionNow by rememberUpdatedState(position)
@@ -170,6 +176,8 @@ fun rememberNextCountdown(play: PlaySession, snap: PlayerSnapshot, position: () 
         }
     }
 
-    val first = if (waiting && creditsCountdownArmed(true, true, snap.autoNext, credits, position())) creditsCountFrom(rest()) else null
-    return left ?: tail ?: first ?: if (snap.autoNext == AutoNextState.Counting && duration > 0) ((duration - position()) / 1000).toInt().coerceAtLeast(0) else null
+    return {
+        val first = if (waiting && creditsCountdownArmed(true, true, snap.autoNext, credits, position())) creditsCountFrom(rest()) else null
+        left ?: tail ?: first ?: if (snap.autoNext == AutoNextState.Counting && duration > 0) ((duration - position()) / 1000).toInt().coerceAtLeast(0) else null
+    }
 }

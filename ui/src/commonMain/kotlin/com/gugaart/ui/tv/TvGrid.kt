@@ -72,6 +72,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -688,7 +689,11 @@ internal fun TvGrid(
             .distinctUntilChanged()
             .collectLatest { rows ->
                 if (rows == null) return@collectLatest
-                for (i in wallPrefetchOrder(rows.first, rows.last, columns, titles.size)) {
+                val left = wallPrefetchOrder(rows.first, rows.last, columns, titles.size).toMutableList()
+                while (left.isNotEmpty()) {
+
+                    val i = snapshotFlow { left.firstOrNull { posterOf(titles[it]) != null } }.filterNotNull().first()
+                    left.remove(i)
                     val u = posterOf(titles[i]) ?: continue
                     g.images.load(ImageSizing.sized(u, box.width, box.height), ImagePriority.Prefetch)?.prepareToDraw()
                 }

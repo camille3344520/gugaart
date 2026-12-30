@@ -14,6 +14,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 
 
 
@@ -53,14 +56,26 @@ private val UNLISTED_LIBRARY_KINDS = setOf("music", "livetv", "photos", "playlis
 fun isListedLibrary(kind: String?): Boolean = kind !in UNLISTED_LIBRARY_KINDS
 
 
+private const val MAX_LEFT_OUT = 100
+
+
 
 
 
 suspend fun libraryCount(client: EmbyClient, library: LibraryEntry): Int? = try {
-    client.getItems(
+
+    val out = if (Privacy.hidesLibrary(client, library.id) == false) client.privateSingles() else emptyList()
+    if (out.isEmpty()) client.getItems(
         LibraryQuery(parentId = library.id, includeItemTypes = libraryItemTypes(library.kind), recursive = true, limit = 0),
         ItemsRequestOptions(fields = emptyList(), enableImages = false, enableUserData = false),
     ).totalRecordCount
+    else ((client.getJson(
+        "/Users/${client.requireUserId()}/Items",
+        mapOf(
+            "ParentId" to library.id, "IncludeItemTypes" to libraryItemTypes(library.kind).joinToString(","), "Recursive" to true, "Limit" to 0,
+            "EnableImages" to false, "EnableUserData" to false, "ExcludeItemIds" to out.take(MAX_LEFT_OUT).joinToString(","),
+        ),
+    ) as? JsonObject)?.get("TotalRecordCount") as? JsonPrimitive)?.intOrNull
 } catch (e: CancellationException) {
     throw e
 } catch (_: Exception) {

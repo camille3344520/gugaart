@@ -1,5 +1,8 @@
 package com.gugaart.ui.screens.search
 
+import com.gugaart.ui.data.publicOnly
+import com.gugaart.ui.data.roomFor
+import com.gugaart.ui.data.peopleListed
 import com.gugaart.ui.data.RemoteRef
 import com.gugaart.ui.presswork.IssueCover
 import com.gugaart.ui.presswork.asCover
@@ -93,7 +96,10 @@ import kotlinx.coroutines.delay
 
 
 @Immutable
-data class SearchIndex(val titles: List<Title>, val total: Int, val engine: LibraryEngine? = null)
+data class SearchIndex(val titles: List<Title>, val total: Int, val engine: LibraryEngine? = null) : com.gugaart.ui.data.HoldsTitles {
+
+    override fun without(hidden: (Title) -> Boolean): SearchIndex = if (titles.none(hidden)) this else titles.filterNot(hidden).let { SearchIndex(it, it.size) }
+}
 
 
 @Immutable
@@ -161,17 +167,19 @@ suspend fun loadSearchIndex(client: EmbyClient, pageSize: Int = 5000): SearchInd
 
     val out = ArrayList<Title>()
     var total = 0
+    var got = 0
     while (true) {
         val r = client.getItems(
-            LibraryQuery(includeItemTypes = listOf("Movie", "Series"), recursive = true, sortBy = listOf("SortName"), sortOrder = "Ascending", limit = pageSize, startIndex = out.size.takeIf { it > 0 }),
+            LibraryQuery(includeItemTypes = listOf("Movie", "Series"), recursive = true, sortBy = listOf("SortName"), sortOrder = "Ascending", limit = pageSize, startIndex = got.takeIf { it > 0 }),
             INDEX_FIELDS,
         )
         total = maxOf(total, r.totalRecordCount)
         if (r.items.isEmpty()) break
-        out += r.items.map { client.titleOf(it) }
-        if (r.items.size < pageSize || out.size >= total) break
+        got += r.items.size
+        out += client.publicOnly(r.items).map { client.titleOf(it) }
+        if (r.items.size < pageSize || got >= total) break
     }
-    return SearchIndex(out, maxOf(total, out.size))
+    return SearchIndex(out, maxOf(total - (got - out.size), out.size))
 }
 
 
@@ -225,18 +233,18 @@ suspend fun searchRemote(client: EmbyClient, query: String): RemoteHits {
     if (q.isEmpty()) return RemoteHits(emptyList(), emptyList())
 
     SearchIndexStore.peek(client)?.let { snap ->
-        val people = if (snap.people.isNotEmpty() || Pinyin.isInitialsQuery(q)) emptyList()
+        val people = if (snap.people.isNotEmpty() || Pinyin.isInitialsQuery(q) || !client.peopleListed()) emptyList()
         else client.searchPeople(q, limit = 12).map { Person(it.id, it.name, photo = client.personImage(it.id, it.imageTag, ImageUrlOptions(maxWidth = 360))) }
         return RemoteHits(emptyList(), people)
     }
 
 
 
-    val titles = client.searchItems(q, LibraryQuery(includeItemTypes = listOf("Movie", "Series"), limit = 30), INDEX_FIELDS).items.map { client.titleOf(it) }
+    val titles = client.publicOnly(client.searchItems(q, LibraryQuery(includeItemTypes = listOf("Movie", "Series"), limit = client.roomFor(30, 90)), INDEX_FIELDS).items).take(30).map { client.titleOf(it) }
 
     if (Pinyin.isInitialsQuery(q) && q.length <= 6 && q.all { it.isLetter() }) return RemoteHits(emptyList(), emptyList(), titles)
-    val episodes = client.searchItems(q, LibraryQuery(includeItemTypes = listOf("Episode"), limit = 30), ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio"))).items.map { client.titleOf(it) }
-    val people = client.searchPeople(q, limit = 12).map { Person(it.id, it.name, photo = client.personImage(it.id, it.imageTag, ImageUrlOptions(maxWidth = 360))) }
+    val episodes = client.publicOnly(client.searchItems(q, LibraryQuery(includeItemTypes = listOf("Episode"), limit = client.roomFor(30, 90)), ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio"))).items).take(30).map { client.titleOf(it) }
+    val people = if (!client.peopleListed()) emptyList() else client.searchPeople(q, limit = 12).map { Person(it.id, it.name, photo = client.personImage(it.id, it.imageTag, ImageUrlOptions(maxWidth = 360))) }
     return RemoteHits(episodes, people, titles)
 }
 

@@ -331,6 +331,8 @@ fun RememberAutoBest(play: PlaySession, explicit: Boolean) {
                 if (explicit) return@collect
                 val since = kotlin.time.TimeSource.Monotonic.markNow()
                 job = outer.launch {
+
+                    if (com.gugaart.ui.player.PrivatePlay.settled(snap.itemId)) return@launch
                     fun settings() = GugaPrefs.parse(g.deps.local.get(GugaSettingsStore.KEY))
                     fun canSelect(): Boolean {
                         val now = play.controller.value

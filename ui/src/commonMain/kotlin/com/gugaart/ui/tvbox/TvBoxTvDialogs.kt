@@ -40,10 +40,9 @@ import com.gugaart.ui.tv.TvFocusable
 import com.gugaart.ui.tv.TvModal
 import com.gugaart.ui.tv.TvSpec
 import com.gugaart.ui.tv.system.TvEditText
+import com.gugaart.ui.tv.tvTrap
 import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.ds.focus.FocusZoneScope
-import com.gugugaga.ds.focus.ZoneRestore
-import com.gugugaga.ds.focus.focusZone
 import com.gugugaga.ds.icons.GuguIcon
 import kotlinx.coroutines.launch
 
@@ -80,7 +79,7 @@ fun TvPanLoginHost() {
     TvBack { PanLoginPrompt.cancel() }
     Box(Modifier.fillMaxSize().background(colors.paper.copy(alpha = TvSpec.SCRIM_ALPHA)).testTag("tvbox-tv-pan-login"), contentAlignment = Alignment.Center) {
         FocusZoneScope("tv-pan-login") {
-            Column(Modifier.background(colors.paper).border(1.dp, colors.ink.copy(alpha = 0.6f)).focusZone("tv-pan-login", ZoneRestore.Nearest, trap = true, trapActive = { PanLoginPrompt.kind != null }).padding(48.dp)) {
+            Column(Modifier.background(colors.paper).border(1.dp, colors.ink.copy(alpha = 0.6f)).tvTrap("tv-pan-login") { PanLoginPrompt.kind != null }.padding(48.dp)) {
                 BasicText("登录${panName(k)}后播放", style = Guga.song(44.sp, FontWeight.Black, letterSpacing = 0.06.em), maxLines = 1)
                 Spacer(Modifier.height(32.dp))
                 QrLoginBlock(k) { PanLoginPrompt.done() }
@@ -130,7 +129,7 @@ fun TvBoxTmdbPromptHost() {
     }
     Box(Modifier.fillMaxSize().background(colors.paper.copy(alpha = TvSpec.SCRIM_ALPHA)).testTag("tvbox-tv-tmdb"), contentAlignment = Alignment.Center) {
         FocusZoneScope("tv-tmdb") {
-            Column(Modifier.width(1040.dp).background(colors.paper).border(1.dp, colors.ink.copy(alpha = 0.6f)).focusZone("tv-tmdb", ZoneRestore.Nearest, trap = true, trapActive = { TvBoxTmdbPrompt.open }).padding(48.dp)) {
+            Column(Modifier.width(1040.dp).background(colors.paper).border(1.dp, colors.ink.copy(alpha = 0.6f)).tvTrap("tv-tmdb") { TvBoxTmdbPrompt.open }.padding(48.dp)) {
                 BasicText("添加 TMDB 令牌", style = Guga.song(44.sp, FontWeight.Black, letterSpacing = 0.06.em), maxLines = 1)
                 BasicText(
                     "提高搜索、集数、弹幕和字幕的匹配准确度",

@@ -18,8 +18,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.async
 import com.gugaart.ui.components.ErrorView
 import com.gugaart.ui.components.LoadingView
 import com.gugaart.ui.data.Kind
@@ -27,16 +25,13 @@ import com.gugaart.ui.data.LibraryEntry
 import com.gugaart.ui.data.Load
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.data.Title
-import com.gugaart.ui.data.rememberLoad
-import com.gugaart.ui.data.titleOf
-import com.gugaart.ui.data.loadLibraries
 import com.gugaart.ui.data.BootPerf
+import com.gugaart.ui.launch.ContinueNote
 import com.gugaart.ui.mascot.LineFacts
 import com.gugaart.ui.screens.LocalPreset
 import com.gugaart.ui.mascot.MascotLines
 import com.gugaart.ui.theme.Guga
-import com.gugugaga.core.EmbyClient
-import com.gugugaga.core.ItemsRequestOptions
+import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.ds.theme.UiMode
 import kotlin.math.roundToInt
 
@@ -62,43 +57,20 @@ data class HomeData(
     val libraries: List<LibraryEntry>,
 
     val shelves: List<HomeShelf> = homeShelves(arrivals),
-)
 
-private val HOME_FIELDS = ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio", "Overview", "Genres", "Taglines", "CommunityRating"))
+    val stage: HomeStage = HomeStage.Full,
 
-
-suspend fun loadHome(client: EmbyClient): HomeData = kotlinx.coroutines.coroutineScope {
-
-    val resumeD = async { client.getResume(limit = 12, o = HOME_FIELDS) }
-    val librariesD = async { loadLibraries(client) }
-
-    val drawnD = async {
-        if (!CoverDeck.live) emptyList() else try {
-            client.getItems(com.gugugaga.core.LibraryQuery(includeItemTypes = listOf("Movie", "Series"), recursive = true, sortBy = listOf("Random"), limit = 24), HOME_FIELDS)
-                .items.map { client.titleOf(it) }.filter { it.art.poster != null }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            emptyList()
-        }
+    val gaps: Map<String, HomeGap> = emptyMap(),
+) : com.gugaart.ui.data.HoldsTitles {
+    override fun without(hidden: (Title) -> Boolean): HomeData {
+        val left = resume.filterNot(hidden)
+        return copy(
+            covers = covers.filterNot(hidden),
+            resume = left,
+            resumeTotal = maxOf(resumeTotal - (resume.size - left.size), left.size),
+            arrivals = arrivals.map { NewArrivals(it.library, it.titles.filterNot(hidden)) }.filter { it.titles.isNotEmpty() },
+        )
     }
-    val resume = resumeD.await()
-    val libraries = librariesD.await()
-
-    val arrivals = libraries.filter { it.kind == "movies" || it.kind == "tvshows" || it.kind == null }.map { lib ->
-        async { NewArrivals(lib, client.getLatest(parentId = lib.id, limit = 16, o = HOME_FIELDS).map { client.titleOf(it) }) }
-    }.awaitAll().filter { it.titles.isNotEmpty() }
-    val watching = resume.items.map { client.titleOf(it) }
-    val drawn = drawnD.await()
-    val dealt = CoverDeck.next(watching, arrivals.flatMap { it.titles } + drawn, from = client)
-    HomeData(
-
-        covers = if (CoverDeck.live) CoverBackdrops.apply(client, dealt, fresh = CoverDeck.lastWasNew) else dealt,
-        resume = watching,
-        resumeTotal = maxOf(resume.totalRecordCount, watching.size),
-        arrivals = arrivals,
-        libraries = libraries,
-    )
 }
 
 
@@ -168,28 +140,44 @@ fun coverNote(t: Title, arrivals: List<NewArrivals>, hour: Int, day: Int): Strin
 
 @Composable
 fun HomeScreen(volume: Int, date: String, day: Int) {
-    val load: Load<HomeData> = rememberLoad("home") { loadHome(it) }
+    val load: Load<HomeData> = rememberHome()
     remember { HomeProbe.entered++ }
 
     com.gugaart.ui.data.BootContentMark(load.value != null)
 
 
     RefreshOnReturn(load)
-    val data = load.value?.withoutHidden(LocalChrome.current.resumeHidden)
+    val data = load.onPage()?.withoutHidden(LocalChrome.current.resumeHidden)
 
     if (data != null) LaunchedEffect(Unit) { HomeFirstContent.reached() }
+    if (Guga.uiMode == UiMode.Phone) NoteContinue(load.owner, data?.takeIf { load.error == null && it.resumeIsFresh }?.resume)
 
     val net by com.gugaart.ui.download.Downloads.network.collectAsState()
     val offline = load.error != null || !net.online
     when {
         data != null -> when (Guga.uiMode) {
-            UiMode.Phone -> HomePhone(data, volume, date, day, offline = offline, onRefresh = { CoverDeck.requestNew(); load.retry() }, initialIssue = LocalPreset.current.homeIssue, initialScroll = LocalPreset.current.scroll)
+            UiMode.Phone -> HomePhone(data, volume, date, day, offline = offline, onRefresh = { CoverDeck.requestNew(); load.retry() }, retry = rememberHomeRetry(load.refreshing, load::retry), initialIssue = LocalPreset.current.homeIssue, initialScroll = LocalPreset.current.scroll)
             UiMode.Desktop, UiMode.Tv -> HomeWide(data, volume, date)
         }
         load.error != null && Guga.uiMode == UiMode.Phone && hasFinishedDownloads() -> OfflineHome(volume, date, onRetry = load::retry)
         load.error != null -> ErrorView(load.error!!, load::retry)
-        load.showSkeleton -> HomeLoading(volume, date)
+        load.showSkeleton && !HomeStore.reading -> HomeLoading(volume, date)
         else -> HomeLoading(volume, date, quiet = true)
+    }
+}
+
+
+
+
+
+@Composable
+private fun NoteContinue(from: String?, resume: List<Title>?) {
+    val session by LocalGraph.current.session.session.collectAsState()
+    val now = session
+
+    LaunchedEffect(now?.serverId, now?.userId, from, resume, com.gugaart.ui.data.Privacy.stamp()) {
+        if (now == null || resume == null || from != "${now.serverId}/${now.userId}") return@LaunchedEffect
+        ContinueNote.homeLoaded("${now.serverId}|${now.userId}", resume.filter { com.gugaart.ui.data.Privacy.hides(now.client, it.id, it.seriesId) == false })
     }
 }
 

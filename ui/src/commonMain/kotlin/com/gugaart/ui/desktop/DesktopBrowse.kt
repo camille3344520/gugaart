@@ -1,5 +1,7 @@
 package com.gugaart.ui.desktop
 
+import com.gugaart.ui.data.publicOnly
+import com.gugaart.ui.data.publicLibraries
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -257,7 +259,9 @@ private fun TabWord(text: String, on: Boolean, onClick: () -> Unit) {
 
 
 @Immutable
-data class LibShelf(val library: LibraryEntry, val titles: List<Title>)
+data class LibShelf(val library: LibraryEntry, val titles: List<Title>) : com.gugaart.ui.data.HoldsTitles {
+    override fun without(hidden: (Title) -> Boolean): LibShelf = copy(titles = titles.filterNot(hidden))
+}
 
 private val SHELF_FIELDS = ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio", "Genres", "CommunityRating"))
 
@@ -266,13 +270,13 @@ private val SHELF_FIELDS = ItemsRequestOptions(fields = listOf("PrimaryImageAspe
 
 
 suspend fun loadLibShelves(client: EmbyClient, emit: ((List<LibShelf>) -> Unit)? = null): List<LibShelf> = kotlinx.coroutines.coroutineScope {
-    val views = com.gugaart.ui.data.loadLibraryViews(client)
+    val views = client.publicLibraries(com.gugaart.ui.data.loadLibraryViews(client))
     emit?.invoke(views.map { LibShelf(it, emptyList()) })
     val counts = async { views.map { lib -> async { com.gugaart.ui.data.libraryCount(client, lib) } }.awaitAll() }
     val shelves = views.map { lib ->
         async {
             try {
-                if (lib.kind == "boxsets") loadSets(client, null).take(16) else client.getLatest(parentId = lib.id, limit = 16, o = SHELF_FIELDS).map { client.titleOf(it) }
+                if (lib.kind == "boxsets") loadSets(client, null).take(16) else client.publicOnly(client.getLatest(parentId = lib.id, limit = 16, o = SHELF_FIELDS), lib.id).map { client.titleOf(it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

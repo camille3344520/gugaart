@@ -93,6 +93,21 @@ object TvBoxDetails {
 
     fun get(ref: TvBoxRef): TvVodDetail? = cache[ref.item.routeId]
 
+
+
+
+
+    internal fun forget(gone: (TvBoxRef) -> Boolean) {
+        for (keys in listOf(cache.keys, flights.keys, cardNames.keys, workTitles.keys, nowLine.keys, unified.keys)) keys.forgetWorks(gone)
+        TvBoxElsewhere.forget(gone)
+        TvBoxCardArt.forget(gone)
+        TvBoxWorks.clear()
+        TvBoxFolders.forget(gone)
+        TvBoxAlternatives.forget(gone)
+        TvBoxIdentities.forget(gone)
+        TvBoxLineHealth.forget(gone)
+    }
+
     internal fun clear() {
         cache.clear()
         flights.clear()
@@ -254,7 +269,7 @@ object TvBoxDetails {
         val mine = CompletableDeferred<Result<TvVodDetail>?>()
         flights[key] = mine
         try {
-            return fetchDetail(ref).also { mine.complete(Result.success(it)) }
+            return fetchDetail(ref) { flights[key] === mine }.also { mine.complete(Result.success(it)) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -266,7 +281,8 @@ object TvBoxDetails {
         }
     }
 
-    private suspend fun fetchDetail(ref: TvBoxRef): TvVodDetail {
+
+    private suspend fun fetchDetail(ref: TvBoxRef, wanted: () -> Boolean): TvVodDetail {
 
         if (PanPlace.parse(ref.site) != null) {
             return PanFolders.detailOf(ref)?.also { put(ref, it) } ?: throw fail("目录未加载，请返回网盘页重试")
@@ -291,7 +307,7 @@ object TvBoxDetails {
         } else {
             d0
         }.let { raw -> tvboxSplitVersions(raw).also { tvboxUnsplitNote(raw, it)?.let(TvBoxIdentities::note) } }
-        put(ref, d)
+        if (wanted()) put(ref, d)
         return d
     }
 }
@@ -863,14 +879,15 @@ class TvBoxPlayerClient : PlayerClient {
         }
         val config = TvBoxHub.config(ref.sub) ?: throw fail("订阅尚未加载")
         if (ref.site.startsWith(LIVE_SITE)) {
+            TvBoxLives.opened(ref.item)
 
             val from = TvBoxLives.startLine(ref.item.routeId, d.lines.size, line)
-            val li = TvBoxLives.aliveLine(ref.item.routeId, d.lines.map { it.episodes.first().url }, line) { headersFor(config, it) }
+            val li = TvBoxLives.aliveLine(ref.item.routeId, d.lines.map { it.episodes.first().url }, line) { TvBoxLives.headersOf(ref, config, it) }
             ticket.check()
             TvBoxDetails.nowLine[ref.item.routeId] = li
             if (li != from) TvBoxPlayNotice.say("「${d.lines[from].flag}」无法播放，已切换到「${d.lines[li].flag}」")
             val url = d.lines[li].episodes.first().url
-            return tvboxResolve(itemOf(ref, d, line, ep), prefs, url, headersFor(config, url))
+            return tvboxResolve(itemOf(ref, d, line, ep), prefs, url, TvBoxLives.headersOf(ref, config, url))
         }
         val source = TvBoxHub.source(ref.sub, config, ref.site) ?: throw fail("本设备不支持此站点")
         val item = itemOf(ref, d, line, ep)
@@ -1212,6 +1229,9 @@ private class TvBoxReporter(private val scope: CoroutineScope, private val itemI
     private var fill: Job? = null
 
 
+    private val since = TvBoxHistory.removalsNow()
+
+
 
 
 
@@ -1233,7 +1253,7 @@ private class TvBoxReporter(private val scope: CoroutineScope, private val itemI
     private fun record(positionMs: Long?) {
         val ref = TvBoxRef.parse(itemId) ?: return
         val ms = positionMs ?: runCatching { getState().positionMs }.getOrNull() ?: return
-        TvBoxHistory.record(ref, ms)
+        TvBoxHistory.record(ref, ms, since = since)
     }
 
     override suspend fun start() {

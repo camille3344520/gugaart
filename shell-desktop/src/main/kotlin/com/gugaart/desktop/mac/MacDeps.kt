@@ -65,6 +65,10 @@ internal fun macDeps(
     val updater = if (dev) null else MacUpdateHost(updateDir, onQuit)
 
     com.gugaart.ui.search.SearchIndexStore.disk = FileBlobCache(File(dataDir, "cache/search-index"), maxEntries = com.gugaart.ui.search.SearchIndexStore.DISK_MAX_ENTRIES, maxBytes = com.gugaart.ui.search.SearchIndexStore.DISK_MAX_BYTES)
+
+    com.gugaart.ui.screens.home.HomeStore.disk = FileBlobCache(File(dataDir, "cache/home"), maxEntries = com.gugaart.ui.screens.home.HomeStore.DISK_MAX_ENTRIES, maxBytes = com.gugaart.ui.screens.home.HomeStore.DISK_MAX_BYTES)
+
+    com.gugaart.ui.data.ExtraStore.install(com.gugaart.ui.data.extraPlaceOf(File(dataDir, "extras/data.json")))
     return PlatformDeps(
         uiMode = uiMode,
         identity = ClientInfo(device = "Mac · " + (host ?: "Mac"), deviceId = deviceId, version = BuildInfo.APP_VERSION),
@@ -74,6 +78,8 @@ internal fun macDeps(
         appVersion = BuildInfo.APP_VERSION,
         platformLabel = "macOS ${System.getProperty("os.version")} · JVM ${System.getProperty("java.version")}",
         debug = debug ?: DebugOptions.None,
+
+        transport = com.gugaart.ui.servers.serverTransport(debug?.defaultSecrets?.tmdbBaseUrl),
         windowControls = controls,
         glassBackendOverride = backend,
         copyText = { text -> Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) },

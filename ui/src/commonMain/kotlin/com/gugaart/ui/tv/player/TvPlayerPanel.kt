@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,10 +34,13 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -155,6 +159,11 @@ internal object TvPanelSpec {
     val ROWS_TOP = 112.dp
     val ROW_H = 112.dp
     val PAD = 18.dp
+
+
+    val VALUE_LINE = 29.sp
+    val NOTE = 21.sp
+    val NOTE_LINE = 25.sp
     val STATUS_TOP = 918.dp
     val STATUS_H = 36.dp
     val LINE_TOP = 966.dp
@@ -240,14 +249,24 @@ internal class TvSidePanel(row: TvPanelItem?, strip: Boolean) {
 
 
 
+
 internal class TvPanelRow(
     val value: String, val end: String? = null, val arrows: Boolean = false, val less: Boolean = false, val more: Boolean = false,
-    val now: String? = null,
+    val now: String? = null, val note: String? = null,
 )
 
 
 private fun valueRow(values: List<String>, at: Int, end: String? = "${at + 1} / ${values.size}"): TvPanelRow =
     TvPanelRow(values.getOrNull(at) ?: "—", end.takeIf { values.size > 1 }, values.size > 1, at > 0, at < values.lastIndex)
+
+
+private fun trackRow(names: List<com.gugaart.ui.data.TrackName?>, at: Int): TvPanelRow =
+    valueRow(names.map { n -> if (n == null) "关" else if (n.apart == null) n.line else n.plain }, at).let { r ->
+        TvPanelRow(r.value, r.end, r.arrows, r.less, r.more, note = names.getOrNull(at)?.takeIf { it.apart != null }?.below)
+    }
+
+
+private fun TextStyle.tight(line: TextUnit): TextStyle = copy(lineHeight = line, lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))
 
 
 private fun nearestScale(scale: Double): Int = com.gugaart.ui.data.SUB_SCALES.indices.minBy { kotlin.math.abs(com.gugaart.ui.data.SUB_SCALES[it] - scale) }
@@ -372,6 +391,9 @@ internal fun rememberTvPanelModel(
     val shaderKey = com.gugaart.ui.data.shaderItemKey(snap.item?.seriesId, snap.itemId)
     val shader = prefs.shaderFor(shaderKey)
 
+    val shapes = com.gugaart.ui.player.rememberPictureTools(play)
+    val shape = com.gugaart.ui.player.rememberShownShape(play)
+
     val sources = if (open && !tvbox) com.gugaart.ui.player.rememberPlayerSources(play, snap) else null
 
 
@@ -443,17 +465,17 @@ internal fun rememberTvPanelModel(
                 val at = lineAt()
                 valueRow(all, at).let { r -> TvPanelRow(r.value, if (at == 0) "正在播放".takeIf { panelLines?.steady == true } else r.end, r.arrows, r.less, r.more, now = all.first()) }
             }
-            TvPanelItem.Sub -> valueRow(
-                listOf("关") + subs.map { com.gugaart.ui.player.trackLabel(snap, it, "Subtitle").line }, subAt.coerceAtLeast(0),
+            TvPanelItem.Sub -> trackRow(
+                listOf(null) + subs.map { com.gugaart.ui.player.trackLabel(snap, it, "Subtitle") }, subAt.coerceAtLeast(0),
             ).let { r ->
                 val hint = when (bestHint?.action) {
                     com.gugaart.ui.subtitle.HintAction.Use -> "找到匹配字幕"
                     com.gugaart.ui.subtitle.HintAction.Undo -> "已自动加载"
                     else -> null
                 }
-                if (hint == null) r else TvPanelRow(r.value, hint, r.arrows, r.less, r.more)
+                if (hint == null) r else TvPanelRow(r.value, hint, r.arrows, r.less, r.more, note = r.note)
             }
-            TvPanelItem.Audio -> valueRow(snap.audio.map { com.gugaart.ui.player.trackLabel(snap, it, "Audio").line }, snap.audio.indexOfFirst { it.selected }.coerceAtLeast(0))
+            TvPanelItem.Audio -> trackRow(snap.audio.map { com.gugaart.ui.player.trackLabel(snap, it, "Audio") }, snap.audio.indexOfFirst { it.selected }.coerceAtLeast(0))
             TvPanelItem.Speed -> valueRow(RATES.map(::rateLabel), rateAt())
             TvPanelItem.Quality -> TvPanelRow(if (snap.maxBitrateMbps > 0) "${snap.maxBitrateMbps.toInt()} Mbps" else "原画")
             TvPanelItem.Core -> TvPanelRow(com.gugaart.ui.player.engineShort(snap.engineId))
@@ -548,13 +570,13 @@ internal fun rememberTvPanelModel(
                 },
             )
             add(dial("pr-sub-font", "字体", subFonts.map { it.label }, subFonts.indexOfFirst { it.selected }.coerceAtLeast(0), subFonts.firstOrNull { it.selected }?.note) { i -> subFonts.getOrNull(i)?.pick?.invoke() })
-            second?.let { r -> add(dial("pr-sub-second", "第二字幕", r.labels, r.at) { i -> r.pick(i) }) }
+            second?.let { r -> add(dial("pr-sub-second", "第二字幕", listOf("关") + r.names.map { it.plain }, r.at, r.below) { i -> r.pick(i) }) }
             if (snap.subtitleIndex != null) addAll(translateEntries())
             add(TvPanelEntry("pr-sub-off", TvEntryKind.Choice, "关", selected = snap.subtitleIndex == null) { play.chooseSubtitle(null) })
             for (t in subs) {
                 val name = com.gugaart.ui.player.trackLabel(snap, t, "Subtitle")
                 add(
-                    TvPanelEntry("pr-sub-${t.index}", TvEntryKind.Choice, name.text, note = com.gugaart.ui.data.joinTrackParts(name.tags).ifEmpty { null }, selected = t.index == snap.subtitleIndex) { play.chooseSubtitle(t.index) },
+                    TvPanelEntry("pr-sub-${t.index}", TvEntryKind.Choice, name.plain, note = name.below, selected = t.index == snap.subtitleIndex) { play.chooseSubtitle(t.index) },
                 )
             }
         }
@@ -584,7 +606,7 @@ internal fun rememberTvPanelModel(
             }
             for ((i, t) in snap.audio.withIndex()) {
                 val name = com.gugaart.ui.player.trackLabel(snap, t, "Audio")
-                add(TvPanelEntry("pr-audio-${t.index ?: "x$i"}", TvEntryKind.Choice, name.text, note = com.gugaart.ui.data.joinTrackParts(name.tags).ifEmpty { null }, selected = t.selected) { t.index?.let(controller::selectAudio) })
+                add(TvPanelEntry("pr-audio-${t.index ?: "x$i"}", TvEntryKind.Choice, name.plain, note = name.below, selected = t.selected) { t.index?.let(controller::selectAudio) })
             }
         }
 
@@ -617,6 +639,13 @@ internal fun rememberTvPanelModel(
                 }
             }
             if (shaderVisible) add(shaderEntry())
+            if (shapes) add(shapeEntry())
+        }
+
+
+        private fun shapeEntry() = com.gugaart.ui.player.PictureShape.of(shape).let { now ->
+            val all = com.gugaart.ui.player.PictureShape.entries
+            dial("pr-shape", com.gugaart.ui.player.SHAPE_WORD, all.map { it.label }, now.ordinal, now.note) { i -> controller.setAspect(all[i].mode) }
         }
 
 
@@ -636,6 +665,7 @@ internal fun rememberTvPanelModel(
             )
 
             if (tvbox && shaderVisible) add(shaderEntry())
+            if (tvbox && shapes) add(shapeEntry())
         }
 
 
@@ -657,8 +687,8 @@ internal fun rememberTvPanelModel(
             val value = when (p) {
                 TvPanelItem.Eps -> nowWord ?: snap.item?.let { e -> e.indexNumber?.let { com.gugaart.ui.player.episodeWord(it, e.name) } }
                 TvPanelItem.Line -> panelLines?.current
-                TvPanelItem.Sub -> com.gugaart.ui.player.subtitleWordValue(snap)
-                TvPanelItem.Audio -> com.gugaart.ui.player.audioWordValue(snap)
+                TvPanelItem.Sub -> com.gugaart.ui.player.subtitleWordValue(snap, brief = true)
+                TvPanelItem.Audio -> com.gugaart.ui.player.audioWordValue(snap, brief = true)
                 else -> rowOf(p).value
             }
             TvOsdRow(p.id, p.word, value) { if (p == TvPanelItem.Dm && dmOff) g.nav.navigate(Route.Settings("danmaku")) else open(p) }
@@ -772,7 +802,7 @@ private fun TvPanelRowBox(p: TvPanelItem, row: TvPanelRow, modifier: Modifier, o
     val colors = Guga.colors
     TvBlockFocus(
         p.key, onOk, modifier.size(TvPanelSpec.W, TvPanelSpec.ROW_H).panelRule(colors.line),
-        label = listOfNotNull(p.word, row.value, row.end).joinToString(" "), kind = TvFocusKind.Row,
+        label = listOfNotNull(p.word, row.value, row.note, row.end).joinToString(" "), kind = TvFocusKind.Row,
     ) { focused ->
         val text = if (focused) row.value else row.now ?: row.value
         val ink = if (focused) colors.onInk else colors.ink
@@ -785,10 +815,17 @@ private fun TvPanelRowBox(p: TvPanelItem, row: TvPanelRow, modifier: Modifier, o
                     BasicText("‹", Modifier.align(Alignment.CenterStart), style = Guga.numeral(38.sp, side(row.less)).copy(fontStyle = FontStyle.Normal), maxLines = 1)
                     BasicText("›", Modifier.align(Alignment.CenterEnd), style = Guga.numeral(38.sp, side(row.more)).copy(fontStyle = FontStyle.Normal), maxLines = 1)
                 }
-                BasicText(
-                    text, Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 28.dp).testTag("tv-panel-row-value"),
-                    style = Guga.song(25.sp, FontWeight.SemiBold, if (focused) colors.onInk else colors.dim).copy(textAlign = TextAlign.Center), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                val quiet = if (focused) colors.onInk else colors.dim
+                Column(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 28.dp)) {
+                    BasicText(
+                        text, Modifier.fillMaxWidth().testTag("tv-panel-row-value"), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = Guga.song(25.sp, FontWeight.SemiBold, quiet).copy(textAlign = TextAlign.Center).let { if (row.note == null) it else it.tight(TvPanelSpec.VALUE_LINE) },
+                    )
+                    if (row.note != null) BasicText(
+                        row.note, Modifier.fillMaxWidth().testTag("tv-panel-row-note"), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = Guga.song(TvPanelSpec.NOTE, color = quiet).copy(textAlign = TextAlign.Center).tight(TvPanelSpec.NOTE_LINE),
+                    )
+                }
             }
         }
     }

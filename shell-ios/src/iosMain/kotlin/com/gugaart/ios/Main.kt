@@ -67,7 +67,7 @@ private val graph: AppGraph by lazy {
     IosNowPlaying.artworkUrl = { snap ->
         val item = snap.item
         val client = g.session.session.value?.client
-        if (item == null || client == null) null
+        if (item == null || client == null || com.gugaart.ui.player.PrivatePlay.covers(snap)) null
         else client.itemImage(item, com.gugugaga.core.ImageKind.Poster, com.gugugaga.core.ImageUrlOptions(maxWidth = 600, format = com.gugugaga.core.ImageFormat.Jpg))
     }
 
@@ -138,7 +138,7 @@ private fun composeController(): UIViewController = ComposeUIViewController(conf
         com.gugaart.ui.lock.LocalBiometric provides biometric,
 
         com.gugaart.ui.player.LocalPlaySessionSink provides {
-            IosNowPlaying.attach(it.controller, it::play, it::togglePlay, it::seekTo)
+            IosNowPlaying.attach(it)
             IosMedia.attach(it, engines)
             Accept.onController(it.controller)
             Accept.onPlaySession(it)

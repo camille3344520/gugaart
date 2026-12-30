@@ -45,6 +45,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -288,7 +289,7 @@ fun TvLoginForm(model: LoginModel, form: TvFormState) {
                 model.probing -> "连接中…" to 1
                 model.addError != null -> model.addError.orEmpty() to 3
                 model.found != null -> "已找到：${model.found?.name}　${model.foundInfo.orEmpty()}" to 2
-                plan == null -> "支持完整地址，如 https://emby.example.com:8920" to 0
+                plan == null -> "支持完整地址，如 https://nas.example.com:8920" to 0
                 plan.error != null -> addressPreview(plan) to 3
                 else -> addressPreview(plan) to 1
             }
@@ -428,28 +429,20 @@ fun TvLoginHelp(model: LoginModel) {
 
 @Composable
 private fun TvPhoneLogin(model: LoginModel) {
-    val colors = Guga.colors
     val current by androidx.compose.runtime.rememberUpdatedState(model)
-    var host by remember { mutableStateOf<com.gugaart.ui.tv.phone.PhoneFormHost?>(null) }
-    DisposableEffect(Unit) {
-        val h = com.gugaart.ui.tv.phone.startPhoneForm(
+    val held = com.gugaart.ui.tv.phone.rememberPhoneHost(Unit) { live ->
+        com.gugaart.ui.tv.phone.startPhoneForm(
             page = { com.gugaart.ui.tv.phone.PhonePage(current.target?.name?.takeIf { current.step == LoginStep.Login }) },
-            submit = { f -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { submitFromPhone(current, f) } },
+            submit = { f ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+
+                    if (live()) submitFromPhone(current, f) else com.gugaart.ui.tv.phone.PhoneSites.CLOSED
+                }
+            },
         )
-        host = h
-        onDispose { h?.stop() }
     }
-    val url = host?.url ?: return
-    Row(Modifier.padding(bottom = 28.dp).testTag("tv-phone-login"), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(212.dp).background(androidx.compose.ui.graphics.Color.White).padding(10.dp)) {
-            com.gugaart.ui.qr.QrImage(url, Modifier.fillMaxSize())
-        }
-        Column(Modifier.padding(start = 28.dp)) {
-            BasicText("手机扫码输入", style = Guga.song(30.sp, FontWeight.Bold), maxLines = 1)
-            BasicText("手机与电视需连接同一网络", Modifier.padding(top = 10.dp), style = Guga.song(22.sp, color = colors.dim), maxLines = 1)
-            BasicText(url.removePrefix("http://").substringBefore('/'), Modifier.padding(top = 6.dp), style = Guga.numeral(20.sp, colors.faint), maxLines = 1)
-        }
-    }
+    val url = held.host?.url ?: return
+    com.gugaart.ui.tv.phone.TvPhoneCode(url, "手机扫码输入", Modifier.padding(bottom = 28.dp).testTag("tv-phone-login"), big = true)
 }
 
 
@@ -537,7 +530,7 @@ private fun TvInputField(
 
 
 @Composable
-internal fun TvEditText(value: String, onChange: (String) -> Unit, mask: Boolean, keyboardType: KeyboardType, ime: ImeAction, onIme: () -> Unit, words: Boolean = false, onLeave: (TvDir) -> Unit) {
+internal fun TvEditText(value: String, onChange: (String) -> Unit, mask: Boolean, keyboardType: KeyboardType, ime: ImeAction, onIme: () -> Unit, style: TextStyle = Guga.numeral(46.sp), onLeave: (TvDir) -> Unit) {
     val colors = Guga.colors
     val keyboard = LocalSoftwareKeyboardController.current
     val requester = remember { FocusRequester() }
@@ -583,7 +576,7 @@ internal fun TvEditText(value: String, onChange: (String) -> Unit, mask: Boolean
                 }
             }
             .testTag("tv-edit-text"),
-        textStyle = if (words) Guga.song(38.sp, color = colors.ink) else Guga.numeral(46.sp, colors.ink),
+        textStyle = style,
         singleLine = true,
         cursorBrush = SolidColor(colors.seal),
         visualTransformation = if (mask) PasswordVisualTransformation('•') else VisualTransformation.None,

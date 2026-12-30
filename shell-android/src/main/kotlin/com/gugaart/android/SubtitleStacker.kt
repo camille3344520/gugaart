@@ -23,10 +23,13 @@ import androidx.media3.extractor.text.subrip.SubripParser
 import androidx.media3.ui.PlayerView
 import com.gugaart.ui.player.PackedSubtitle
 import com.gugaart.ui.player.PlayerSubtitleLift
+import com.gugaart.ui.player.subtitleInset
 import com.gugaart.ui.player.subtitleShift
 import com.gugaart.ui.player.subtitleStackOrder
 import com.gugaart.ui.subtitle.MkvLine
 import com.gugugaga.nativeapp.player.VideoLayer
+
+
 
 
 
@@ -65,6 +68,7 @@ internal class SubtitleStacker(private val layer: VideoLayer) : ViewTreeObserver
         val v = view ?: layer.frame.children.filterIsInstance<PlayerView>().firstOrNull()?.also { view = it } ?: return true
         val p = v.player ?: return true
         if (p !== player) follow(p)
+        fit(v)
         val group = p.currentCues
         val up = PlayerSubtitleLift.now.toFloat()
         val moved = up != lift
@@ -90,6 +94,14 @@ internal class SubtitleStacker(private val layer: VideoLayer) : ViewTreeObserver
         val out = raised(placed)
         if (out !== group.cues) v.subtitleView?.setCues(out)
         return true
+    }
+
+
+    private fun fit(v: PlayerView) {
+        val s = v.subtitleView ?: return
+        val x = subtitleInset(s.width, v.width)
+        val y = subtitleInset(s.height, v.height)
+        if (s.paddingLeft != x || s.paddingTop != y) s.setPadding(x, y, x, y)
     }
 
 

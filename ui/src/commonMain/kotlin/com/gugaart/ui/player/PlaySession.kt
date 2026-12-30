@@ -124,7 +124,11 @@ class PlaySession internal constructor(
         noticeSeq++
         if (sleepTimerLine(n) == SLEEP_ENDED_LINE) sleepEnded = true
 
-        if (sleepTimerLine(n) != null) wantPlay = null
+        if (sleepTimerLine(n) != null) {
+            wantPlay = null
+            onward = false
+            if (between) halted = true
+        }
     }
 
 
@@ -147,6 +151,41 @@ class PlaySession internal constructor(
     private var wantPlay: WantPlay? = null
 
 
+
+
+
+    var onward: Boolean by mutableStateOf(false)
+        private set
+
+
+
+
+
+    private val between: Boolean
+        get() = controller.value.let { it.phase == com.gugugaga.app.player.PlayPhase.Ended && it.switching != null } && !controller.handingOff
+
+
+    var halted: Boolean by mutableStateOf(false)
+        private set
+
+
+    val haltedNow: kotlinx.coroutines.flow.Flow<Boolean> = androidx.compose.runtime.snapshotFlow { halted }
+
+
+    fun showsPaused(paused: Boolean): Boolean = if (between) halted else paused
+
+
+    fun next() {
+        halted = false
+        controller.playNext()
+    }
+
+    fun prev() {
+        halted = false
+        controller.playPrev()
+    }
+
+
     var asked: PlayRequest? by mutableStateOf(first)
         private set
 
@@ -159,12 +198,18 @@ class PlaySession internal constructor(
     internal fun changeItem(req: PlayRequest) {
         val before = controller.value
         val stopped = before.phase != com.gugugaga.app.player.PlayPhase.Ended && (before.paused || controller.engineFlow.value?.clock?.value?.paused == true)
+        settleShape(req.itemId, seriesOf)
         controller.changeItem(req)
         val now = controller.value
         if (now.itemId == before.itemId) return
         asked = req
         owedSubtitle = null
         wantPlay = if (stopped && now.switching != null) WantPlay(req.itemId) else null
+        onward = now.switching != null && (stopped || before.phase == com.gugugaga.app.player.PlayPhase.Ended)
+
+        val stop = halted && now.switching != null
+        halted = false
+        if (stop) pause()
 
         noticeSeq++
         flashedSeq = noticeSeq
@@ -177,6 +222,8 @@ class PlaySession internal constructor(
 
     internal suspend fun followWantPlay() {
         controller.snapshot.collect { s ->
+            if (s.switching == null) onward = false
+            if (!between) halted = false
             val want = wantPlay ?: return@collect
             if (s.paused) want.stopped = true else if (want.stopped) want.resumed = true
             when {
@@ -224,23 +271,101 @@ class PlaySession internal constructor(
 
 
     fun togglePlay() {
-        if (!reopen(0L)) controller.togglePlay()
+        if (reopen(0L)) return
+        onward = false
+        if (between) {
+            halted = !halted
+            return
+        }
+        controller.togglePlay()
     }
 
 
     fun play() {
-        if (!reopen(0L)) controller.play()
+        if (reopen(0L)) return
+        onward = false
+        if (between) {
+            halted = false
+            return
+        }
+        controller.play()
+    }
+
+
+    fun pause() {
+        onward = false
+        wantPlay = null
+        if (between) halted = true
+        controller.pause()
+    }
+
+
+    val asking: Boolean get() = parked && controller.value.let { it.stillWatching && it.next != null }
+
+
+    fun carryOn() {
+        if (asking) controller.answerStillWatching(true) else play()
+    }
+
+
+    private var away = false
+
+
+
+
+
+    fun left() {
+        if (AudioOnly.on || com.gugaart.ui.cast.Cast.active != null) return
+        away = true
+        if (controller.value.switching != null) pause()
+    }
+
+
+    fun back() {
+        away = false
+    }
+
+    internal suspend fun followAway() {
+        controller.snapshot.collect { s ->
+            if (away && !s.paused && s.switching == null && s.phase == com.gugugaga.app.player.PlayPhase.Ready) controller.pause()
+        }
     }
 
 
     fun seekTo(ms: Double) {
+        goal = null
         if (!reopen(ms.toLong())) controller.seekTo(ms)
+    }
+
+
+    private var goal: ChapterGoal? by mutableStateOf(null)
+
+
+    fun seekToChapter(startMs: Long) {
+        val moves = !controller.isHolding
+        seekTo(startMs.toDouble())
+        if (moves) goal = ChapterGoal(controller.value.itemId, startMs.toDouble())
+    }
+
+
+    fun chapterMs(ms: Double): Double = goal?.takeIf { it.itemId == controller.value.itemId }?.at(ms) ?: ms
+
+
+    internal suspend fun followGoal() {
+        controller.clock.collect { c -> goal?.let { if (it.itemId != controller.value.itemId || !it.holds(c.positionMs)) goal = null } }
     }
 
 
     fun seekBy(deltaMs: Double) {
         if (parked && deltaMs >= 0) return
+        goal = null
         if (!reopen((controller.positionMs() + deltaMs).toLong())) controller.seekBy(deltaMs)
+    }
+
+
+    fun skip() {
+        goal = null
+        controller.skip()
     }
 
 
@@ -261,6 +386,7 @@ class PlaySession internal constructor(
         asked = req
         owedSubtitle = owedAfter(req)
         controller.switchServer(controller.currentClient, req, why = "重新播放")
+        onward = controller.value.switching != null
         return true
     }
 
@@ -271,6 +397,8 @@ class PlaySession internal constructor(
             when {
                 s.itemId != req.itemId -> settleReopen()
                 s.phase == com.gugugaga.app.player.PlayPhase.Error -> reopening = false
+
+                s.phase == com.gugugaga.app.player.PlayPhase.Ended && s.switching == null -> settleReopen()
                 s.phase == com.gugugaga.app.player.PlayPhase.Ready && s.switching == null -> {
                     controller.engineFlow.value?.whenFirstFrame(REOPEN_PICTURE_MS)
                     settleReopen()
@@ -330,6 +458,9 @@ class PlaySession internal constructor(
         if (req == null || !unplayed || controller.value.phase != com.gugugaga.app.player.PlayPhase.Error) return controller.retry()
         controller.switchServer(controller.currentClient, req.copy(startMs = req.startMs ?: -1L), why = "重试")
     }
+
+
+    internal var seriesOf: (String) -> String? = { null }
 
 
     internal var ahead: com.gugaart.ui.subtitle.SubtitleAhead? = null
@@ -478,9 +609,11 @@ fun rememberPlaySession(route: Route.Play): PlaySession? {
         var inUse: PlayerClient? = null
 
         val ahead = if (clientOverride != null || com.gugaart.ui.subtitle.SubtitleAhead.off) null else com.gugaart.ui.subtitle.SubtitleAhead(scope) { id ->
-            inUse?.let { c -> com.gugaart.ui.subtitle.findAhead(g, holder?.controller?.currentClient ?: c, holder?.remote?.client ?: s?.client, id) }
+
+            if (!com.gugaart.ui.tvbox.TvBoxRef.isTvBox(id) && (holder?.remote?.client ?: s?.client)?.let { com.gugaart.ui.data.Privacy.settledSecret(it, id) } == true) null
+            else inUse?.let { c -> com.gugaart.ui.subtitle.findAhead(g, holder?.controller?.currentClient ?: c, holder?.remote?.client ?: s?.client, id) }
         }
-        val emby: PlayerClient = if (s == null) com.gugaart.ui.tvbox.TvBoxPlayerClient() else clientOverride?.invoke(s) ?: EmbyPlayerClient(s.client)
+        val emby: PlayerClient = if (s == null) com.gugaart.ui.tvbox.TvBoxPlayerClient() else clientOverride?.invoke(s) ?: JellyfinPlayerClient(EmbyPlayerClient(s.client), s.client)
         val home: PlayerClient = if (s == null) emby else com.gugaart.ui.subtitle.SubtitleAwareClient(
             if (com.gugaart.ui.download.Downloads.available) com.gugaart.ui.download.DownloadedPlayerClient(emby, s.serverId, s.userId) else emby,
             ahead, SUBTITLE_WAIT_MS,
@@ -539,12 +672,15 @@ fun rememberPlaySession(route: Route.Play): PlaySession? {
                 prefetchedPlayback = { o, caps ->
                     if (s == null || tvbox != null) null
                     else if (com.gugaart.ui.download.Downloads.playable(s.serverId, s.userId, o.itemId) != null) null
-                    else g.playbackPrefetch.consume("${s.serverId}|${s.userId}", o, caps)?.let { r -> (home as? com.gugaart.ui.subtitle.SubtitleAwareClient)?.withAhead(r, o.itemId) ?: r }
+                    else g.playbackPrefetch.consume("${s.serverId}|${s.userId}", o, caps)?.let(s.client::jellyfinPlayable)?.let { r -> (home as? com.gugaart.ui.subtitle.SubtitleAwareClient)?.withAhead(r, o.itemId) ?: r }
                 },
                 log = { level, message -> g.log.add(level, message) },
                 scrubDwellMs = { g.scrubDwellMs },
 
-                onlineMarkers = if (tvbox != null) null else com.gugugaga.app.player.OnlineMarkersSource::fetch,
+
+                onlineMarkers = if (tvbox != null) null else com.gugaart.ui.servers.onlineMarkers({ holder?.controller?.currentItemId }, { holder?.remote?.client ?: s?.client }) { q, ms ->
+                    if (holder?.controller?.let { PrivatePlay.settled(it.currentItemId) } == true) com.gugugaga.core.OnlineSegments() else com.gugugaga.app.player.OnlineMarkersSource.fetch(q, ms)
+                },
             ),
             first,
         )
@@ -560,6 +696,9 @@ fun rememberPlaySession(route: Route.Play): PlaySession? {
             it.ahead = ahead
             if (remote != null && remotePlayer != null) it.register(remotePlayer, remote)
             holder = it
+            it.seriesOf = { id -> g.queries.cachedItem(id)?.seriesId }
+
+            if (restart == null) shapeForNext(prefs.state.value.aspect, same = false).let { shape -> if (shape != prefs.state.value.aspect) controller.setAspect(shape) }
             controller.start()
         }
     }
@@ -577,7 +716,10 @@ fun rememberPlaySession(route: Route.Play): PlaySession? {
     }
     LaunchedEffect(play) { play.followWantPlay() }
     LaunchedEffect(play) { play.followMoved() }
+    LaunchedEffect(play) { play.followGoal() }
     LaunchedEffect(play) { play.followReopen() }
+    LaunchedEffect(play) { play.followAway() }
+    LaunchedEffect(play) { play.followShape() }
     DisposableEffect(play) {
         onDispose {
 
@@ -592,7 +734,8 @@ fun rememberPlaySession(route: Route.Play): PlaySession? {
         com.gugaart.ui.trakt.TraktService.follow(play.controller) { id, item ->
 
             if (com.gugaart.ui.tvbox.TvBoxRef.parse(id) != null) com.gugaart.ui.trakt.tvboxScrobbleTarget(com.gugaart.ui.tvbox.tvboxIdentified(id, item))
-            else (play.remote?.client ?: s?.client)?.let { com.gugaart.ui.trakt.resolveScrobbleTarget(it, id, item) }
+
+            else (play.remote?.client ?: s?.client)?.takeUnless { com.gugaart.ui.data.Privacy.settledSecret(it, id) }?.let { com.gugaart.ui.trakt.resolveScrobbleTarget(it, id, item) }
         }
     }
 
@@ -691,6 +834,7 @@ fun rememberPlaySession(route: Route.Play): PlaySession? {
 
     if (clientOverride == null) com.gugaart.ui.subtitle.RememberAutoBest(play, explicit = route.subtitle != null)
     if (clientOverride == null) DrawPackedSubtitles(play)
+    RememberPrivatePlay(play)
     val sink = LocalPlaySessionSink.current
     SideEffect { sink?.invoke(play) }
     LaunchedEffect(play, route) {
@@ -810,7 +954,8 @@ fun rememberGugaDanmaku(play: PlaySession): PlayerDanmaku {
     LaunchedEffect(d, itemId, prefs.render.enabled, prefs.autoMatch) {
 
 
-        val auto = prefs.autoMatch && !com.gugaart.ui.tvbox.TvBoxLives.isChannel(itemId)
+
+        val auto = prefs.autoMatch && !com.gugaart.ui.tvbox.TvBoxLives.isChannel(itemId) && itemId?.let { PrivatePlay.settled(it) } != true
         val shown = itemId?.takeIf { prefs.render.enabled && auto }?.let { DanmakuFinder.before(d, it) } ?: false
         if (!shown) d.autoStart(prefs.render.enabled, auto)
     }

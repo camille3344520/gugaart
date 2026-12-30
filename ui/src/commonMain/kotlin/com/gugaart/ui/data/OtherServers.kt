@@ -160,6 +160,12 @@ class OtherServerClients(
         }
     }
 
+
+    suspend fun addressChanged(serverId: String) {
+        participants()
+        state.drop(serverId)
+    }
+
     override fun latencyMs(serverId: String): Int? = latency(serverId) ?: state.latencyMs(serverId)
 
     override fun report(serverId: String, ms: Int?) = state.report(serverId, ms)
@@ -177,11 +183,17 @@ class OtherServerClients(
 
 
 object OtherServers {
+    @Volatile
     private var graph: AppGraph? = null
+
+    @Volatile
     private var pool: OtherServerPool? = null
 
 
     var override: OtherServerPool? = null
+
+
+    internal fun existing(g: AppGraph): OtherServerClients? = pool?.takeIf { graph === g } as? OtherServerClients
 
     fun poolFor(g: AppGraph): OtherServerPool {
         override?.let { return it }

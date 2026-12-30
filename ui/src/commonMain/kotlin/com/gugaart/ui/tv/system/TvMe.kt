@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.gugaart.ui.Today
-import com.gugaart.ui.components.ErrorView
 import com.gugaart.ui.data.Kind
 import com.gugaart.ui.data.Title
 import com.gugaart.ui.data.rememberLoad
@@ -50,6 +49,7 @@ import com.gugaart.ui.screens.open
 import com.gugaart.ui.screens.play
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.tv.TvBrowseSpec
+import com.gugaart.ui.tv.TvErrorView
 import com.gugaart.ui.tv.TvGrid
 import com.gugaart.ui.tv.TvLongPressMenu
 import com.gugaart.ui.tv.TvPageHeader
@@ -73,6 +73,9 @@ object TvMeSpec {
 }
 
 
+private const val TAB_PRIVATE = "tab-private"
+
+
 fun meFavorites(items: List<Title>): List<Title> = items.sortedBy {
     when (it.kind) {
         Kind.Movie, Kind.Series, Kind.BoxSet -> 0
@@ -82,7 +85,11 @@ fun meFavorites(items: List<Title>): List<Title> = items.sortedBy {
 }
 
 
+
+
+
 fun meEdge(from: String, dir: TvDir, wall: Boolean): String? = when {
+    from == "wall" -> if (dir == TvDir.Left) "tabs" else TvGroups.STAY
     from != "tabs" -> null
     dir == TvDir.Left -> null
     dir == TvDir.Right && wall -> "wall"
@@ -125,7 +132,8 @@ fun TvMe(today: Today, tab: String?) {
     val load = if (favorites) favs else history
     val isFavorite: (Title) -> Boolean = { chrome.isFavorite(it) }
     val items = load.value.orEmpty().let { list -> if (favorites) meFavorites(list.filter(isFavorite)) else list }
-    groups.edge = { from, dir -> meEdge(from, dir, items.isNotEmpty()) }
+    val failed = load.error.takeIf { load.value == null }
+    groups.edge = { from, dir -> meEdge(from, dir, items.isNotEmpty() || failed != null) }
 
     val historyGrid = rememberLazyGridState()
     val favGrid = rememberLazyGridState()
@@ -166,11 +174,13 @@ fun TvMe(today: Today, tab: String?) {
                         }
                     }
                     Spacer(Modifier.height(20.dp))
-                    TvGroup("tabs", listOf("tab-history", "tab-favorites"), horizontal = false, default = if (favorites) "tab-favorites" else "tab-history")
-                    for ((key, label, icon) in listOf(Triple("tab-history", "记录", GuguIcon.History), Triple("tab-favorites", "收藏", GuguIcon.Heart))) {
-                        val on = (key == "tab-favorites") == favorites
-                        val count = if (key == "tab-favorites") favs.value?.count(isFavorite) else history.value?.size
-                        TvBlockFocus(key, { groups.enter("wall", g.focus) }, Modifier.focusProperties { canFocus = on || g.focus.keyPresses != opened }.fillMaxWidth().drawBehind { drawLine(colors.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }, label = label) { focused ->
+
+                    val secret = com.gugaart.ui.data.Privacy.any
+                    TvGroup("tabs", listOfNotNull("tab-history", "tab-favorites", TAB_PRIVATE.takeIf { secret }), horizontal = false, default = if (favorites) "tab-favorites" else "tab-history")
+                    for ((key, label, icon) in listOfNotNull(Triple("tab-history", "记录", GuguIcon.History), Triple("tab-favorites", "收藏", GuguIcon.Heart), Triple(TAB_PRIVATE, com.gugaart.ui.lock.PrivateSettingsCopy.TITLE, GuguIcon.Lock).takeIf { secret })) {
+                        val on = key != TAB_PRIVATE && (key == "tab-favorites") == favorites
+                        val count = if (key == TAB_PRIVATE) null else if (key == "tab-favorites") favs.value?.count(isFavorite) else history.value?.size
+                        TvBlockFocus(key, { if (key == TAB_PRIVATE) g.nav.navigate(com.gugugaga.app.nav.Route.History(com.gugaart.ui.lock.PRIVATE_TAB)) else groups.enter("wall", g.focus) }, Modifier.focusProperties { canFocus = on || g.focus.keyPresses != opened }.fillMaxWidth().drawBehind { drawLine(colors.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }, label = label) { focused ->
                             val ink = if (focused) colors.onInk else if (on) colors.spot else colors.ink
                             Row(Modifier.fillMaxWidth().height(76.dp).padding(horizontal = 26.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(icon, ink, 30.dp)
@@ -182,7 +192,7 @@ fun TvMe(today: Today, tab: String?) {
                 }
 
                 when {
-                    load.value == null && load.error != null -> Box(Modifier.padding(start = TvMeSpec.WALL_X, top = TvBrowseSpec.WALL_TOP)) { ErrorView(load.error!!, load::retry) }
+                    failed != null -> TvErrorView("tv-me-error", failed, load::retry, Modifier.padding(start = TvMeSpec.WALL_X - TvSpec.LEFT, top = TvBrowseSpec.WALL_TOP), group = "wall", default = true)
                     load.value == null -> Unit
                     items.isEmpty() -> Row(Modifier.padding(start = TvMeSpec.WALL_X, top = 180.dp, end = TvSpec.RIGHT).testTag("tv-me-empty"), verticalAlignment = Alignment.CenterVertically) {
                         if (LocalGugaPrefs.current.showMascot) MascotPose("G10", 150.dp, label = "捧白纸")

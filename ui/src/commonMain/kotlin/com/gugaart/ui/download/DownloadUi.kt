@@ -113,7 +113,8 @@ object DownloadSheet {
             is Ask.Remove -> {
                 val done = a.row.entry.status == DlStatus.Done
                 ConfirmSheet(
-                    title = (if (done) "删除「" else "取消「") + a.row.entry.fullName + "」的下载？",
+
+                    title = (if (done) "删除" else "取消") + (if (a.row.entry.private) "这一项${PRIVATE_NAME}" else "「${a.row.entry.fullName}」") + "的下载？",
                     confirm = if (done) "删除下载" else "取消下载",
                     onConfirm = {
                         Downloads.delete(a.row.key)

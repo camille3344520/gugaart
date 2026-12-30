@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,7 +38,9 @@ import com.gugaart.ui.data.Framing
 import com.gugaart.ui.data.ImageSizing
 import com.gugaart.ui.theme.GugaMotion
 import com.gugaart.ui.theme.SpotColor
+import com.gugugaga.app.data.ImagePriority
 import com.gugugaga.app.data.rememberImage
+import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.ds.physics.LocalMotionPrefs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -211,6 +214,8 @@ fun CoverImage(
     clip: Boolean = true,
 
     whole: Float? = null,
+
+    strip: Boolean = false,
     placeholder: (@Composable () -> Unit)? = null,
 ) {
     fun DrawScope.put(image: ImageBitmap, a: Float) =
@@ -218,11 +223,24 @@ fun CoverImage(
 
     var box by remember { mutableStateOf(IntSize.Zero) }
     val effective = knownSize?.takeIf { it.width > 0 && it.height > 0 } ?: box
-    val want = remember(url, effective.width, effective.height) {
-        url?.let { u -> if (effective.width > 0 && effective.height > 0) ImageSizing.sized(u, effective.width, effective.height) else ImageSizing.lastFor(u) }
+    val want = remember(url, effective.width, effective.height, strip) {
+        url?.let { u -> if (strip) ImageSizing.strip(u, effective.width, effective.height) else if (effective.width > 0 && effective.height > 0) ImageSizing.sized(u, effective.width, effective.height) else ImageSizing.lastFor(u) }
     }
+    val ask = rememberPictureAsk(want)
 
-    val bmp = rememberImage(want, keepPrevious = true).takeIf { url != null }
+    val held = ask.got
+    val loaded = rememberImage(want.takeIf { held == null && ask.now }, keepPrevious = true, priority = if (ask.first) ImagePriority.FirstScreen else ImagePriority.Visible)
+    val bmp = (held ?: loaded).takeIf { url != null }
+
+    if (held == null && loaded != null && want != null) {
+        val loader = LocalGraph.current.images
+        SideEffect {
+            if (ask.now && loader.peek(want) === loaded) {
+                ask.got = loaded
+                ask.open = true
+            }
+        }
+    }
     val cf = rememberCrossfade(bmp, clearOnNull = true)
     if (onImage != null && bmp != null) LaunchedEffect(bmp) { onImage(bmp) }
 

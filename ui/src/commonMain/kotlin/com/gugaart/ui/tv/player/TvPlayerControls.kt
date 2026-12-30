@@ -59,14 +59,20 @@ import com.gugaart.ui.data.Art
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.mascot.Byline
 import com.gugaart.ui.mascot.LocalGugaPrefs
+import com.gugaart.ui.player.EndTime
 import com.gugaart.ui.player.Fading
 import com.gugaart.ui.player.HeatSpec
+import com.gugaart.ui.player.LocalDayClock
 import com.gugaart.ui.player.PlaySession
 import com.gugaart.ui.player.PlayerPanel
 import com.gugaart.ui.player.LingeringLift
 import com.gugaart.ui.player.PlayerSubtitleLift
+import com.gugaart.ui.player.chapterTicks
 import com.gugaart.ui.player.drawHeatColumns
+import com.gugaart.ui.player.endTimeOf
 import com.gugaart.ui.player.episodeHeadline
+import com.gugaart.ui.player.realChapters
+import com.gugaart.ui.player.rememberMinute
 import com.gugaart.ui.player.rememberSeekThumbs
 import com.gugaart.ui.player.seekDeltaLabel
 import com.gugaart.ui.player.sleepBadgeText
@@ -82,19 +88,17 @@ import com.gugaart.ui.tvbox.TvBoxDetails
 import com.gugaart.ui.tvbox.TvBoxPlaying
 import com.gugaart.ui.tvbox.TvBoxRef
 import com.gugaart.ui.tvbox.TvBoxWorks
-import com.gugugaga.app.platform.localUtcOffsetMs
 import com.gugugaga.app.player.ClockSnapshot
 import com.gugugaga.app.player.PlayController
 import com.gugugaga.app.player.PlayPhase
 import com.gugugaga.app.player.PlayerSnapshot
 import com.gugugaga.app.ui.LocalGraph
+import com.gugugaga.core.ChapterEntry
 import com.gugugaga.core.PlaybackMode
 import com.gugugaga.core.resolutionLabel
 import com.gugugaga.ds.icons.GuguIcon
 import com.gugugaga.ds.icons.Icon
 import kotlinx.coroutines.flow.StateFlow
-import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 
 
 
@@ -156,9 +160,9 @@ internal object TvOsdSpec {
 }
 
 
-fun seekPlayhead(frac: Float): Dp {
+fun seekPlayhead(frac: Float, live: Boolean = false): Dp {
     val start = TvOsdSpec.EDGE + TvOsdSpec.NOW_W + TvOsdSpec.BAR_GAP
-    val end = TvOsdSpec.WIDTH - TvOsdSpec.EDGE - TvOsdSpec.TOTAL_W - TvOsdSpec.BAR_GAP
+    val end = TvOsdSpec.WIDTH - TvOsdSpec.EDGE - if (live) 0.dp else TvOsdSpec.TOTAL_W + TvOsdSpec.BAR_GAP
     return start + (end - start) * frac.coerceIn(0f, 1f)
 }
 
@@ -223,6 +227,7 @@ internal data class TvSeek(val fromMs: Double, val toMs: Double, val dir: Int, v
 
 
 
+
 @Composable
 internal fun BoxScope.TvPlayerControls(
     play: PlaySession,
@@ -237,6 +242,9 @@ internal fun BoxScope.TvPlayerControls(
     seekStepSec: Int,
     speed: State<String?>,
     sleepLeft: String?,
+    chapters: List<ChapterEntry>,
+    pick: TvChapterPick,
+    quiet: Boolean,
     bump: () -> Unit,
 ) {
     val g = LocalGraph.current
@@ -249,17 +257,20 @@ internal fun BoxScope.TvPlayerControls(
 
     val seeks = if (osd) null else seek
     val strip = remember { mutableDoubleStateOf(TvOsdSpec.LIFT_SEEK) }
-    LingeringLift(play, if (osd) TvOsdSpec.LIFT_CONTROLS else if (seeks != null) strip.doubleValue else 0.0)
+
+    val chapterLift = remember { mutableDoubleStateOf(TvOsdSpec.LIFT_SEEK) }
+    LingeringLift(play, if (osd) (if (chapters.isEmpty()) TvOsdSpec.LIFT_CONTROLS else chapterLift.doubleValue) else if (seeks != null) strip.doubleValue else 0.0)
     Fading(osd, Modifier.matchParentSize()) {
         TvLivePlayerTop(clock, snap, art, duration, speed, sleepLeft)
-        Scrim(TvOsdSpec.BOTTOM_SCRIM, 0.55f to 0.75f, 1f to 0.95f)
+        if (chapters.isEmpty()) Scrim(TvOsdSpec.BOTTOM_SCRIM, 0.55f to 0.75f, 1f to 0.95f) else SeekScrim()
         TvGroup("bar", listOf("osd-bar"))
         TvFocusable(
             { controller.userGesture(); controller.togglePlay(); bump() },
             Modifier.align(Alignment.BottomStart).padding(start = TvOsdSpec.EDGE, end = TvOsdSpec.EDGE, bottom = TvOsdSpec.BAR_BOTTOM).fillMaxWidth().tvMember(groups, "osd-bar"),
 
             TvFocusKind.OnGlass, "osd-bar", label = "进度条", frame = false,
-        ) { focused -> TvLiveTimeline(clock, duration, heat, snap, focused, sign = true) }
+        ) { focused -> TvLiveTimeline(clock, duration, heat, snap, focused, sign = true, aimMs = pick.at?.let { chapters.getOrNull(it)?.startMs?.toDouble() }) }
+        if (chapters.isNotEmpty()) TvChapterLine(play, snap, chapters, pick, clock, duration, quiet, { chapterLift.doubleValue = it }, bump)
         TvOsdButtons(snap, controller, rows, fav = { controller.toggleFavorite(); bump() }, bump = bump)
     }
     Fading(seeks != null, Modifier.matchParentSize()) {
@@ -290,10 +301,18 @@ private fun BoxScope.Scrim(height: Dp, vararg stops: Pair<Float, Float>) {
 }
 
 
-private fun Modifier.followPlayhead(frac: Float): Modifier = layout { measurable, constraints ->
+@Composable
+private fun BoxScope.SeekScrim() = Scrim(TvOsdSpec.SEEK_SCRIM, 0.3f to 0.6f, 0.55f to 0.8f, 1f to 0.95f)
+
+
+private fun Modifier.followPlayhead(frac: Float, live: Boolean = false): Modifier = layout { measurable, constraints ->
     val p = measurable.measure(constraints.copy(minWidth = 0))
-    layout(p.width, p.height) { p.place(seekFollowLeft(seekPlayhead(frac), p.width.toDp()).roundToPx(), 0) }
+    layout(p.width, p.height) { p.place(seekFollowLeft(seekPlayhead(frac, live), p.width.toDp()).roundToPx(), 0) }
 }
+
+
+@Composable
+private fun isLive(snap: PlayerSnapshot): Boolean = remember(snap.itemId) { com.gugaart.ui.tvbox.TvBoxLives.isChannel(snap.itemId) }
 
 
 
@@ -301,29 +320,33 @@ private fun Modifier.followPlayhead(frac: Float): Modifier = layout { measurable
 
 @Composable
 private fun BoxScope.TvSeekStrip(snap: PlayerSnapshot, duration: Double, heat: FloatArray, seek: TvSeek, frame: ImageBitmap?, lift: (Double) -> Unit) {
-    val colors = Guga.colors
 
     val last = remember(snap.itemId, snap.sourceId) { mutableStateOf<ImageBitmap?>(null) }
     if (frame != null) last.value = frame
     val shown = frame ?: last.value
     val up = if (shown != null) TvOsdSpec.LIFT_PREVIEW else TvOsdSpec.LIFT_SEEK
     SideEffect { lift(up) }
-    Scrim(TvOsdSpec.SEEK_SCRIM, 0.3f to 0.6f, 0.55f to 0.8f, 1f to 0.95f)
+    SeekScrim()
     TvTimeline(
         seek.toMs, duration, heat, snap, focused = true, sign = true, ghostMs = seek.fromMs, boxMs = seek.fromMs,
         modifier = Modifier.align(Alignment.BottomStart).padding(start = TvOsdSpec.EDGE, end = TvOsdSpec.EDGE, bottom = TvOsdSpec.BAR_BOTTOM).fillMaxWidth().testTag("tv-player-seek"),
     )
     val frac = if (duration > 0) (seek.toMs / duration).toFloat().coerceIn(0f, 1f) else 0f
+    val live = isLive(snap)
     Box(
-        Modifier.align(Alignment.BottomStart).padding(bottom = TvOsdSpec.READOUT_BOTTOM).followPlayhead(frac).height(TvOsdSpec.READOUT_H).testTag("tv-player-seek-delta"),
+        Modifier.align(Alignment.BottomStart).padding(bottom = TvOsdSpec.READOUT_BOTTOM).followPlayhead(frac, live).height(TvOsdSpec.READOUT_H).testTag("tv-player-seek-delta"),
         contentAlignment = Alignment.Center,
     ) {
         Row(Modifier.wrapContentHeight(unbounded = true)) { SeekWords(seek.toMs, seek.fromMs) }
     }
-    if (shown != null) {
-        Box(Modifier.align(Alignment.BottomStart).padding(bottom = TvOsdSpec.PREVIEW_BOTTOM).followPlayhead(frac).size(TvOsdSpec.PREVIEW_W, TvOsdSpec.PREVIEW_H).background(TvPlayerSpec.DARK).border(3.dp, colors.ink).testTag("tv-player-preview")) {
-            Image(shown, "预览", Modifier.fillMaxSize().padding(3.dp).testTag("tv-player-seek-thumb"), contentScale = ContentScale.Crop)
-        }
+    if (shown != null) TvPreviewFrame(shown, frac, live)
+}
+
+
+@Composable
+internal fun BoxScope.TvPreviewFrame(image: ImageBitmap, frac: Float, live: Boolean = false) {
+    Box(Modifier.align(Alignment.BottomStart).padding(bottom = TvOsdSpec.PREVIEW_BOTTOM).followPlayhead(frac, live).size(TvOsdSpec.PREVIEW_W, TvOsdSpec.PREVIEW_H).background(TvPlayerSpec.DARK).border(3.dp, Guga.colors.ink).testTag("tv-player-preview")) {
+        Image(image, "预览", Modifier.fillMaxSize().padding(3.dp).testTag("tv-player-seek-thumb"), contentScale = ContentScale.Crop)
     }
 }
 
@@ -337,16 +360,15 @@ private fun BoxScope.TvLivePlayerTop(clockFlow: StateFlow<ClockSnapshot>, snap: 
     TvPlayerTop(snap, art, clock.positionMs, duration, clock.rate, speed, sleep)
 }
 
-@OptIn(ExperimentalTime::class)
 @Composable
 private fun BoxScope.TvPlayerTop(snap: PlayerSnapshot, art: Art, position: Double, duration: Double, rate: Double, speed: State<String?>, sleep: String?) {
     val colors = Guga.colors
     val preset = LocalPreset.current
-    val now = LocalTvPlayerClock.current ?: remember(position.toLong() / 30_000) {
-        val ms = Clock.System.now().toEpochMilliseconds()
-        val local = ms + localUtcOffsetMs(ms)
-        (local.mod(86_400_000L) / 3_600_000L).toInt() to (local.mod(3_600_000L) / 60_000L).toInt()
-    }
+
+    val fixed = LocalTvPlayerClock.current
+    val dayClock = LocalDayClock.current
+    val now = fixed ?: rememberMinute(dayClock).let { it / 60 to it % 60 }
+    val lastEnd = remember(snap.itemId) { arrayOfNulls<EndTime>(1) }
     Box(Modifier.align(Alignment.TopStart).fillMaxWidth().height(TvOsdSpec.TOP_SCRIM).background(Brush.verticalGradient(listOf(TvPlayerSpec.DARK.copy(alpha = 0.88f), Color.Transparent))))
     Row(Modifier.align(Alignment.TopStart).padding(start = TvOsdSpec.EDGE, end = TvOsdSpec.EDGE, top = TvOsdSpec.TOP).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(30.dp)) {
         Row(Modifier.weight(1f).testTag("tv-player-top-left"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(26.dp)) {
@@ -366,8 +388,7 @@ private fun BoxScope.TvPlayerTop(snap: PlayerSnapshot, art: Art, position: Doubl
         }
 
         val paused = snap.paused && snap.phase == PlayPhase.Ready
-
-        val live = remember(snap.itemId) { com.gugaart.ui.tvbox.TvBoxLives.isChannel(snap.itemId) }
+        val live = isLive(snap)
         if (paused) {
             Row(Modifier.height(76.dp).testTag("tv-pause-seat"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (LocalGugaPrefs.current.showMascot) Byline(56.dp, live = false)
@@ -381,7 +402,10 @@ private fun BoxScope.TvPlayerTop(snap: PlayerSnapshot, art: Art, position: Doubl
         Column(Modifier.testTag("tv-player-top-right"), horizontalAlignment = Alignment.End) {
             BasicText("${now.first}:${if (now.second < 10) "0" else ""}${now.second}", style = Guga.numeral(40.sp), maxLines = 1)
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(TvOsdSpec.TAIL_GAP)) {
-                val end = if (live) "直播" else if (duration > 0) "${endClock(now.first, now.second, duration - position, rate)} 结束" else null
+                val end = if (live) "直播" else if (duration > 0) {
+                    val dayMs = if (fixed != null) (fixed.first * 60L + fixed.second) * 60_000L else dayClock()
+                    endTimeOf(dayMs, (duration - position).coerceAtLeast(0.0), rate, lastEnd[0]).also { lastEnd[0] = it }.text
+                } else null
                 end?.let { BasicText(it, style = Guga.song(24.sp, color = colors.dim), maxLines = 1) }
                 if (sleep != null) TvTopTail(sleepBadgeText(sleep), colors.spot, TvOsdSpec.SLEEP_W, "tv-player-sleep")
                 else TvSpeedTail(speed)
@@ -406,10 +430,11 @@ private fun TvSpeedTail(speed: State<String?>) {
 
 
 
+
 @Composable
-internal fun TvLiveTimeline(clockFlow: StateFlow<ClockSnapshot>, duration: Double, heat: FloatArray, snap: PlayerSnapshot, focused: Boolean, modifier: Modifier = Modifier, sign: Boolean = false) {
+internal fun TvLiveTimeline(clockFlow: StateFlow<ClockSnapshot>, duration: Double, heat: FloatArray, snap: PlayerSnapshot, focused: Boolean, modifier: Modifier = Modifier, sign: Boolean = false, aimMs: Double? = null) {
     val clock by clockFlow.collectAsState()
-    TvTimeline(clock.positionMs, duration, heat, snap, focused, modifier, sign)
+    TvTimeline(aimMs ?: clock.positionMs, duration, heat, snap, focused, modifier, sign, ghostMs = aimMs?.let { clock.positionMs })
 }
 
 
@@ -418,6 +443,7 @@ private fun TvTimeline(position: Double, duration: Double, heat: FloatArray, sna
     val colors = Guga.colors
     val p = if (duration > 0) (position / duration).toFloat().coerceIn(0f, 1f) else 0f
     val size = timelineTextSize(maxOf(position, boxMs), duration)
+    val ticks = remember(snap.markers.chapters, duration) { chapterTicks(realChapters(snap.markers.chapters, duration), duration) }
     Row(modifier.height(TvOsdSpec.BAR_H).testTag(if (focused) "tv-timeline-focused" else "tv-timeline"), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(TvOsdSpec.BAR_GAP)) {
         Box(
             Modifier.padding(bottom = TvOsdSpec.BAR_FOOT).size(if (sign) TvOsdSpec.NOW_W else TvOsdSpec.NOW_W_PLAIN, TvOsdSpec.TIME_H)
@@ -441,6 +467,8 @@ private fun TvTimeline(position: Double, duration: Double, heat: FloatArray, sna
             drawRect(colors.ink.copy(alpha = 0.25f), Offset(0f, lineY), Size(w, lineH))
             drawRect(colors.spot, Offset(0f, lineY), Size(w * p, lineH))
 
+            for (t in ticks) drawRect(colors.paper, Offset(w * t - 1.dp.toPx(), lineY), Size(2.dp.toPx(), lineH))
+
             if (duration > 0) {
                 snap.markers.intro?.let { m -> drawRect(colors.ink.copy(alpha = 0.55f), Offset((m.startMs / duration).toFloat() * w, lineY + 12.dp.toPx()), Size(((m.endMs - m.startMs) / duration).toFloat() * w, 3.dp.toPx())) }
                 snap.markers.credits?.let { m -> drawRect(colors.ink.copy(alpha = 0.55f), Offset((m.startMs / duration).toFloat() * w, lineY + 12.dp.toPx()), Size(((duration - m.startMs) / duration).toFloat().coerceAtLeast(0f) * w, 3.dp.toPx())) }
@@ -458,7 +486,7 @@ private fun TvTimeline(position: Double, duration: Double, heat: FloatArray, sna
             drawRect(colors.ink, Offset(hx, hy), Size(hw, hh))
         }
 
-        Box(Modifier.padding(bottom = TvOsdSpec.BAR_FOOT).size(TvOsdSpec.TOTAL_W, TvOsdSpec.TIME_H).testTag("tv-timeline-total"), contentAlignment = Alignment.CenterEnd) {
+        if (!isLive(snap)) Box(Modifier.padding(bottom = TvOsdSpec.BAR_FOOT).size(TvOsdSpec.TOTAL_W, TvOsdSpec.TIME_H).testTag("tv-timeline-total"), contentAlignment = Alignment.CenterEnd) {
             if (duration > 0) BasicText(Rules.clock(duration.toLong()), Modifier.testTag("tv-timeline-total-text"), style = Guga.numeral(size, colors.dim), maxLines = 1, softWrap = false)
         }
     }

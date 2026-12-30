@@ -103,7 +103,8 @@ fun GugaPlayerScreen(route: Route.Play) {
     androidx.compose.runtime.LaunchedEffect(snapForEps.itemId) { com.gugaart.ui.subtitle.SubtitleTranslate.stopUnless(snapForEps.itemId) }
     androidx.compose.runtime.DisposableEffect(play) { onDispose { com.gugaart.ui.subtitle.SubtitleTranslate.stop() } }
     val danmakuFont = rememberDanmakuFontOverride()
-    CompositionLocalProvider(LocalPlayerEpisodes provides episodes, com.gugugaga.danmaku.ui.LocalDanmakuFontOverride provides danmakuFont) {
+    val similar = rememberEndedSimilarBoard(play, snapForEps)
+    CompositionLocalProvider(LocalPlayerEpisodes provides episodes, LocalEndedSimilar provides similar, com.gugugaga.danmaku.ui.LocalDanmakuFontOverride provides danmakuFont) {
         when (Guga.uiMode) {
             UiMode.Phone -> PlayerPhone(play, danmaku, slots)
             UiMode.Desktop -> com.gugaart.ui.desktop.DesktopPlayer(play, danmaku, slots)

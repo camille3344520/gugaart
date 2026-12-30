@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -70,10 +71,11 @@ import com.gugaart.ui.components.progressLine
 import com.gugaart.ui.components.rememberCoverFlowState
 import com.gugaart.ui.components.spot
 import com.gugaart.ui.data.Framing
+import com.gugaart.ui.data.ErrorKind
 import com.gugaart.ui.data.Kind
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.data.Title
-import com.gugaart.ui.data.rememberLoad
+import com.gugaart.ui.data.errorKindOf
 import com.gugaart.ui.mascot.Byline
 import com.gugaart.ui.mascot.LocalGugaPrefs
 import com.gugaart.ui.mascot.LocalHour
@@ -90,7 +92,23 @@ import com.gugaart.ui.screens.home.HomeShelf
 import com.gugaart.ui.screens.home.coverAction
 import com.gugaart.ui.screens.home.coverKicker
 import com.gugaart.ui.screens.home.coverNote
-import com.gugaart.ui.screens.home.loadHome
+import com.gugaart.ui.screens.home.GAP_FAILED
+import com.gugaart.ui.screens.home.HomeGap
+import com.gugaart.ui.screens.home.HomeRetry
+import com.gugaart.ui.screens.home.HomeStage
+import com.gugaart.ui.screens.home.HomeStore
+import com.gugaart.ui.screens.home.RETRY
+import com.gugaart.ui.screens.home.RETRYING
+import com.gugaart.ui.screens.home.RetrySlot
+import com.gugaart.ui.screens.home.ShelfKind
+import com.gugaart.ui.screens.home.WarmNextCovers
+import com.gugaart.ui.screens.home.gap
+import com.gugaart.ui.screens.home.gapPlate
+import com.gugaart.ui.screens.home.onPage
+import com.gugaart.ui.screens.home.rememberHome
+import com.gugaart.ui.screens.home.rememberHomeRetry
+import com.gugaart.ui.screens.home.staleLink
+import com.gugaart.ui.screens.home.staleNote
 import com.gugaart.ui.screens.home.rememberTocHint
 import com.gugaart.ui.screens.home.tocBob
 import com.gugaart.ui.screens.open
@@ -101,7 +119,12 @@ import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.wide.FrostPlates
 import com.gugaart.ui.wide.LocalWideNav
 import com.gugaart.ui.wide.withCover
-import com.gugugaga.app.data.rememberImage
+import com.gugaart.ui.components.PictureSlot
+import com.gugaart.ui.components.pictureRow
+import com.gugaart.ui.components.rememberCoverBox
+import com.gugaart.ui.components.rememberCoverPoster
+import com.gugaart.ui.data.ImageSizing
+import com.gugaart.ui.components.rememberPictureRow
 import com.gugugaga.app.nav.Route
 import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.ds.physics.pressGraphics
@@ -143,6 +166,13 @@ object DeskHomeSpec {
     const val STRIP_GAP = 2.4f
     const val STRIP_HEAD = 5.2f
     const val STRIP_CAPTION = 3f
+
+
+    const val ROW_TOP = 0.4f
+    const val ROW_CAPTION = 6.3f
+
+
+    const val FEATURE_CAPTION = 7.6f
     const val STRIP_BOTTOM = 1.8f
 
 
@@ -226,21 +256,21 @@ fun homeSnapTarget(scroll: Float, tocY: Float): Float? {
 
 @Composable
 fun DesktopHomeScreen(today: Today) {
-    val load = rememberLoad("home") { loadHome(it) }
+    val load = rememberHome()
     com.gugaart.ui.screens.home.RefreshOnReturn(load)
 
     com.gugaart.ui.data.BootContentMark(load.value != null)
-    val data = load.value?.withoutHidden(LocalChrome.current.resumeHidden)
+    val data = load.onPage()?.withoutHidden(LocalChrome.current.resumeHidden)
     val forceLoading = LocalPreset.current.state == "load"
     when {
-        data != null && !forceLoading -> DesktopHome(data, today, onRefresh = { com.gugaart.ui.screens.home.CoverDeck.requestNew(); load.retry() })
+        data != null && !forceLoading -> DesktopHome(data, today, rememberHomeRetry(load.refreshing, load::retry), offline = load.error?.let { errorKindOf(it) != ErrorKind.Auth } == true, onRefresh = { com.gugaart.ui.screens.home.CoverDeck.requestNew(); load.retry() })
         load.error != null && !forceLoading -> DesktopErrorPage(load.error!!, load::retry)
-        else -> DesktopHomeLoading(quiet = !load.showSkeleton && !forceLoading)
+        else -> DesktopHomeLoading(quiet = (!load.showSkeleton || HomeStore.reading) && !forceLoading)
     }
 }
 
 @Composable
-private fun DesktopHome(data: HomeData, today: Today, onRefresh: () -> Unit) {
+private fun DesktopHome(data: HomeData, today: Today, retry: HomeRetry, offline: Boolean, onRefresh: () -> Unit) {
     val graph = LocalGraph.current
     val chrome = LocalChrome.current
     val nav = LocalWideNav.current
@@ -257,10 +287,6 @@ private fun DesktopHome(data: HomeData, today: Today, onRefresh: () -> Unit) {
     val issue = covers.getOrNull(flow.settled)
     val voice = rememberNoteVoice()
     val scope = rememberCoroutineScope()
-
-
-    val poster = rememberImage(issue?.art?.poster, keepPrevious = true)
-    LaunchedEffect(poster, issue?.id) { chrome.spot = poster?.spot() }
 
 
     val anchors = remember { mutableStateMapOf<String, Float>() }
@@ -362,6 +388,12 @@ private fun DesktopHome(data: HomeData, today: Today, onRefresh: () -> Unit) {
     val spread = deskSpread(win.width.value, win.height.value, Guga.rem(1f).value, dimens.margin.value, dimens.gutter.value, strip)
     val coverH = spread.coverHeight.dp
 
+
+    val poster = rememberCoverPoster(issue?.art?.poster, spread.cover.dp)
+    LaunchedEffect(poster, issue?.id) { chrome.spot = poster?.spot() }
+    val coverBox = rememberCoverBox(spread.cover.dp)
+    WarmNextCovers { next -> listOfNotNull(next.firstOrNull()?.art?.backdrop) + next.take(2).mapNotNull { t -> t.art.poster?.let { ImageSizing.sized(it, coverBox.width, coverBox.height) } } }
+
     DesktopPage(bleed = issue != null, scroll = scroll, bottom = Guga.rem(12f), modifier = Modifier.testTag("desktop-home")) {
         if (issue != null) {
 
@@ -399,7 +431,7 @@ private fun DesktopHome(data: HomeData, today: Today, onRefresh: () -> Unit) {
                     CoverStory(issue, covers.size, flow, coverH, Modifier.weight(DeskHomeSpec.RIGHT), voice, hour, today)
                 }
                 HomeStrip(
-                    data, sections, resume = strip, card = spread.card.dp, first = tocHint.show,
+                    data, sections, scroll, retry, offline, resume = strip, card = spread.card.dp, first = tocHint.show,
                     note = coverNote(issue, data.arrivals, hour, today.day), voice = voice,
                     onJump = { key ->
                         tocHint.seen()
@@ -413,37 +445,50 @@ private fun DesktopHome(data: HomeData, today: Today, onRefresh: () -> Unit) {
 
 
         Column(Modifier.fillMaxWidth()) {
+
+            if (offline && issue == null) DeskOffline(retry, Modifier.padding(horizontal = dimens.margin).padding(bottom = Guga.rem(2f)))
             var first = true
             for (s in sections) androidx.compose.runtime.key(s.key) {
                 val top = if (first) 0.dp else dimens.sectionGap
                 first = false
                 when (s) {
                     is HomeSection.Resume -> Column(Modifier.padding(top = top).padding(horizontal = dimens.margin).anchor(s.key)) {
-                        DeskSection("继续观看") { SectionNote("${data.resumeTotal} 部", { graph.nav.navigate(Route.History()) }) }
-                        ResumeBlock(data.resume, win.width.value >= DeskSpec.XL_FROM)
+                        val xl = win.width.value >= DeskSpec.XL_FROM
+                        DeskSection("继续观看") { ResumeNotes(data, retry, noteFirst = true) }
+
+                        if (data.resume.isEmpty()) DeskGap(s.key, data.gap(HomeRows.RESUME), retry, 2, 16f / 9f * if (xl) 1.2f else 1f, margin = 0.dp, gutter = dimens.gutter * 2, foot = DeskHomeSpec.FEATURE_CAPTION)
+                        else ResumeBlock(data.resume, xl)
                     }
                     is HomeSection.Latest -> Column(Modifier.padding(top = top).anchor(s.key)) {
 
-                        var picked by rememberSaveable { mutableStateOf(0) }
-                        val band = data.arrivals.getOrNull(picked) ?: data.arrivals.first()
+                        var picked by rememberSaveable { mutableStateOf<String?>(null) }
+                        val band = data.arrivals.firstOrNull { it.library.id == picked } ?: data.arrivals.firstOrNull()
                         DeskSection("最近添加", Modifier.padding(horizontal = dimens.margin)) {
+
+                            staleNote(data.gaps[band?.library?.id], retry.busy)?.let { SectionNote(it, retry.go, staleLink(retry.busy)) }
                             Row(Modifier.alignByBaseline(), horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.8f))) {
-                                for ((i, a) in data.arrivals.withIndex()) SegTab(a.library.name, i == picked) { picked = i }
+                                for (a in data.arrivals) SegTab(a.library.name, a === band) { picked = a.library.id }
                             }
                         }
-                        PosterRow(band.titles, hoverIndex = if (state == "hover") 2 else -1, focusIndex = if (state == "focus") 2 else -1, key = band.library.id)
+                        if (band == null) DeskGap(s.key, data.gap(HomeRows.LATEST), retry, DeskSpec.rowCount(win.width.value), 2f / 3f, caption = true)
+                        else PosterRow(band.titles, hoverIndex = if (state == "hover") 2 else -1, focusIndex = if (state == "focus") 2 else -1, key = band.library.id, page = scroll)
                     }
                     is HomeSection.Libraries -> Column(Modifier.padding(top = top).padding(horizontal = dimens.margin).anchor(s.key)) {
                         DeskSection("媒体库") { SectionNote("${data.libraries.size} 个媒体库") }
-                        LibraryCells(data, mini = win.width.value > 1280f)
+                        LibraryCells(data, mini = win.width.value > 1280f, scroll)
                     }
                     is HomeSection.Shelf -> Column(Modifier.padding(top = top).anchor(s.key)) {
                         DeskSection(s.foldLabel, Modifier.padding(horizontal = dimens.margin)) {
 
                             val lib = s.shelf.library
+                            staleNote(data.gap(s.shelf.key), retry.busy)?.let { SectionNote(it, retry.go, staleLink(retry.busy)) }
                             if (lib != null) SectionNote(lib.titles?.let { "全部 $it 部 →" } ?: "全部 →", { graph.nav.navigate(Route.Library(lib.id)) }) else SectionNote("最近添加")
                         }
-                        PosterRow(s.shelf.titles, key = s.key)
+                        PosterRow(s.shelf.titles, key = s.key, page = scroll)
+                    }
+                    is HomeSection.Blank -> Column(Modifier.padding(top = top).anchor(s.key)) {
+                        DeskSection(s.foldLabel, Modifier.padding(horizontal = dimens.margin)) { }
+                        DeskGap(s.key, s.gap, retry, DeskSpec.rowCount(win.width.value), 2f / 3f, caption = true)
                     }
                 }
             }
@@ -497,14 +542,21 @@ private sealed interface HomeSection {
         override val key = "shelf-${shelf.key}"
         override val foldLabel = shelf.name
     }
+
+
+    data class Blank(val kind: ShelfKind, val gap: HomeGap) : HomeSection {
+        override val key = "shelf-${kind.name.lowercase()}"
+        override val foldLabel = kind.label
+    }
 }
 
 private fun homeSections(data: HomeData, shown: List<String>): List<HomeSection> = shown.mapNotNull { id ->
     when (id) {
-        HomeRows.RESUME -> HomeSection.Resume(data.resumeTotal).takeIf { data.resume.isNotEmpty() }
-        HomeRows.LATEST -> HomeSection.Latest.takeIf { data.arrivals.isNotEmpty() }
+        HomeRows.RESUME -> HomeSection.Resume(data.resumeTotal).takeIf { data.resume.isNotEmpty() || data.gap(id) != null }
+        HomeRows.LATEST -> HomeSection.Latest.takeIf { data.arrivals.isNotEmpty() || data.gap(id, shown) != null }
         HomeRows.LIBS -> HomeSection.Libraries.takeIf { data.libraries.isNotEmpty() }
         else -> data.shelves.firstOrNull { it.key == id }?.let { HomeSection.Shelf(it) }
+            ?: data.gap(id, shown)?.let { gap -> HomeSection.Blank(ShelfKind.entries.first { it.name.lowercase() == id }, gap) }
     }
 }
 
@@ -579,7 +631,7 @@ private fun CoverStory(issue: Title, count: Int, flow: com.gugaart.ui.components
 
 
 @Composable
-private fun HomeStrip(data: HomeData, sections: List<HomeSection>, resume: Boolean, card: Dp, first: Boolean, note: String?, voice: NoteVoice, onJump: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun HomeStrip(data: HomeData, sections: List<HomeSection>, page: ScrollState, retry: HomeRetry, offline: Boolean, resume: Boolean, card: Dp, first: Boolean, note: String?, voice: NoteVoice, onJump: (String) -> Unit, modifier: Modifier = Modifier) {
     val graph = LocalGraph.current
     val colors = Guga.colors
     val dimens = Guga.dimens
@@ -591,10 +643,11 @@ private fun HomeStrip(data: HomeData, sections: List<HomeSection>, resume: Boole
         ) {
             if (resume) Row(horizontalArrangement = Arrangement.spacedBy(Guga.rem(1f))) {
                 BasicText("继续观看", Modifier.alignByBaseline(), style = Guga.song(rsp(2.2f), FontWeight.Black, letterSpacing = 0.1.em), maxLines = 1)
-                SectionNote("${data.resumeTotal} 部", { graph.nav.navigate(Route.History()) })
+                ResumeNotes(data, retry, noteFirst = false)
             } else FoldTitle(first) { sections.firstOrNull()?.let { onJump(it.key) } }
 
-            Row(Modifier.weight(1f).testTag("editor-note"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(0.9f))) {
+            if (offline) DeskOffline(retry, Modifier.weight(1f))
+            else Row(Modifier.weight(1f).testTag("editor-note"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(0.9f))) {
                 val prefs = LocalGugaPrefs.current
                 if (prefs.showMascot) {
                     Byline(Guga.rem(3f))
@@ -605,19 +658,63 @@ private fun HomeStrip(data: HomeData, sections: List<HomeSection>, resume: Boole
             for (s in sections) FoldEntry(s.foldLabel) { onJump(s.key) }
             if (resume && sections.isNotEmpty()) FoldTitle(first) { onJump(sections.first().key) }
         }
-        if (resume) ResumeStrip(data.resume, card)
+        if (resume && data.resume.isEmpty()) DeskGap("resume", data.gap(HomeRows.RESUME), retry, DeskHomeSpec.stripCount(LocalWindowDp.current.width.value), 16f / 9f)
+        else if (resume) ResumeStrip(data.resume, card, page)
     }
 }
 
 
 @Composable
-private fun ResumeStrip(resume: List<Title>, card: Dp) {
+private fun RowScope.ResumeNotes(data: HomeData, retry: HomeRetry, noteFirst: Boolean) {
+    val graph = LocalGraph.current
+    if (data.resume.isEmpty()) return
+    val stale = staleNote(data.gap(HomeRows.RESUME), retry.busy)
+    if (stale != null && noteFirst) SectionNote(stale, retry.go, staleLink(retry.busy))
+    SectionNote("${data.resumeTotal} 部", { graph.nav.navigate(Route.History()) })
+    if (stale != null && !noteFirst) SectionNote(stale, retry.go, staleLink(retry.busy))
+}
+
+
+@Composable
+private fun DeskOffline(retry: HomeRetry, modifier: Modifier = Modifier) {
+    val colors = Guga.colors
+    Row(modifier.testTag("desktop-offline"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(0.9f))) {
+        BasicText("离线", Modifier.background(colors.seal).padding(horizontal = Guga.rem(0.6f), vertical = Guga.rem(0.2f)), style = Guga.song(rsp(1.2f), FontWeight.Black, colors.ink), maxLines = 1)
+        BasicText("无法连接服务器，显示缓存内容", Modifier.weight(1f, fill = false), style = Guga.song(rsp(1.35f), color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        DeskLink(if (retry.busy) RETRYING else RETRY, retry.go)
+    }
+}
+
+
+
+
+
+@Composable
+private fun DeskGap(key: String, gap: HomeGap?, retry: HomeRetry, n: Int, shape: Float, margin: Dp = Guga.dimens.margin, caption: Boolean = false, gutter: Dp = Guga.dimens.gutter, foot: Float = 0f) {
+    val card = (LocalWindowDp.current.width - Guga.dimens.margin * 2 - gutter * (n - 1)) / n
+    val room = if (caption) Modifier.padding(top = Guga.rem(DeskHomeSpec.ROW_TOP), bottom = Guga.rem(DeskHomeSpec.ROW_CAPTION)) else Modifier.padding(bottom = Guga.rem(foot))
+    Box(room.padding(horizontal = margin).fillMaxWidth().height(card / shape).testTag("desktop-gap-$key"), contentAlignment = Alignment.Center) {
+        if (gap != HomeGap.Failed) Row(horizontalArrangement = Arrangement.spacedBy(gutter)) { repeat(n) { Skeleton(Modifier.width(card).aspectRatio(shape)) } }
+        else {
+            Box(Modifier.matchParentSize().gapPlate())
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.8f))) {
+                BasicText(GAP_FAILED, style = Guga.song(rsp(1.5f), color = Guga.colors.dim), maxLines = 1)
+                RetrySlot(Guga.song(rsp(1.4f), FontWeight.SemiBold)) { DeskLink(if (retry.busy) RETRYING else RETRY, retry.go, Modifier.testTag("home-gap-retry")) }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ResumeStrip(resume: List<Title>, card: Dp, page: ScrollState) {
     val dimens = Guga.dimens
     val scroll = rememberStripScroll(with(LocalDensity.current) { (card + dimens.gutter).toPx() }, front = remember(resume) { resume.map { it.id } })
-    Box(Modifier.fillMaxWidth()) {
+    val turns = rememberPictureRow(page, scroll, card, dimens.gutter, dimens.margin)
+    Box(Modifier.fillMaxWidth().pictureRow(turns, direct = false)) {
         KeepCardsInMargin(dimens.margin) {
             Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = dimens.margin).testTag("desktop-resume-row"), horizontalArrangement = Arrangement.spacedBy(dimens.gutter)) {
-                for (t in resume) ResumeStill(t, card)
+                for ((i, t) in resume.withIndex()) PictureSlot(turns, i) { ResumeStill(t, card) }
             }
         }
         ScrollArrows(scroll, card, dimens.gutter, dimens.margin, top = card * 9f / 32f - Guga.rem(DeskSpec.ROW_ARROW) / 2, size = Guga.rem(DeskSpec.ROW_ARROW), tag = "desk-resume")
@@ -812,21 +909,22 @@ private fun FeatureCard(t: Title, modifier: Modifier = Modifier) {
 
 
 @Composable
-internal fun PosterRow(titles: List<Title>, hoverIndex: Int = -1, focusIndex: Int = -1, key: Any? = null, numbered: Boolean = true) {
+internal fun PosterRow(titles: List<Title>, hoverIndex: Int = -1, focusIndex: Int = -1, key: Any? = null, numbered: Boolean = true, page: ScrollState? = null) {
     val graph = LocalGraph.current
     val dimens = Guga.dimens
     val win = LocalWindowDp.current
     val n = DeskSpec.rowCount(win.width.value)
     val cardW = (win.width - dimens.margin * 2 - dimens.gutter * (n - 1)) / n
     val scroll = rememberStripScroll(with(LocalDensity.current) { (cardW + dimens.gutter).toPx() }, key)
-    val top = Guga.rem(0.4f)
-    Box(Modifier.fillMaxWidth()) {
+    val top = Guga.rem(DeskHomeSpec.ROW_TOP)
+    val turns = if (page == null) null else rememberPictureRow(page, scroll, cardW, dimens.gutter, dimens.margin)
+    Box(Modifier.fillMaxWidth().then(if (turns == null) Modifier else Modifier.pictureRow(turns, direct = false))) {
         KeepCardsInMargin(dimens.margin) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = dimens.margin).padding(top = top, bottom = Guga.rem(1f)).testTag("desktop-poster-row"),
                 horizontalArrangement = Arrangement.spacedBy(dimens.gutter),
             ) {
-                for ((i, t) in titles.withIndex()) {
+                for ((i, t) in titles.withIndex()) PictureSlot(turns, i) {
                     DeskPosterCard(t, cardW, number = if (numbered) Rules.episodeNo(i + 1) else null, forceHover = i == hoverIndex, forceFocus = i == focusIndex) { graph.open(it.id) }
                 }
             }
@@ -838,11 +936,15 @@ internal fun PosterRow(titles: List<Title>, hoverIndex: Int = -1, focusIndex: In
 
 
 @Composable
-private fun LibraryCells(data: HomeData, mini: Boolean) {
+private fun LibraryCells(data: HomeData, mini: Boolean, page: ScrollState) {
     val graph = LocalGraph.current
     val nav = LocalWideNav.current
     val colors = Guga.colors
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).drawBehind { drawLine(colors.ink, Offset(0f, 0.5.dp.toPx()), Offset(size.width, 0.5.dp.toPx()), 1.dp.toPx()) }.testTag("desktop-lib-cells")) {
+
+    val turns = rememberPictureRow(page, data.libraries.size) { 0 }
+
+    val counting = data.stage != HomeStage.Full
+    Row(Modifier.fillMaxWidth().pictureRow(turns, direct = false).height(IntrinsicSize.Min).drawBehind { drawLine(colors.ink, Offset(0f, 0.5.dp.toPx()), Offset(size.width, 0.5.dp.toPx()), 1.dp.toPx()) }.testTag("desktop-lib-cells")) {
         for ((i, lib) in data.libraries.withIndex()) {
             val press = rememberPressState()
             val hover = rememberHover()
@@ -867,15 +969,17 @@ private fun LibraryCells(data: HomeData, mini: Boolean) {
                 BasicText(lib.name, Modifier.padding(bottom = Guga.rem(1.4f)), style = Guga.song(rsp(2.6f), FontWeight.Black, if (hover.over) colors.spot else colors.ink, letterSpacing = 0.1.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
 
                 Row(verticalAlignment = Alignment.Bottom) {
+                    if (lib.titles == null && counting) BasicText(" ", style = Guga.numeral(rsp(4f)).copy(lineHeight = rsp(4f)), maxLines = 1)
                     lib.titles?.let {
                         BasicText(it.toString(), style = Guga.numeral(rsp(4f)).copy(lineHeight = rsp(4f)), maxLines = 1)
                         BasicText(if (lib.kind == "boxsets") "套" else "部", Modifier.padding(start = Guga.rem(0.6f), bottom = Guga.rem(0.5f)), style = Guga.song(rsp(1.2f), color = colors.dim), maxLines = 1)
                     }
                 }
-                if (mini && posters.isNotEmpty()) {
+
+                if (mini && (posters.isNotEmpty() || data.gaps[lib.id] != null)) {
                     Row(Modifier.fillMaxWidth().padding(top = Guga.rem(1.6f)), horizontalArrangement = Arrangement.spacedBy(Guga.rem(0.6f))) {
-                        for (p in posters) CoverImage(p.art.poster, Modifier.weight(1f).aspectRatio(2f / 3f), Framing(0.5f, 0.5f), alpha = 0.85f) { HatchPlate("", Modifier.fillMaxSize()) }
-                        repeat(4 - posters.size) { Spacer(Modifier.weight(1f)) }
+                        for (p in posters) PictureSlot(turns, i) { CoverImage(p.art.poster, Modifier.weight(1f).aspectRatio(2f / 3f), Framing(0.5f, 0.5f), alpha = 0.85f) { HatchPlate("", Modifier.fillMaxSize()) } }
+                        repeat(4 - posters.size) { Spacer(Modifier.weight(1f).aspectRatio(2f / 3f)) }
                     }
                 }
             }

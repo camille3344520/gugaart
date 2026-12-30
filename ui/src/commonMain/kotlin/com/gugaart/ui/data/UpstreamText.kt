@@ -1,5 +1,7 @@
 package com.gugaart.ui.data
 
+import com.gugugaga.core.describeEmbyError
+
 
 
 
@@ -24,7 +26,9 @@ internal val UPSTREAM_TEXTS: Map<String, String> = mapOf(
     "令牌不对（401）" to "令牌错误（401）",
     "请求太频繁（429），稍后再试" to "请求过于频繁（429），请稍后重试",
     "服务器出错" to "服务器错误",
-    "地址不对，不是 Emby 服务器" to "地址错误，非 Emby 服务器",
+
+    "服务器返回了无法识别的数据（地址可能不是 Emby 服务器）" to "服务器返回了无法识别的数据，请检查地址是否为 Emby 或 Jellyfin 服务器",
+    "地址不对，不是 Emby 服务器" to "地址错误，不是 Emby 或 Jellyfin 服务器",
     "地址格式不对" to "地址格式错误",
     "连接被拒绝，检查端口" to "连接被拒绝，请检查端口",
     "访问被拒绝（403），检查令牌或服务器防火墙" to "访问被拒绝（403），请检查令牌或服务器防火墙",
@@ -64,6 +68,9 @@ internal val UPSTREAM_STARTS: List<Pair<String, String>> = listOf(
 
 
 private val LEADS = listOf("不可用：", "下载失败：", "下载中断：", "自动下载失败：")
+
+
+fun serverProblem(e: Throwable): String = upstreamText(describeEmbyError(e))
 
 
 fun upstreamText(s: String): String {

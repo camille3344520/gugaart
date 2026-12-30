@@ -35,6 +35,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -85,6 +86,9 @@ object TvBoxHub {
     private const val LOAD_TIMEOUT_MS = 30_000L
 
 
+    private const val DEPOT_WAIT_MS = 10_000L
+
+
     private val RETRY_GAPS_MS = longArrayOf(1_500L, 4_000L)
 
     private const val KEY_CFG_BASE = "gugaart.tvbox.cfgbase.v1:"
@@ -117,7 +121,17 @@ object TvBoxHub {
     private var readFrom: Map<String, String> = emptyMap()
 
 
+
+
+
+    @Volatile
+    private var left: Map<String, Set<String>> = emptyMap()
+
+
     private val outdated = mutableStateMapOf<String, Boolean>()
+
+
+    private val renewing = mutableStateMapOf<String, Boolean>()
 
 
     @Volatile
@@ -138,7 +152,9 @@ object TvBoxHub {
         scope = g.scope
         TvBoxHistory.bind(g.deps.local)
         TvBoxFavorites.bind(g.deps.local)
-        val storedSubs = readSubs(g.deps.local.get(KEY_SUBS))
+        val stored = g.deps.local.get(KEY_SUBS)
+        val storedSubs = readSubs(stored)
+        left = readLeft(stored) + left
         if (subs.isEmpty()) subs = storedSubs
         else if (storedSubs.isNotEmpty()) subs = storedSubs + subs.filter { cur -> storedSubs.none { it.id == cur.id } }
         val preActive = activeId?.takeIf { id -> subs.any { it.id == id } }
@@ -173,16 +189,47 @@ object TvBoxHub {
     }
 
     fun remove(id: String) {
+        val gone = subs.firstOrNull { it.id == id }
         subs = subs.filterNot { it.id == id }
         reading[id]?.cancel()
         states.remove(id)
         sites.remove(id)
         outdated.remove(id)
+        renewing.remove(id)
         sources = sources.filterKeys { !it.startsWith("$id|") }
         local?.remove(KEY_SITE + id)
         if (activeId == id) setActive(null)
         saveSubs()
+        val behind = left[id].orEmpty()
+        left = left - id
+        if (gone != null) forgetSub(gone, behind)
+        forgetTitles(id)
     }
+
+
+
+
+
+    private fun forgetSub(gone: TvBoxSub, behind: Set<String>) {
+        val listBase = gone.pick?.let { local?.get(KEY_CFG_BASE + gone.url) }
+        val known = behind + gone.url + gone.configUrl
+        for (u in known) if (!inUse(u)) local?.remove(KEY_CFG_BASE + u)
+        scope?.launch {
+            val listed = listBase?.let { (decodeStored(gone.url, it) as? TvBoxLoad.Depot)?.entries }.orEmpty().map { it.url }
+            forgetStored(known + listed)
+        }
+    }
+
+
+    private suspend fun forgetStored(urls: Collection<String>) {
+        for (u in urls) {
+            if (inUse(u)) continue
+            local?.remove(KEY_CFG_BASE + u)
+            runCatching { blobs?.remove(BLOB_CONFIG + u) }
+        }
+    }
+
+    private fun inUse(url: String): Boolean = subs.any { it.url == url || it.configUrl == url }
 
     fun rename(id: String, name: String) {
         subs = subs.map { if (it.id == id) it.copy(name = name.trim().ifEmpty { it.name }) else it }
@@ -190,10 +237,36 @@ object TvBoxHub {
     }
 
 
+
+
+
+    suspend fun depots(id: String): List<com.gugaart.tvbox.DepotEntry>? {
+        val url = subs.firstOrNull { it.id == id }?.url ?: return null
+        val fresh = try {
+            withTimeoutOrNull(DEPOT_WAIT_MS) { patiently { TvBoxConfigLoader.load(url, http) { body, base -> scope?.launch { saveLoaded(url, body, base) } } } }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        val list = fresh ?: lastLoaded(url) ?: return null
+        return (list as? TvBoxLoad.Depot)?.entries.orEmpty()
+    }
+
+
     fun pickDepot(id: String, entryUrl: String) {
+        val before = subs.firstOrNull { it.id == id }?.pick
+        if (before != null && before != entryUrl) left = left + (id to left[id].orEmpty() + before)
         subs = subs.map { if (it.id == id) it.copy(pick = entryUrl) else it }
         saveSubs()
         load(id, force = true)
+        if (before != entryUrl) forgetTitles(id)
+    }
+
+
+    private fun forgetTitles(id: String) {
+        TvBoxDetails.forget { it.sub == id }
+        TvBoxSearchStore.current?.let { if (it.subId == id) it.opened = null }
     }
 
 
@@ -217,12 +290,18 @@ object TvBoxHub {
     }
 
 
+    fun removed(id: String): Boolean = bound && subs.none { it.id == id }
+
+    const val REMOVED = "订阅已移除"
+
+
     private fun read(id: String, sc: CoroutineScope, say: Boolean) {
         val url = subs.firstOrNull { it.id == id }?.configUrl ?: return
         val before = states[id]
         val using = (before as? TvBoxState.Ready)?.takeIf { readFrom[id] == url }
         if (using == null) states[id] = TvBoxState.Loading
         val told = say && using != null
+        if (told) renewing[id] = true else renewing.remove(id)
         if (told) TvBoxActionState.showToast("正在刷新订阅")
         reading[id]?.cancel()
         reading = reading + (id to sc.launch {
@@ -254,6 +333,7 @@ object TvBoxHub {
             }
             currentCoroutineContext().ensureActive()
             if (!wanted()) return@launch
+            renewing.remove(id)
             when {
 
                 fresh == null && stored -> {
@@ -267,7 +347,13 @@ object TvBoxHub {
                     if (told) TvBoxActionState.showToast("订阅已更新")
                 }
             }
-            if (fresh != null) outdated.remove(id)
+            if (fresh != null) {
+                outdated.remove(id)
+                left[id]?.let { behind ->
+                    left = left - id
+                    forgetStored(behind)
+                }
+            }
         })
     }
 
@@ -295,11 +381,16 @@ object TvBoxHub {
 
     fun stale(id: String): Boolean = outdated[id] == true
 
+
+    fun refreshing(id: String): Boolean = renewing[id] == true
+
     private suspend fun saveLoaded(url: String, body: ByteArray, base: String) {
         val b = blobs ?: return
+        if (!inUse(url)) return
         try {
             b.put(BLOB_CONFIG + url, body)
-            local?.set(KEY_CFG_BASE + url, base)
+
+            if (inUse(url)) local?.set(KEY_CFG_BASE + url, base) else b.remove(BLOB_CONFIG + url)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -308,7 +399,10 @@ object TvBoxHub {
 
 
     private suspend fun lastLoaded(url: String): TvBoxLoad? {
-        val base = local?.get(KEY_CFG_BASE + url) ?: return null
+        return decodeStored(url, local?.get(KEY_CFG_BASE + url) ?: return null)
+    }
+
+    private suspend fun decodeStored(url: String, base: String): TvBoxLoad? {
         val body = try {
             blobs?.get(BLOB_CONFIG + url)
         } catch (e: CancellationException) {
@@ -394,9 +488,19 @@ object TvBoxHub {
                 put("name", s.name)
                 put("url", s.url)
                 s.pick?.let { put("pick", it) }
+                left[s.id]?.let { urls -> put("left", buildJsonArray { urls.forEach { add(it) } }) }
             })
         }
         local?.set(KEY_SUBS, arr.toString())
+    }
+
+
+    private fun readLeft(raw: String?): Map<String, Set<String>> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            (Json.parseToJsonElement(raw) as JsonArray).map { it.jsonObject }.filter { "left" in it }
+                .associate { o -> o.getValue("id").jsonPrimitive.content to o.getValue("left").jsonArray.map { it.jsonPrimitive.content }.toSet() }
+        }.getOrDefault(emptyMap())
     }
 
     internal fun readSubs(raw: String?): List<TvBoxSub> {
@@ -480,6 +584,7 @@ object TvBoxHub {
         states[sub.id] = TvBoxState.Ready(config)
         sources = emptyMap()
         readFrom = emptyMap()
+        left = emptyMap()
         reading = emptyMap()
     }
 
@@ -497,8 +602,10 @@ object TvBoxHub {
         sites.clear()
         sources = emptyMap()
         readFrom = emptyMap()
+        left = emptyMap()
         reading = emptyMap()
         outdated.clear()
+        renewing.clear()
         TvBoxDetails.clear()
         TvBoxHistory.clear()
         TvBoxFavorites.clear()

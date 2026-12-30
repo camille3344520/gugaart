@@ -72,55 +72,64 @@ fun parseImages(json: JsonElement, type: String): List<BackdropInfo> = (json as?
 }
 
 
+data class CoverPick(val backdrop: BackdropInfo? = null, val poster: BackdropInfo? = null)
+
+
 object CoverBackdrops {
-    private val chosen = HashMap<String, String>()
-    private val posters = HashMap<String, String>()
+    @kotlin.concurrent.Volatile
+    private var picks: Map<String, CoverPick> = emptyMap()
 
 
     suspend fun apply(client: EmbyClient, covers: List<Title>, fresh: Boolean, random: Random = Random.Default): List<Title> {
-        if (fresh) {
-            val picks = coroutineScope { covers.map { t -> async { coverKey(t) to pickFor(client, t, random) } }.awaitAll() }
-            chosen.clear()
-            posters.clear()
-            for ((key, pick) in picks) {
-                pick.first?.let { chosen[key] = it }
-                pick.second?.let { posters[key] = it }
-            }
-        }
-        return covers.map { t ->
-            val key = coverKey(t)
-            val backdrop = chosen[key]
-            val poster = posters[key]
-            if (backdrop == null && poster == null) t else t.copy(art = t.art.copy(backdrop = backdrop ?: t.art.backdrop, poster = poster ?: t.art.poster))
-        }
+        if (fresh) picks = choose(client, covers, random)
+        return dress(client, covers)
     }
 
 
-    private suspend fun pickFor(client: EmbyClient, t: Title, random: Random): Pair<String?, String?> {
+    suspend fun choose(client: EmbyClient, covers: List<Title>, random: Random = Random.Default): Map<String, CoverPick> =
+        coroutineScope { covers.map { t -> async { coverKey(t) to pickFor(client, t, random) } }.awaitAll() }.toMap()
+
+
+    fun use(chosen: Map<String, CoverPick>) {
+        picks = chosen
+    }
+
+
+    fun add(chosen: Map<String, CoverPick>) {
+        picks = chosen + picks
+    }
+
+
+    fun dress(client: EmbyClient, covers: List<Title>, chosen: Map<String, CoverPick> = picks): List<Title> = covers.map { t ->
+        val pick = chosen[coverKey(t)] ?: return@map t
+        val id = t.seriesId ?: t.id
+        val backdrop = pick.backdrop?.let { p ->
+            val built = client.imageUrl(id, ImageType.Backdrop, ImageUrlOptions(tag = p.tag, index = p.index, maxWidth = COVER_BACKDROP_W))
+
+
+            val existing = t.art.backdrop
+            if (existing != null && imageIdentityKey(existing) == imageIdentityKey(built)) existing else built
+        }
+        val poster = pick.poster?.let { p -> client.imageUrl(id, ImageType.Primary, ImageUrlOptions(tag = p.tag, index = p.index, maxWidth = COVER_POSTER_W)) }
+        if (backdrop == null && poster == null) t else t.copy(art = t.art.copy(backdrop = backdrop ?: t.art.backdrop, poster = poster ?: t.art.poster))
+    }
+
+
+    private suspend fun pickFor(client: EmbyClient, t: Title, random: Random): CoverPick {
         val id = t.seriesId ?: t.id
         return try {
-            val json = withTimeoutOrNull(LIST_TIMEOUT_MS) { client.getJson("/Items/$id/Images") } ?: return null to null
-            val backdrop = parseImages(json, "Backdrop").takeIf { it.size >= 2 }?.let { pickBackdrop(it, random) }
-                ?.let { p ->
-                    val built = client.imageUrl(id, ImageType.Backdrop, ImageUrlOptions(tag = p.tag, index = p.index, maxWidth = COVER_BACKDROP_W))
-
-
-                    val existing = t.art.backdrop
-                    if (existing != null && imageIdentityKey(existing) == imageIdentityKey(built)) existing else built
-                }
-            val poster = parseImages(json, "Primary").takeIf { it.size >= 2 }?.let { pickBackdrop(it, random) }
-                ?.let { p -> client.imageUrl(id, ImageType.Primary, ImageUrlOptions(tag = p.tag, index = p.index, maxWidth = COVER_POSTER_W)) }
-            backdrop to poster
+            val json = withTimeoutOrNull(LIST_TIMEOUT_MS) { client.getJson("/Items/$id/Images") } ?: return CoverPick()
+            fun pick(type: String) = parseImages(json, type).takeIf { it.size >= 2 }?.let { pickBackdrop(it, random) }
+            CoverPick(pick("Backdrop"), pick("Primary"))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            null to null
+            CoverPick()
         }
     }
 
 
     fun reset() {
-        chosen.clear()
-        posters.clear()
+        picks = emptyMap()
     }
 }

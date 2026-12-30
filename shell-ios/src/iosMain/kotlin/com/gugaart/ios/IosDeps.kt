@@ -71,6 +71,10 @@ internal fun iosDeps(player: com.gugugaga.app.player.PlayerPlatform?): PlatformD
     val system = UIDevice.currentDevice.systemVersion
 
     com.gugaart.ui.search.SearchIndexStore.disk = FileBlobCache("$caches/search-index", maxEntries = com.gugaart.ui.search.SearchIndexStore.DISK_MAX_ENTRIES, maxBytes = com.gugaart.ui.search.SearchIndexStore.DISK_MAX_BYTES)
+
+    com.gugaart.ui.screens.home.HomeStore.disk = FileBlobCache("$caches/home", maxEntries = com.gugaart.ui.screens.home.HomeStore.DISK_MAX_ENTRIES, maxBytes = com.gugaart.ui.screens.home.HomeStore.DISK_MAX_BYTES)
+
+    com.gugaart.ui.data.ExtraStore.install(com.gugaart.ui.data.extraPlaceOf("$support/extras/data.json") { FileLocalStore("$support/extras/data.json") })
     return PlatformDeps(
         uiMode = UiMode.Phone,
         identity = ClientInfo(device = "iPhone · $machine", deviceId = deviceId, version = BuildInfo.APP_VERSION),
@@ -83,6 +87,8 @@ internal fun iosDeps(player: com.gugugaga.app.player.PlayerPlatform?): PlatformD
         player = player,
 
         debug = Accept.debugOptions(),
+
+        transport = com.gugaart.ui.servers.serverTransport(),
         blobCache = FileBlobCache("$caches/tmdb-logos"),
         imageCache = FileBlobCache(
             "$caches/images",

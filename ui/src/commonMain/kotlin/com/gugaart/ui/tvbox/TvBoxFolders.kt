@@ -40,6 +40,11 @@ internal object TvBoxFolders {
 
     fun sharesOf(ref: TvBoxRef): List<TvBoxRef> = shares[ref.item.routeId].orEmpty()
 
+    fun forget(gone: (TvBoxRef) -> Boolean) {
+        known.forgetWorks(gone)
+        shares.keys.forgetWorks(gone)
+    }
+
     fun clear() {
         known.clear()
         shares.clear()

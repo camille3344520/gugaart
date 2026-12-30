@@ -99,6 +99,8 @@ internal object TvBoxElsewhere {
         return got != null
     }
 
+    internal fun forget(gone: (TvBoxRef) -> Boolean) = empty.keys.forgetWorks(gone)
+
     internal fun clear() {
         early.values.toList().forEach { it.cancel() }
         early.clear()

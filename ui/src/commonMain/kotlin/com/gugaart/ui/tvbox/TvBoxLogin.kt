@@ -86,7 +86,7 @@ fun TvBoxLoginEntry() {
         enterTvBox(sub.id, graph.nav, wide)
     }
     Column(Modifier.padding(top = Guga.rem(4.4f)).testTag("tvbox-login")) {
-        BasicText("TVBOX · 无需 Emby 服务器", style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
+        BasicText("TVBOX · 无需媒体服务器", style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
         Spacer(Modifier.height(Guga.rem(0.8f)))
         for ((i, sub) in TvBoxHub.subs.withIndex()) {
             TvRow(com.gugaart.ui.data.Rules.episodeNo(i + 1), sub.name, stateNote(sub.id), onClick = { enterTvBox(sub.id, graph.nav, wide) })
@@ -140,7 +140,7 @@ fun TvBoxDesktopMe(today: Today, favorites: Boolean = false) {
         DeskPageHead("我的", "MINE")
         Row(Modifier.padding(horizontal = dimens.margin).padding(top = Guga.rem(2f)), horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.2f))) {
             DeskChip("设置", { graph.nav.navigate(Route.Settings()) }, icon = GuguIcon.Settings, tag = "tvbox-me-settings")
-            DeskChip("登录 Emby 服务器", { TvBoxHub.setActive(null); graph.nav.reset(Route.Home) }, tag = "tvbox-me-emby")
+            DeskChip("登录媒体服务器", { TvBoxHub.setActive(null); graph.nav.reset(Route.Home) }, tag = "tvbox-me-emby")
         }
         val seen = TvBoxHistory.entries
         val favs = TvBoxFavorites.entries
@@ -158,7 +158,7 @@ fun TvBoxDesktopMe(today: Today, favorites: Boolean = false) {
                     Modifier.padding(horizontal = dimens.margin).padding(top = Guga.rem(1.6f)).testTag("tvbox-favorites"),
                     horizontalArrangement = Arrangement.spacedBy(dimens.gutter), verticalArrangement = Arrangement.spacedBy(Guga.rem(2.4f)),
                 ) {
-                    for (f in favs) TvPoster(f.name, f.pic, favoriteNote(f), Guga.rem(14f)) { graph.nav.navigate(Route.Item(f.item)) }
+                    for (f in favs) TvPoster(f.name, f.pic, favoriteNote(f), Guga.rem(14f)) { openFavorite(graph, f) }
                 }
             }
         } else if (seen.isEmpty()) {

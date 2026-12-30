@@ -237,6 +237,9 @@ object PressSpec {
     const val NEARLY_FULL = 0.96f
 
 
+    const val POSTER_FILLS_FROM = 240
+
+
     const val TITLE_AT = 0.8f
     const val BAND_LEAST = 0.5f
     const val POSTER_IN_WIDE = 0.86f

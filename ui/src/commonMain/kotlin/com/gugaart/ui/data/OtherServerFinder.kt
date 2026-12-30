@@ -143,7 +143,8 @@ class OtherServerSourceFinder(
                 "Limit" to 20,
             ) + extra,
         )
-        return EmbyJson.decodeFromJsonElement(QueryResult.serializer(BaseItemDto.serializer()), el).items
+
+        return c.publicOnly(EmbyJson.decodeFromJsonElement(QueryResult.serializer(BaseItemDto.serializer()), el).items)
     }
 
 
@@ -204,7 +205,8 @@ class CrossServerSourceRepository(
         } catch (_: Exception) {
             emptyList()
         }
-        if (servers.isEmpty()) {
+
+        if (servers.isEmpty() || Privacy.hides(localClient, item.id, item.seriesId) != false) {
             send(SourceSearch(local.sourcesFor(item)))
             return@channelFlow
         }

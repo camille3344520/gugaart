@@ -20,6 +20,7 @@ import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.timeIntervalSince1970
 import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationDidBecomeActiveNotification
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
 import platform.UIKit.UIApplicationWillEnterForegroundNotification
 import platform.UIKit.UIApplicationWillResignActiveNotification
@@ -62,9 +63,12 @@ internal object IosMedia {
         val center = NSNotificationCenter.defaultCenter
         val main = NSOperationQueue.mainQueue
 
+        center.addObserverForName(UIApplicationDidBecomeActiveNotification, null, main) { _ -> com.gugaart.ui.lock.PrivateGate.veiled = false }
         center.addObserverForName(UIApplicationWillResignActiveNotification, null, main) { _ ->
 
-            if (player.visible && autoPip && com.gugaart.ui.cast.AirPlayVideo.cast == null && !com.gugaart.ui.player.AudioOnly.on) engines.pictureInPicture?.enterIfPlaying()
+            com.gugaart.ui.lock.PrivateGate.veiled = true
+
+            if (player.visible && autoPip && !(com.gugaart.ui.data.Privacy.any && com.gugaart.ui.player.PrivatePlay.playing()) && com.gugaart.ui.cast.AirPlayVideo.cast == null && !com.gugaart.ui.player.AudioOnly.on) engines.pictureInPicture?.enterIfPlaying()
         }
         center.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, main) { _ ->
             backgroundedAt = platform.Foundation.NSDate().timeIntervalSince1970

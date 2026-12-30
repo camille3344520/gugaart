@@ -1,6 +1,9 @@
 package com.gugaart.ui.search
 
 import com.gugaart.ui.data.Person
+import com.gugaart.ui.data.Privacy
+import com.gugaart.ui.data.peopleListed
+import com.gugaart.ui.data.publicOnly
 import com.gugaart.ui.data.Title
 import com.gugaart.ui.data.titleOf
 import com.gugugaga.app.platform.BlobCache
@@ -81,7 +84,18 @@ object SearchIndexStore {
     }
 
 
-    internal class Raw(val savedAt: Long, val fullAt: Long, val titles: List<BaseItemDto>, val episodes: List<BaseItemDto>, val people: List<BaseItemDto>)
+
+
+
+    internal class Raw(
+        val savedAt: Long,
+        val fullAt: Long,
+        val titles: List<BaseItemDto>,
+        val episodes: List<BaseItemDto>,
+        val people: List<BaseItemDto>,
+        val cut: List<Int> = listOf(0, 0, 0),
+        val mark: String = "",
+    )
 
 
     fun accountOf(client: EmbyClient): String = "${client.session?.serverId ?: client.address.baseUrl}/${client.userId.orEmpty()}"
@@ -104,7 +118,9 @@ object SearchIndexStore {
         mem[account]?.let { return it }
         others[account]?.let { return it }
         val gate = lock.withLock { locks.getOrPut(account) { Mutex() } }
+        val serial = Privacy.serial
         val snap = gate.withLock { readDisk(client, account) } ?: return null
+        if (serial != Privacy.serial) return null
         val m = LinkedHashMap(others)
         m[account] = snap
         while (m.size > DISK_MAX_ENTRIES) m.remove(m.keys.first())
@@ -117,13 +133,15 @@ object SearchIndexStore {
         val account = accountOf(client)
         val gate = lock.withLock { locks.getOrPut(account) { Mutex() } }
         val snap = gate.withLock {
-            mem[account] ?: (readDisk(client, account) ?: fetchAll(client).let { raw -> build(client, account, raw).also { writeDisk(account, raw) } }).also { remember(it) }
+            mem[account] ?: (readDisk(client, account) ?: fetchAll(client).let { raw -> build(client, account, raw).also { writeDisk(account, raw) } }).also { remember(client, it) }
         }
         if (now() - snap.savedAt > STALE_MS) refreshLater(client, account, gate)
         return snap
     }
 
-    private suspend fun remember(s: Snapshot) = lock.withLock {
+
+    private suspend fun remember(client: EmbyClient, s: Snapshot) = lock.withLock {
+        if (s.raw.mark != Privacy.markOf(client)) return@withLock
         val m = LinkedHashMap(mem)
         m.remove(s.account)
         m[s.account] = s
@@ -135,6 +153,22 @@ object SearchIndexStore {
     fun clearMemory() {
         mem = emptyMap()
         others = emptyMap()
+    }
+
+
+    fun forget() {
+        val known = mem.keys + others.keys + Privacy.accounts()
+        clearMemory()
+        val d = disk ?: return
+        scope.launch {
+            for (a in known) try {
+                d.remove(key(a))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+
+            }
+        }
     }
 
 
@@ -154,9 +188,9 @@ object SearchIndexStore {
                 val raw = refresh(client, old.raw)
                 if (raw !== old.raw) {
                     val s = build(client, account, raw)
-                    gate.withLock { remember(s) }
+                    gate.withLock { remember(client, s) }
                 } else {
-                    gate.withLock { mem[account]?.let { remember(Snapshot(it.account, it.titles, it.episodes, it.people, it.engine, Raw(now(), it.raw.fullAt, it.raw.titles, it.raw.episodes, it.raw.people))) } }
+                    gate.withLock { mem[account]?.let { remember(client, Snapshot(it.account, it.titles, it.episodes, it.people, it.engine, Raw(now(), it.raw.fullAt, it.raw.titles, it.raw.episodes, it.raw.people, it.raw.cut, it.raw.mark))) } }
                 }
                 mem[account]?.let { writeDisk(account, it.raw) }
             } catch (_: Exception) {
@@ -195,7 +229,8 @@ object SearchIndexStore {
     }
 
 
-    private suspend fun fetchGroup(client: EmbyClient, g: Group): List<BaseItemDto> {
+    private suspend fun fetchGroup(client: EmbyClient, g: Group): Pair<List<BaseItemDto>, Int> {
+        if (g == Group.People && !client.peopleListed()) return emptyList<BaseItemDto>() to 0
         val out = ArrayList<BaseItemDto>()
         var total = 0
         while (true) {
@@ -205,11 +240,14 @@ object SearchIndexStore {
             out += r.items
             if (r.items.size < PAGE || out.size >= total) break
         }
-        return out.filter { it.id.isNotEmpty() && it.name.isNotBlank() }.distinctBy { it.id }
+        val all = out.filter { it.id.isNotEmpty() && it.name.isNotBlank() }.distinctBy { it.id }
+        val open = if (g == Group.People) all else client.publicOnly(all)
+        return open to all.size - open.size
     }
 
     private suspend fun fetchAll(client: EmbyClient): Raw = kotlinx.coroutines.coroutineScope {
         val t0 = now()
+        val mark = Privacy.markOf(client)
 
         val titlesD = async { fetchGroup(client, Group.Titles) }
         val episodesD = async { fetchGroup(client, Group.Episodes) }
@@ -220,15 +258,15 @@ object SearchIndexStore {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
-                emptyList()
+                emptyList<BaseItemDto>() to 0
             }
         }
-        val titles = titlesD.await()
-        val episodes = episodesD.await()
-        val people = peopleD.await()
+        val (titles, cutTitles) = titlesD.await()
+        val (episodes, cutEpisodes) = episodesD.await()
+        val (people, cutPeople) = peopleD.await()
         val t = now()
         perf?.invoke("index fetch titles=${titles.size} episodes=${episodes.size} people=${people.size} in ${t - t0} ms")
-        Raw(t, t, titles, episodes, people)
+        Raw(t, t, titles, episodes, people, listOf(cutTitles, cutEpisodes, cutPeople), mark)
     }
 
 
@@ -236,19 +274,31 @@ object SearchIndexStore {
         val t0 = now()
         if (now() - old.fullAt > FULL_MS) return fetchAll(client).also { perf?.invoke("index refresh full in ${now() - t0} ms") }
         var changed = false
-        suspend fun group(g: Group, have: List<BaseItemDto>): List<BaseItemDto> {
+        val mark = Privacy.markOf(client)
+        if (mark != old.mark) return fetchAll(client)
+        val cut = old.cut.toMutableList()
+        suspend fun group(g: Group, had: List<BaseItemDto>): List<BaseItemDto> {
+            if (g == Group.People && !client.peopleListed()) return had
             val probe = page(client, g, 0, PROBE, newest = true)
+            val seen = if (g == Group.People) probe.items else client.publicOnly(probe.items)
+
+            val have = if (g == Group.People) had else had.filter { Privacy.hides(client, it.id, it.seriesId) != true }
+            if (have.size != had.size) {
+                changed = true
+                cut[g.ordinal] += had.size - have.size
+            }
             val ids = have.mapTo(HashSet(have.size)) { it.id }
-            val fresh = probe.items.filter { it.id.isNotEmpty() && it.id !in ids }
+            val fresh = seen.filter { it.id.isNotEmpty() && it.id !in ids }
+            val total = probe.totalRecordCount - cut[g.ordinal]
             return when {
-                probe.totalRecordCount == have.size && fresh.isEmpty() -> have
-                fresh.isNotEmpty() && fresh.size < PROBE && probe.totalRecordCount == have.size + fresh.size -> {
+                total == have.size && fresh.isEmpty() -> have
+                fresh.isNotEmpty() && fresh.size < PROBE && total == have.size + fresh.size -> {
                     changed = true
                     have + fresh.filter { it.name.isNotBlank() }
                 }
                 else -> {
                     changed = true
-                    fetchGroup(client, g)
+                    fetchGroup(client, g).also { cut[g.ordinal] = it.second }.first
                 }
             }
         }
@@ -261,7 +311,7 @@ object SearchIndexStore {
         } catch (_: Exception) {
             old.people
         }
-        val out = if (!changed) old else Raw(now(), old.fullAt, titles, episodes, people)
+        val out = if (!changed) old else Raw(now(), old.fullAt, titles, episodes, people, cut, mark)
         perf?.invoke("index refresh changed=$changed in ${now() - t0} ms")
         return out
     }
@@ -298,6 +348,10 @@ object SearchIndexStore {
         put("titles", json.encodeToJsonElement(listSer, raw.titles))
         put("episodes", json.encodeToJsonElement(listSer, raw.episodes))
         put("people", json.encodeToJsonElement(listSer, raw.people))
+        if (raw.mark.isNotEmpty()) {
+            put("mark", raw.mark)
+            put("cut", raw.cut.joinToString(","))
+        }
     }.toString().encodeToByteArray()
 
     internal fun decode(bytes: ByteArray): Raw? = try {
@@ -309,6 +363,8 @@ object SearchIndexStore {
             json.decodeFromJsonElement(listSer, o["titles"]!!.jsonArray),
             json.decodeFromJsonElement(listSer, o["episodes"]!!.jsonArray),
             json.decodeFromJsonElement(listSer, o["people"]!!.jsonArray),
+            (o["cut"] as? JsonPrimitive)?.content?.split(',')?.map { it.toInt() }?.takeIf { it.size == 3 } ?: listOf(0, 0, 0),
+            (o["mark"] as? JsonPrimitive)?.content.orEmpty(),
         )
     } catch (_: Exception) {
         null
@@ -322,7 +378,7 @@ object SearchIndexStore {
         } catch (_: Exception) {
             null
         } ?: return null
-        val raw = withContext(Dispatchers.Default) { decode(bytes) } ?: return null
+        val raw = withContext(Dispatchers.Default) { decode(bytes) }?.takeIf { it.mark == Privacy.markOf(client) } ?: return null
         perf?.invoke("index disk-read ${bytes.size} bytes in ${now() - t0} ms")
         return build(client, account, raw)
     }

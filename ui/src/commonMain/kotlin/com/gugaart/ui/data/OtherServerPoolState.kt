@@ -52,6 +52,11 @@ internal class OtherPoolState(private val clock: () -> Long, private val idleMs:
     }
 
 
+    fun drop(serverId: String) {
+        entries = entries - serverId
+    }
+
+
     fun unauthorized(serverId: String) {
         entries = entries - serverId
         _health.update { it + (serverId to OtherServerHealth.NeedsLogin) }

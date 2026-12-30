@@ -55,11 +55,10 @@ import com.gugaart.ui.tv.TvSidePanel
 import com.gugaart.ui.tv.TvSpec
 import com.gugaart.ui.tv.detail.TvSecHead
 import com.gugaart.ui.tv.tv
+import com.gugaart.ui.tv.tvTrap
 import com.gugaart.ui.wide.LocalWideNav
 import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.ds.focus.FocusZoneScope
-import com.gugugaga.ds.focus.ZoneRestore
-import com.gugugaga.ds.focus.focusZone
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -237,7 +236,7 @@ internal fun BoxScope.TvBoxSitePanel(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .focusZone(TV_SITES_ZONE, ZoneRestore.Nearest, trap = true, trapActive = { open })
+                    .tvTrap(TV_SITES_ZONE) { open }
                     .onPreviewKeyEvent { e ->
                         val width = keys(stops[at]).size
                         val col = column.coerceAtMost(width - 1)

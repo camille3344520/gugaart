@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -157,7 +159,8 @@ fun highlighted(text: String, range: IntRange?, color: androidx.compose.ui.graph
 fun Thumb(url: String?, fallback: String, width: Dp, modifier: Modifier = Modifier, progress: Float = 0f) {
     val colors = Guga.colors
     Box(modifier.width(width).aspectRatio(16f / 9f).progressLine(progress, colors.spot, outside = false)) {
-        CoverImage(url, Modifier.fillMaxSize(), Framing(0.5f, 0.35f)) { HatchPlate(fallback, Modifier.fillMaxSize(), textSize = 13.sp) }
+        val box = with(LocalDensity.current) { width.roundToPx() }.let { IntSize(it, (it * 9 + 15) / 16) }
+        CoverImage(url, Modifier.fillMaxSize(), Framing(0.5f, 0.35f), knownSize = box, strip = true) { HatchPlate(fallback, Modifier.fillMaxSize(), textSize = 13.sp) }
     }
 }
 

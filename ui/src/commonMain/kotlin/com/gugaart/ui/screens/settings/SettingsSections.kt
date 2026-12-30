@@ -381,7 +381,7 @@ internal fun NetworkSection(pick: String?) {
     SettingRow("连接方式", tag = "set-strm-proxyMode") {
         Segmented(listOf("auto" to "自动", "direct" to "始终直连", "proxy" to "始终经代理"), a.strmProxyMode, { put(STRM_PROXY_MODE_KEY, JsonPrimitive(it)) })
     }
-    SettingRow("优先直连 strm 目标", note = "跳过 Emby 中转", tag = "set-strm-preferStrm") {
+    SettingRow("优先直连 strm 目标", note = "跳过服务器中转", tag = "set-strm-preferStrm") {
         OnOff(a.preferStrmTarget, { put("preferStrmTarget", JsonPrimitive(it)) })
     }
     proxy?.let { BasicText(it, Modifier.padding(top = 14.dp).testTag("strm-sysproxy"), style = Guga.note(Guga.type.caption, colors.faint), maxLines = 2) }
@@ -914,8 +914,8 @@ internal fun AccountSection(pick: String?) {
 
     val list = saved
     if (sources && s == null && list?.servers.isNullOrEmpty()) {
-        SettingGroup("服务器", "EMBY")
-        SettingRow("Emby 服务器", note = "连接 Emby 媒体库", tag = "add-account", onClick = { g.nav.navigate(Route.Login(switch = true)) }) { ValueChevron("登录") }
+        SettingGroup("服务器", "SERVER")
+        SettingRow("媒体服务器", note = "Emby 或 Jellyfin", tag = "add-account", onClick = { g.nav.navigate(Route.Login(switch = true)) }) { ValueChevron("登录") }
         return
     }
     SettingGroup("已保存", "SAVED")
@@ -975,7 +975,7 @@ private fun SourceRows() {
         "订阅源", note = "切换或添加订阅", tag = "set-source",
         onClick = { if (desktop) com.gugaart.ui.desktop.DesktopServerMenu.toggle() else com.gugaart.ui.servers.ServerSheet.show() },
     ) { ValueChevron(sub?.name ?: "未使用") }
-    if (sub != null) SettingRow("站点", note = "检测站点可用性", tag = "set-sites", onClick = { g.nav.navigate(Route.Settings(SETTINGS_SITES)) }) {
+    if (sub != null) SettingRow("站点", note = "查看站点，登录网盘", tag = "set-sites", onClick = { g.nav.navigate(Route.Settings(SETTINGS_SITES)) }) {
         ValueChevron(com.gugaart.ui.tvbox.TvBoxHub.config(sub.id)?.sites?.size?.let { "$it 个" })
     }
 }
@@ -1049,6 +1049,7 @@ internal fun SystemSection(open: String? = null) {
         }
     }
 
+    com.gugaart.ui.lock.ExtraDataRow()
     var confirmReset by remember { mutableStateOf(false) }
     SettingRow("恢复默认设置", tag = "reset-settings") { ActionWord("恢复默认", { confirmReset = true }) }
     if (confirmReset) {

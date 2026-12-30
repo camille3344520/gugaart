@@ -260,7 +260,7 @@ fun tvRowHeir(keys: List<Any?>, leadKey: Any?, lead: Int, kins: List<Any?>?, lea
 
 
 
-private fun Modifier.tvRowEnds(state: TvRowState, last: Int, onStart: () -> Unit): Modifier = onKeyEvent { e ->
+internal fun Modifier.tvRowEnds(state: TvRowState, last: Int, onStart: () -> Unit): Modifier = onKeyEvent { e ->
     if (e.type != KeyEventType.KeyDown || !state.hasFocus || e.isCtrlPressed || e.isAltPressed || e.isMetaPressed) return@onKeyEvent false
     when (remoteKeyOf(e.key)) {
         RemoteKey.Right -> state.lead >= last
@@ -437,7 +437,7 @@ fun TvCardCaption(title: AnnotatedString, sub: String?, focused: () -> Boolean, 
 
 
 @Composable
-private fun BoxScope.TvNoPicture(name: String, number: String?) {
+internal fun BoxScope.TvNoPicture(name: String, number: String?) {
     val colors = Guga.colors
     Box(
         Modifier.matchParentSize()

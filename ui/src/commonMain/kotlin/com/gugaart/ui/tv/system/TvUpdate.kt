@@ -43,6 +43,7 @@ import com.gugaart.ui.screens.update.megabytes
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.tv.TvFocusKind
 import com.gugaart.ui.tv.TvFocusSpec
+import com.gugaart.ui.tv.TvModal
 import com.gugaart.ui.tv.detail.TvBlockFocus
 import com.gugaart.ui.tv.detail.TvDir
 import com.gugaart.ui.tv.detail.TvGroup
@@ -91,6 +92,7 @@ fun TvUpdateSlip() {
     LaunchedEffect(reshowTick) { if (reshowTick > 0) background = false }
     val view = extraView(override ?: live, com.gugaart.ui.screens.update.UpdateConsent.dismissedFor(dismissed), com.gugaart.ui.screens.update.UpdateConsent.ignored)
     if (view == null || (background && (view.phase == ExtraPhase.Downloading || view.phase == ExtraPhase.Installing))) return
+    TvModal()
     val colors = Guga.colors
     val back = LocalBackDispatcher.current
     val groups = remember { TvGroups() }

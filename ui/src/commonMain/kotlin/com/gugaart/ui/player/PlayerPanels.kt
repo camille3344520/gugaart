@@ -45,13 +45,24 @@ fun stepped(v: Double, delta: Double, min: Double, max: Double): Double = (((v +
 
 
 
+
 @Composable
-internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapshot, danmaku: PlayerDanmaku, slots: PlayerSlots, art: Art, positionMs: () -> Double, close: () -> Unit, lines: com.gugaart.ui.tv.player.TvPanelLines? = null) {
+internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapshot, danmaku: PlayerDanmaku, slots: PlayerSlots, art: Art, positionMs: () -> Double, close: () -> Unit, lines: com.gugaart.ui.tv.player.TvPanelLines? = null, nextLeft: (() -> Int?)? = null) {
     val g = LocalGraph.current
     val controller = play.controller
     val colors = Guga.colors
+
+    val narrowNames = Guga.dimens.uiMode == com.gugugaga.ds.theme.UiMode.Phone
     when (panel) {
-        PlayerPanel.Eps -> EpisodePanel(snap)
+        PlayerPanel.Eps, PlayerPanel.Chapters -> {
+            val chapters = rememberChapters(snap)
+            val list: @Composable () -> Unit = { ChapterList(play, snap, chapters, positionMs) }
+            if (panel == PlayerPanel.Eps) EpisodePanel(snap, list.takeIf { chapters.isNotEmpty() })
+            else Column(Modifier.fillMaxSize().testTag("panel-chapters")) {
+                PanelHeader(panel)
+                list()
+            }
+        }
         PlayerPanel.Sub -> Column(Modifier.fillMaxSize().panelScroll().testTag("panel-sub")) {
             PanelHeader(panel)
 
@@ -61,15 +72,16 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
             for (t in orderedSubtitles(snap)) {
 
                 val n = trackLabel(snap, t, "Subtitle")
-                PanelOption(n.text, t.index == snap.subtitleIndex, { play.chooseSubtitle(t.index) }, note = n.tags.joinToString(" · ").ifEmpty { null })
+                PanelOption(if (narrowNames) n.plain else n.text, t.index == snap.subtitleIndex, { play.chooseSubtitle(t.index) }, note = n.tags.joinToString(" · ").ifEmpty { null }, sub = n.apart.takeIf { narrowNames })
             }
 
             rememberSecondSubtitleRow(play, snap)?.let { r ->
                 val n = r.labels.size
+                val told = r.names.getOrNull(r.at - 1)?.takeIf { it.apart != null }
                 Column(Modifier.testTag("panel-sub-second")) {
                     PanelStepper(
-                        "第二字幕", r.labels[r.at], { r.pick((r.at - 1 + n) % n) }, { r.pick((r.at + 1) % n) }, cycle = true,
-                        labelAbove = Guga.dimens.uiMode == com.gugugaga.ds.theme.UiMode.Phone,
+                        "第二字幕", told?.plain ?: r.labels[r.at], { r.pick((r.at - 1 + n) % n) }, { r.pick((r.at + 1) % n) }, cycle = true,
+                        labelAbove = Guga.dimens.uiMode == com.gugugaga.ds.theme.UiMode.Phone, below = told?.apart,
                     )
                 }
             }
@@ -122,7 +134,7 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
         PlayerPanel.Audio -> Column(Modifier.fillMaxSize().panelScroll().testTag("panel-audio")) {
             PanelHeader(panel)
             if (snap.audio.isEmpty()) BasicText("仅有一条音轨", Modifier.padding(top = 10.dp), style = Guga.song(Guga.player.body, color = colors.dim))
-            for (t in snap.audio) trackLabel(snap, t, "Audio").let { n -> PanelOption(n.text, t.selected, { t.index?.let(controller::selectAudio) }, note = n.tags.joinToString(" · ").ifEmpty { null }) }
+            for (t in snap.audio) trackLabel(snap, t, "Audio").let { n -> PanelOption(if (narrowNames) n.plain else n.text, t.selected, { t.index?.let(controller::selectAudio) }, sub = n.apart.takeIf { narrowNames }, note = n.tags.joinToString(" · ").ifEmpty { null }) }
 
             val boostRows = rememberAudioBoostRows(play)
             val audioOnly = rememberAudioOnlyAvailable(play)
@@ -189,6 +201,7 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
                 PanelSection("着色器增强")
                 for (s in ShaderPreset.entries) PanelOption(s.label, activeShader == s, { shaderStore.update { it.withItemShader(shaderKey, s) } }, note = s.note)
             }
+            ShapeOptions(play)
         }
         PlayerPanel.Core -> Column(Modifier.fillMaxSize().panelScroll().testTag("panel-core")) {
             val options = remember(play) { coreOptionsFor(play, g) }
@@ -211,6 +224,7 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
 
             val speed by rememberNetSpeed(controller)
             PanelInfo(rememberPlayInfo(controller, snap, speed))
+            CopyPlayInfo(play)
         }
         PlayerPanel.Dm -> {
             val settings by danmaku.settingsState.collectAsState()
@@ -246,7 +260,7 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
                     close()
                     DanmakuPickerBoard.open = true
                 }
-                if (danmaku.query.hasPeaks) PanelLink("跳转到下一个高能点") { danmaku.nextPeak(positionMs())?.let { controller.seekTo(it) } }
+                if (danmaku.query.hasPeaks) PanelLink("跳转到下一个高能点") { danmaku.nextPeak(positionMs())?.let { play.seekTo(it) } }
             }
         }
         PlayerPanel.Cast -> com.gugaart.ui.cast.CastPanelBody(play)
@@ -264,7 +278,7 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
                 if (said.title.isNotEmpty()) BasicText(said.title, Modifier.testTag("next-name"), style = Guga.song(t.option * 1.08f, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Rules.ticksToSec(next.runTimeTicks)?.let { BasicText(Rules.minutes(it), Modifier.padding(top = 2.dp), style = Guga.song(t.note, color = colors.dim), maxLines = 1) }
 
-                val left = rememberNextCountdown(play, snap, positionMs, snap.resolved?.durationMs?.toDouble() ?: 0.0)
+                val left = if (nextLeft != null) nextLeft() else rememberNextCountdown(play, snap, positionMs, snap.resolved?.durationMs?.toDouble() ?: 0.0)
                 val cancel: @Composable (Modifier) -> Unit = { m ->
                     com.gugaart.ui.components.TextLink("取消", {
                         controller.cancelAutoNext()

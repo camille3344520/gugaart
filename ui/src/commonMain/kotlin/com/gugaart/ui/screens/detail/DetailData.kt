@@ -1,5 +1,6 @@
 package com.gugaart.ui.screens.detail
 
+import com.gugaart.ui.data.publicOnly
 import androidx.compose.runtime.Immutable
 import com.gugaart.ui.data.EpisodePage
 import com.gugaart.ui.data.Kind
@@ -30,14 +31,18 @@ data class SeriesHead(
     val seasons: List<Season>,
 
     val upNext: Title?,
-)
+) : com.gugaart.ui.data.HoldsTitles {
+    override fun without(hidden: (Title) -> Boolean): SeriesHead? = takeIf { !hidden(series) }
+}
 
 
 
 
 
 @Immutable
-data class EpisodeSlice(val episodes: List<Title>, val total: Int, val firstNumber: Int?, val index: List<EpisodeRef>? = null) {
+data class EpisodeSlice(val episodes: List<Title>, val total: Int, val firstNumber: Int?, val index: List<EpisodeRef>? = null) : com.gugaart.ui.data.HoldsTitles {
+    override fun without(hidden: (Title) -> Boolean): EpisodeSlice? = takeIf { episodes.none(hidden) }
+
 
     val unaired: Int get() = index?.count { it.unaired } ?: episodes.count { it.unaired }
 }
@@ -209,10 +214,16 @@ fun specLine(source: MediaSourceInfo?): String? {
 
 
 @Immutable
-data class StreamRow(val name: String, val note: String)
+data class StreamRow(val track: com.gugaart.ui.data.TrackName) {
+    val name: String get() = track.text
+    val note: String get() = track.tags.joinToString(" · ")
+}
 
 
-fun streamRow(s: MediaStream): StreamRow = com.gugaart.ui.data.trackName(s).let { StreamRow(it.text, it.tags.joinToString(" · ")) }
+fun streamRow(s: MediaStream): StreamRow = streamRows(listOf(s)).single()
+
+
+fun streamRows(streams: List<MediaStream>): List<StreamRow> = com.gugaart.ui.data.trackNames(streams).map(::StreamRow)
 
 
 fun leads(t: Title): List<String> = t.people.filter { it.type == "Actor" || it.type == null }.take(2).map { it.name }
@@ -224,7 +235,9 @@ fun leads(t: Title): List<String> = t.people.filter { it.type == "Actor" || it.t
 data class Work(val title: Title, val role: String?, val behind: Boolean)
 
 @Immutable
-data class PersonData(val person: Title, val works: List<Work>) {
+data class PersonData(val person: Title, val works: List<Work>) : com.gugaart.ui.data.HoldsTitles {
+    override fun without(hidden: (Title) -> Boolean): PersonData = copy(works = works.filterNot { hidden(it.title) })
+
     val years: Pair<Int, Int>? get() = works.mapNotNull { it.title.year }.let { ys -> if (ys.isEmpty()) null else ys.min() to ys.max() }
     val best: String? get() = works.mapNotNull { w -> w.title.rating?.toDoubleOrNull()?.let { it to w.title.rating } }.maxByOrNull { it.first }?.second
 
@@ -244,7 +257,7 @@ suspend fun loadPerson(client: EmbyClient, id: String): PersonData {
         LibraryQuery(personIds = listOf(id), includeItemTypes = listOf("Movie", "Series"), recursive = true, sortBy = listOf("ProductionYear", "SortName"), sortOrder = "Descending", limit = 200),
         ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio", "Genres", "People", "Overview", "CommunityRating")),
     )
-    val works = r.items.map { dto ->
+    val works = client.publicOnly(r.items).map { dto ->
         val t = client.titleOf(dto)
         val me = dto.people.firstOrNull { it.id == id }
         val behind = me?.type != null && me.type != "Actor" && me.type != "GuestStar"

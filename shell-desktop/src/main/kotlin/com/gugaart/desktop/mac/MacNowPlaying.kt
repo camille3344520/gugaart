@@ -13,8 +13,10 @@ import com.sun.jna.NativeLibrary
 import com.sun.jna.Pointer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -150,6 +152,10 @@ internal class MacNowPlaying(
         play: () -> Unit = controller::play,
         toggle: () -> Unit = controller::togglePlay,
         seek: (Double) -> Unit = controller::seekTo,
+        pause: () -> Unit = controller::pause,
+        next: () -> Unit = { controller.playNext() },
+        prev: () -> Unit = controller::playPrev,
+        halted: Flow<Boolean> = flowOf(false),
     ) {
         if (attached === controller) return
         detach()
@@ -158,10 +164,10 @@ internal class MacNowPlaying(
             onEventThread {
                 if (attached === controller) when (c) {
                     RemoteCommand.Play -> play()
-                    RemoteCommand.Pause -> controller.pause()
+                    RemoteCommand.Pause -> pause()
                     RemoteCommand.Toggle -> toggle()
-                    RemoteCommand.Next -> controller.playNext()
-                    RemoteCommand.Previous -> controller.playPrev()
+                    RemoteCommand.Next -> next()
+                    RemoteCommand.Previous -> prev()
                     is RemoteCommand.Seek -> seek(c.positionMs)
                 }
             }
@@ -173,17 +179,22 @@ internal class MacNowPlaying(
             var artFor: String? = null
             var art: ByteArray? = null
             var artJob: Job? = null
-            combine(controller.snapshot, controller.clock) { s, c -> s to c }.conflate().collect { (snap, clock) ->
-                val state = NowPlayingInfo.stateOf(snap, clock) ?: return@collect
-                if (artFor != state.itemId) {
+            combine(controller.snapshot, controller.clock, halted) { s, c, h -> Triple(s, c, h) }.conflate().collect { (snap, clock, held) ->
 
-                    artFor = state.itemId
+                val secret = com.gugaart.ui.player.PrivatePlay.covers(snap)
+                val state = NowPlayingInfo.stateOf(snap, clock)?.let { if (held) it.copy(paused = true) else it }
+                    ?.let { if (secret) it.copy(title = com.gugaart.ui.player.PRIVATE_VIDEO, subtitle = "") else it } ?: return@collect
+
+                val cover = if (secret) com.gugaart.ui.player.PRIVATE_VIDEO else state.itemId
+                if (artFor != cover) {
+
+                    artFor = cover
                     art = null
                     artJob?.cancel()
                     val url = runCatching { artworkUrl(snap) }.getOrNull()
                     if (url != null) artJob = launch {
                         val bytes = runCatching { fetch(url) }.getOrNull() ?: return@launch
-                        if (artFor == state.itemId) {
+                        if (artFor == cover) {
                             art = bytes
                             last?.let {
                                 val again = it.copy(positionMs = controller.clock.value.positionMs)

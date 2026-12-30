@@ -1,6 +1,7 @@
 package com.gugaart.ui.tvbox
 
 import com.gugaart.tvbox.TvVod
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -56,6 +57,8 @@ import com.gugaart.ui.components.TextLink
 import com.gugaart.ui.components.progressLine
 import com.gugaart.ui.idle.LocalPageShown
 import com.gugaart.ui.mascot.MascotPoseNamed
+import com.gugaart.ui.presswork.unfoldIn
+import com.gugaart.ui.presswork.unfoldOut
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.theme.GugaColors
 import com.gugugaga.ds.focus.LocalBackDispatcher
@@ -89,6 +92,9 @@ internal object TvBoxPhoneSpec {
 
 
     const val SITES_RECENT = 8
+
+
+    val FILTER_NAME = 58.dp
 
 
     val RECENT_POSTER = 60.dp
@@ -201,6 +207,7 @@ internal fun PhoneCell(
 
 
 
+
 @Composable
 internal fun PhoneNotice(
     tag: String,
@@ -213,19 +220,24 @@ internal fun PhoneNotice(
     onAction: () -> Unit = {},
     other: String? = null,
     onOther: () -> Unit = {},
+    brief: Boolean = false,
 ) {
     val colors = Guga.colors
-    Column(modifier.fillMaxWidth().padding(horizontal = Guga.dimens.margin, vertical = if (pose != null) 32.dp else 8.dp).testTag(tag), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (pose != null) MascotPoseNamed(if (busy != null) "摆稿纸" else pose, 112.dp)
-        BasicText(busy ?: title, Modifier.padding(top = if (pose != null) 18.dp else 0.dp), style = Guga.song(Guga.type.section, FontWeight.Black, lineHeight = 30.sp).copy(textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Column(modifier.fillMaxWidth().padding(horizontal = Guga.dimens.margin).padding(top = 8.dp, bottom = if (pose != null) 32.dp else 8.dp).testTag(tag), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (pose != null) AnimatedVisibility(!brief, enter = unfoldIn(), exit = unfoldOut()) {
+            Box(Modifier.padding(top = 24.dp, bottom = 18.dp)) { MascotPoseNamed(if (busy != null) "摆稿纸" else pose, 112.dp) }
+        }
+        BasicText(busy ?: title, style = Guga.song(Guga.type.section, FontWeight.Black, lineHeight = 30.sp).copy(textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (line != null || busy != null) Box(Modifier.padding(top = 8.dp).heightIn(min = 22.dp), contentAlignment = Alignment.Center) {
 
             if (line != null) BasicText(line, Modifier.alpha(if (busy != null) 0f else 1f), style = Guga.song(14.sp, color = colors.dim, lineHeight = 22.sp).copy(textAlign = TextAlign.Center), maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (busy != null) Box(Modifier.size(160.dp, 2.dp).phoneWaitLine(true))
         }
-        if (action != null || other != null) Row(Modifier.padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(26.dp)) {
-            if (action != null) PrimaryButton(action, { if (busy == null) onAction() }, Modifier.heightIn(min = 48.dp).testTag("$tag-action"), icon = null)
-            if (other != null) TextLink(other, onOther, Modifier.heightIn(min = 48.dp).testTag("$tag-other"))
+        if (action != null || other != null) AnimatedVisibility(!brief, enter = unfoldIn(), exit = unfoldOut()) {
+            Row(Modifier.padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+                if (action != null) PrimaryButton(action, { if (busy == null) onAction() }, Modifier.heightIn(min = 48.dp).testTag("$tag-action"), icon = null)
+                if (other != null) TextLink(other, onOther, Modifier.heightIn(min = 48.dp).testTag("$tag-other"))
+            }
         }
     }
 }

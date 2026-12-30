@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.gugaart.ui.player.PlaySession
+import com.gugaart.ui.servers.jellyfinUrl
+import com.gugaart.ui.tvbox.TvBoxRef
 import com.gugugaga.core.EmbyClient
 import com.gugugaga.core.buildStaticStreamUrl
 import kotlinx.coroutines.CancellationException
@@ -19,6 +21,12 @@ import kotlinx.coroutines.launch
 
 
 
+
+
+fun castable(itemId: String?): Boolean = !TvBoxRef.isTvBox(itemId)
+
+
+internal fun castPanelFits(itemId: String?): Boolean = castable(itemId) || Cast.active != null
 
 object Cast {
 
@@ -61,13 +69,15 @@ object Cast {
     fun start(scope: CoroutineScope, play: PlaySession, client: EmbyClient, device: CastDevice) {
         val h = host ?: return
         val c = play.controller
+        if (!castable(c.currentItemId)) return
         val snap = c.value
         val source = snap.resolved?.mediaSource ?: run {
             message = "片源未就绪"
             return
         }
-        val url = buildStaticStreamUrl(client.urlContext, c.currentItemId, source, useExtension = true)
-        val title = snap.item?.name ?: "咕咕嘎嘎"
+        val url = client.jellyfinUrl(buildStaticStreamUrl(client.urlContext, c.currentItemId, source, useExtension = true))
+
+        val title = if (com.gugaart.ui.player.PrivatePlay.covers(snap)) com.gugaart.ui.player.PRIVATE_VIDEO else snap.item?.name ?: "咕咕嘎嘎"
         val startSec = (c.clock.value.positionMs / 1000).toLong().coerceAtLeast(0)
         c.pause()
         poller?.cancel()
@@ -147,5 +157,14 @@ object Cast {
             c.seekTo(pos * 1000.0)
             if (resume) c.play()
         }
+    }
+
+    internal fun resetForTest() {
+        poller?.cancel()
+        poller = null
+        devices = emptyList()
+        active = null
+        status = null
+        message = null
     }
 }

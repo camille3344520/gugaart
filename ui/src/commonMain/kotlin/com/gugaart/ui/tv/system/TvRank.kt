@@ -34,6 +34,7 @@ import com.gugaart.ui.screens.me.RankBadge
 import com.gugaart.ui.screens.me.rankHead
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.tv.TvFocusKind
+import com.gugaart.ui.tv.TvModal
 import com.gugaart.ui.tv.detail.TvBlockFocus
 import com.gugaart.ui.tv.detail.TvGroup
 import com.gugaart.ui.tv.detail.TvGroups
@@ -49,6 +50,7 @@ import com.gugugaga.ds.focus.LocalBackDispatcher
 
 @Composable
 fun TvRankSlip(news: RankNews) {
+    TvModal()
     val g = LocalGraph.current
     val colors = Guga.colors
     val back = LocalBackDispatcher.current

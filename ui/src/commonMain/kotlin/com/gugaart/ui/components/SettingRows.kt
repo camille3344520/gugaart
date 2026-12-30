@@ -48,6 +48,7 @@ import com.gugugaga.ds.icons.Icon
 import com.gugugaga.ds.physics.pressGraphics
 import com.gugugaga.ds.physics.pressable
 import com.gugugaga.ds.physics.rememberPressState
+import kotlin.math.ceil
 
 
 
@@ -61,6 +62,9 @@ object SettingSpec {
 
     val CELL_H = 34.dp
     val CELL_W = 40.dp
+
+    val SEGMENT_W = 30.dp
+    val LINE = 1.dp
 
     const val LABEL_LEAST = 5
 
@@ -104,8 +108,8 @@ fun SettingRow(
     Column(modifier.fillMaxWidth().then(if (tag != null) Modifier.testTag(tag) else Modifier)) {
         Layout(
             {
-                Column {
-                    BasicText(label, style = Guga.song(type.row, FontWeight.Medium), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                BasicText(label, style = Guga.song(type.row, FontWeight.Medium), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Box {
                     if (!note.isNullOrEmpty()) BasicText(note, Modifier.padding(top = 4.dp), style = Guga.song(type.caption * 0.96f, color = colors.faint, lineHeight = type.caption * 1.5f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) { control?.invoke() }
@@ -113,15 +117,22 @@ fun SettingRow(
             Modifier.fillMaxWidth().heightIn(min = SettingSpec.ROW)
                 .then(if (onClick != null) Modifier.pressGraphics(press).pressable(press, label = label, onClick = onClick) else Modifier)
                 .padding(vertical = 12.dp),
-        ) { (words, right), c ->
+        ) { (name, more, right), c ->
             val w = c.maxWidth
             val ctl = right.measure(Constraints(maxWidth = w))
             val beside = w - 14.dp.roundToPx() - ctl.width
-            val stacked = beside < (type.row * SettingSpec.LABEL_LEAST).roundToPx()
-            val said = words.measure(Constraints(maxWidth = if (stacked) w else beside))
-            val h = (if (stacked) said.height + SettingSpec.STACKED.roundToPx() + ctl.height else maxOf(said.height, ctl.height)).coerceAtLeast(c.minHeight)
+
+            val em = type.row.roundToPx()
+            val stacked = beside < em * SettingSpec.LABEL_LEAST || name.maxIntrinsicWidth(Constraints.Infinity) > beside * 2 - em
+            val room = Constraints(maxWidth = if (stacked) w else beside)
+            val title = name.measure(room)
+            val said = more.measure(room)
+            val words = title.height + said.height
+            val h = (if (stacked) words + SettingSpec.STACKED.roundToPx() + ctl.height else maxOf(words, ctl.height)).coerceAtLeast(c.minHeight)
             layout(w, h) {
-                said.place(0, if (stacked) 0 else (h - said.height) / 2)
+                val top = if (stacked) 0 else (h - words) / 2
+                title.place(0, top)
+                said.place(0, top + title.height)
                 ctl.place(w - ctl.width, if (stacked) h - ctl.height else (h - ctl.height) / 2)
             }
         }
@@ -172,11 +183,11 @@ fun ActionWord(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 }
 
 @Composable
-private fun Cell(text: String, selected: Boolean, onClick: () -> Unit, minWidth: Dp, enabled: Boolean = true) {
+private fun Cell(text: String, selected: Boolean, onClick: () -> Unit, minWidth: Dp, enabled: Boolean = true, modifier: Modifier = Modifier) {
     val colors = Guga.colors
     val press = rememberPressState()
     Box(
-        Modifier.pressGraphics(press).height(SettingSpec.CELL_H).widthIn(min = minWidth)
+        modifier.pressGraphics(press).heightIn(min = SettingSpec.CELL_H).widthIn(min = minWidth)
             .then(if (selected) Modifier.background(if (enabled) colors.ink else colors.faint) else Modifier)
             .pressable(press, enabled = enabled, label = text, onClick = onClick)
             .padding(horizontal = 10.dp)
@@ -199,13 +210,40 @@ fun OnOff(on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifie
 
 @Composable
 fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    val colors = Guga.colors
-    Row(modifier.border(1.dp, colors.line).testTag("segmented")) {
-        options.forEachIndexed { i, (value, label) ->
-            if (i > 0) Box(Modifier.width(1.dp).height(SettingSpec.CELL_H).background(colors.line))
-            Cell(label, value == selected, { onSelect(value) }, 30.dp, enabled)
+    val line = Guga.colors.line
+    Layout(
+        { for ((value, label) in options) Cell(label, value == selected, { onSelect(value) }, SettingSpec.SEGMENT_W, enabled, Modifier.border(SettingSpec.LINE, line)) },
+        modifier.testTag("segmented"),
+    ) { cells, c ->
+
+        val lap = ceil(SettingSpec.LINE.toPx()).toInt()
+        val rows = segmentRows(cells.map { it.maxIntrinsicWidth(Constraints.Infinity) }, c.maxWidth, lap)
+        val wide = rows.maxOfOrNull { r -> r.sum() - lap * (r.size - 1) }?.coerceAtMost(c.maxWidth) ?: 0
+        var next = 0
+        val placed = rows.map { r ->
+
+            val more = wide - (r.sum() - lap * (r.size - 1))
+            r.mapIndexed { i, w -> cells[next++].measure(Constraints.fixedWidth((w + more * (i + 1) / r.size - more * i / r.size).coerceIn(0, c.maxWidth))) }
+        }
+        val tall = placed.map { r -> r.maxOf { it.height } }
+        layout(wide, tall.sum() - lap * (rows.size - 1).coerceAtLeast(0)) {
+            var y = 0
+            placed.forEachIndexed { k, r ->
+                var x = 0
+                for (p in r) { p.place(x, y); x += p.width - lap }
+                y += tall[k] - lap
+            }
         }
     }
+}
+
+
+internal fun segmentRows(widths: List<Int>, max: Int, lap: Int): List<List<Int>> {
+    for (rows in 1..widths.size) {
+        val split = widths.chunked((widths.size + rows - 1) / rows)
+        if (split.all { r -> r.sum() - lap * (r.size - 1) <= max }) return split
+    }
+    return widths.map { listOf(it) }
 }
 
 

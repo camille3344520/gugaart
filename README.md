@@ -94,9 +94,9 @@ TVBox 版支持 TVBox 订阅，无需登录 Emby，提供安卓手机与安卓�
 
 | 设备 | 文件 | 系统要求 |
 |---|---|---|
-| 安卓手机 / 平板 | `gugaart-<版本>-phone.apk` | Android 13 及以上 |
+| 安卓手机 / 平板 | `gugaart-<版本>-phone.apk` | Android 12 及以上 |
 | 安卓电视 / 盒子 | `gugaart-<版本>-tv.apk` | Android 9 及以上（ARM） |
-| 安卓手机 · TVBox 版 | `gugaart-<版本>-phone-tvbox.apk` | Android 13 及以上 |
+| 安卓手机 · TVBox 版 | `gugaart-<版本>-phone-tvbox.apk` | Android 12 及以上 |
 | 安卓电视 · TVBox 版 | `gugaart-<版本>-tv-tvbox.apk` | Android 9 及以上（ARM） |
 | Windows | `gugaart-<版本>-windows.msi` | Windows 10 / 11，64 位 |
 | macOS | `gugaart-<版本>-macos.dmg` | macOS 27.2 及以上，Apple 芯片 |
@@ -154,7 +154,7 @@ TVBox 版支持 TVBox 订阅，无需登录 Emby，提供安卓手机与安卓�
 - 使用免费 Apple ID 签名的应用需每 7 天重新签名。
 </details>
 
-**首次使用**：选择「添加服务器」，填写 Emby 服务器地址、用户名和密码。如需弹幕或更完整的影片资料，在设置中填写弹幕服务器地址与 TMDB 令牌。TVBox 版在应用内填写订阅地址，无需 Emby 服务器。
+**首次使用**：选择「添加服务器」，填写 Emby 或 Jellyfin 服务器地址、用户名和密码。如需弹幕或更完整的影片资料，在设置中填写弹幕服务器地址与 TMDB 令牌。TVBox 版在应用内填写订阅地址，无需 Emby 服务器。
 
 ## 更新
 
@@ -242,7 +242,7 @@ TVBox 版支持 TVBox 订阅，无需登录 Emby，提供安卓手机与安卓�
 
 ## 免责声明
 
-本项目为第三方客户端，与 Emby、TMDB 无隶属关系，不提供任何影音内容。使用前需准备 Emby 服务器或 TVBox 订阅。
+本项目为第三方客户端，与 Emby、TMDB 无隶属关系，不提供任何影音内容。使用前需准备 Emby 或 Jellyfin 服务器，或 TVBox 订阅。
 
 ## 许可证
 

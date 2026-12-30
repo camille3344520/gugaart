@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gugaart.tvbox.SpiderFresh
@@ -53,6 +55,7 @@ import com.gugaart.tvbox.TvHome
 import com.gugaart.tvbox.TvVod
 import com.gugaart.ui.Today
 import com.gugaart.ui.chrome.PhoneTabBarSpec
+import com.gugaart.ui.data.ImageSizing
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.data.Title
 import com.gugaart.ui.idle.LocalPageShown
@@ -61,16 +64,22 @@ import com.gugaart.ui.screens.ScrollsToTop
 import com.gugaart.ui.screens.StatusBand
 import com.gugaart.ui.servers.ServerSheet
 import com.gugaart.ui.theme.Guga
+import com.gugugaga.app.data.ImagePriority
 import com.gugugaga.app.nav.Route
 import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.ds.physics.pressGraphics
 import com.gugugaga.ds.physics.pressable
 import com.gugugaga.ds.physics.rememberPressState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.EmptyCoroutineContext
@@ -143,7 +152,7 @@ private sealed interface PhoneWall {
     }
 
 
-    data class Notice(val tag: String, val title: String, val line: String?, val retry: (() -> Unit)? = null, val other: String? = null, val onOther: () -> Unit = {}) : PhoneWall
+    data class Notice(val tag: String, val title: String, val line: String?, val retry: (() -> Unit)? = null, val other: String? = null, val onOther: () -> Unit = {}, val action: String = "重试", val sifted: Boolean = false) : PhoneWall
 
     data object Wall : PhoneWall
 }
@@ -169,6 +178,8 @@ private fun PhoneSiteHome(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     var switching by rememberSaveable { mutableStateOf(false) }
+
+    var filtering by rememberSaveable { mutableStateOf(false) }
 
     var picked by rememberSaveable { mutableStateOf(emptyList<String>()) }
 
@@ -220,7 +231,16 @@ private fun PhoneSiteHome(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig
     var turned by remember(siteKey) { mutableStateOf(false) }
     val region = TvBoxRegionPick.now.let { if (turned && !TvBoxRegionPick.chosen) it.other else it }
     val cats = remember(h, split, region) { h?.categories.orEmpty().let { if (split) tvboxShelves(it, region) else it } }
-    val want = if (split && above.isEmpty()) TvBoxRegionShelf.key(tid, region) else tid
+
+    val picks = rememberTvBoxFilterPicks()
+    val filters = remember(h, tid, above.isEmpty()) { if (above.isEmpty()) tvboxFilterGroups(h?.filters?.get(tid)) else emptyList() }
+    val choice = tvboxFilterChoice(filters, picks[siteKey, tid])
+    val chosen = tvboxFilterCount(filters, choice)
+
+    val filterSeat = remember(h) { h?.categories.orEmpty().any { tvboxFilterGroups(h?.filters?.get(it.id)).isNotEmpty() } }
+    LaunchedEffect(h, filters.isEmpty()) { if (h != null && filters.isEmpty()) filtering = false }
+    fun clearFilters() = picks.set(siteKey, tid, emptyMap())
+    val want = if (above.isEmpty()) TvBoxRegionShelf.key(tid, region.takeIf { split && !tvboxOwnArea(filters, choice) }, choice) else tid
     LaunchedEffect(cat, want, h != null) { if (siteKey.isNotEmpty() && (h != null || above.isNotEmpty())) cat.open(want) }
     val homeSeen = remember(siteKey) { arrayOfNulls<TvHome>(1) }
     LaunchedEffect(h) {
@@ -229,7 +249,8 @@ private fun PhoneSiteHome(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig
     }
     LaunchedEffect(cat.shelf, cat.tid) {
         val root = if (h?.list.isNullOrEmpty()) tid == cats.firstOrNull()?.id else tid.isEmpty()
-        if (split && !TvBoxRegionPick.chosen && !turned && cat.shelf == TvBoxShelf.Empty && cat.siftedOut && cat.tid == want && root) turned = true
+
+        if (split && chosen == 0 && !TvBoxRegionPick.chosen && !turned && cat.shelf == TvBoxShelf.Empty && cat.siftedOut && cat.tid == want && root) turned = true
     }
 
     val firstHome = if (h != null && h.list.isEmpty()) cats.firstOrNull()?.id else null
@@ -256,6 +277,7 @@ private fun PhoneSiteHome(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig
 
 
     fun openSwitch() {
+        filtering = false
         switching = true
         scope.launch { list.animateScrollToItem(0) }
     }
@@ -271,6 +293,10 @@ private fun PhoneSiteHome(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig
             else -> PhoneWall.Waiting("正在加载", siteName)
         }
         cat.tid != want || cat.shelf == TvBoxShelf.Loading -> if (tid.isEmpty() && !cat.shownHere) PhoneWall.Waiting("正在加载", siteName) else PhoneWall.Waiting("正在加载", category)
+
+        chosen > 0 && cat.shelf == TvBoxShelf.Empty -> PhoneWall.Notice(
+            "tvbox-empty", "没有符合条件的影片", tvboxNoMatchLine(filters, choice, region.other.takeIf { cat.siftedOut }), ::clearFilters, action = "清除筛选", sifted = true,
+        )
         split && cat.siftedOut && cat.shelf == TvBoxShelf.Empty -> PhoneWall.Notice("tvbox-empty", "「$category」暂无${region.label}影片", "可在上方切换到${region.other.label}")
         cat.shelf == TvBoxShelf.Failed -> PhoneWall.Notice("tvbox-category-error", "${siteName}无响应", "「$category」加载失败", cat::retry, "切换站点", ::openSwitch)
 
@@ -279,8 +305,8 @@ private fun PhoneSiteHome(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig
         else -> PhoneWall.Wall
     }
 
-    val said = remember(siteKey, tid, region) { arrayOfNulls<PhoneWall.Notice>(1) }
-    var retried by remember(siteKey, tid) { mutableStateOf(false) }
+    val said = remember(siteKey, tid, region, choice) { arrayOfNulls<PhoneWall.Notice>(1) }
+    var retried by remember(siteKey, tid, choice) { mutableStateOf(false) }
     val again = said[0].takeIf { retried && fact is PhoneWall.Waiting }
     SideEffect {
         if (fact is PhoneWall.Notice) said[0] = fact
@@ -369,8 +395,9 @@ private fun PhoneSiteHome(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig
             }
         }
     }
-    PhoneBackCloses(switching || above.isNotEmpty()) {
+    PhoneBackCloses(switching || filtering || above.isNotEmpty()) {
         if (switching) switching = false
+        else if (filtering) filtering = false
         else above.lastOrNull()?.let { (t, name) ->
             above = above.dropLast(1)
             folder = name
@@ -397,6 +424,7 @@ private fun PhoneSiteHome(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig
     val fade = animateFloatAsState(if (waiting && wall != null) STALE_ALPHA else 1f, tween(200), label = "tvbox-stale")
     val readingLate = rememberLate(config == null, if (stored) STORED_LATE_MS else LATE_MS)
     val cell = phoneWallCell()
+    PhoneWallAhead(list, wall, cell)
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().testTag("tvbox-phone-home"), state = list, contentPadding = PaddingValues(bottom = TvBoxPhoneSpec.TAB_ROOM + dimens.tabLift)) {
             item(key = "head", contentType = "head") {
@@ -404,7 +432,7 @@ private fun PhoneSiteHome(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig
                     Spacer(Modifier.height(dimens.statusBar + 8.dp))
                     PhoneMasthead(if (config != null) siteName else if (readingLate) sub.phoneName ?: "订阅" else "", if (config != null) "${runnable.size} 个站点" else "", Modifier.padding(horizontal = dimens.margin))
                     PhoneSwitchBar(
-                        switching, { switching = !switching },
+                        switching, { filtering = false; switching = !switching },
                         buildList {
 
                             if (firstHome == null) add(PhoneBarTab("home", "推荐", tid.isEmpty()) {
@@ -425,7 +453,18 @@ private fun PhoneSiteHome(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig
                         },
                         Modifier.padding(top = 4.dp),
                         region = region.takeIf { split }, onRegion = { TvBoxRegionPick.pick(region.other) },
+                        filter = if (!filterSeat) null else PhoneBarFilter(chosen, filters.isNotEmpty(), filtering) {
+                            switching = false
+                            filtering = !filtering
+                        },
                     )
+                    AnimatedVisibility(filtering && filters.isNotEmpty(), enter = unfoldIn(), exit = unfoldOut()) {
+
+                        val kept = remember { arrayOf(Triple(siteKey to tid, filters, choice)) }
+                        if (filters.isNotEmpty()) kept[0] = Triple(siteKey to tid, filters, choice)
+                        val (of, groups, on) = kept[0]
+                        key(of) { PhoneFilterRows(groups, on, onPick = { f, v -> picks.set(siteKey, tid, choice.picking(f, v)) }, onClear = ::clearFilters) }
+                    }
                     AnimatedVisibility(switching, enter = unfoldIn(), exit = unfoldOut()) {
 
                         val groups = remember(runnable, names) {
@@ -453,12 +492,13 @@ private fun PhoneSiteHome(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig
                 view is PhoneWall.Notice -> item(key = "notice", contentType = "notice") {
                     PhoneNotice(
                         view.tag, "摊手", view.title, view.line, busy = (fact as? PhoneWall.Waiting)?.line,
-                        action = view.retry?.let { "重试" },
+                        action = view.retry?.let { view.action },
                         onAction = {
                             retried = true
                             view.retry?.invoke()
                         },
                         other = view.other, onOther = view.onOther,
+                        brief = view.sifted && filtering,
                     )
                 }
                 fact is PhoneWall.Waiting && late && wall == null -> item(key = "waiting", contentType = "waiting") {
@@ -495,6 +535,35 @@ private fun PhoneSiteHome(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig
         StatusBand(bandSolid, Modifier.align(Alignment.TopCenter))
     }
 }
+
+
+@Composable
+private fun PhoneWallAhead(list: LazyListState, wall: PhoneWallShown?, cell: Dp) {
+    val g = LocalGraph.current
+    val (w, h) = with(LocalDensity.current) { cell.roundToPx() to (cell * 1.5f).roundToPx() }
+    LaunchedEffect(list, wall, w) {
+        if (wall == null) return@LaunchedEffect
+        val columns = TvBoxPhoneSpec.WALL_COLUMNS
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull { it.contentType == ROW }?.key?.toString()?.substringAfterLast('|')?.toIntOrNull() }
+            .distinctUntilChanged()
+            .collectLatest { row ->
+                if (row == null) return@collectLatest
+                delay(AHEAD_AFTER_MS)
+                val next = Semaphore(AHEAD_AT_ONCE)
+                coroutineScope {
+                    for (i in (row + 1) * columns until minOf((row + 1 + AHEAD_ROWS) * columns, wall.vods.size)) launch {
+                        next.withPermit {
+                            if (!wall.vods[i].isFolder) findCardPoster(g, wall.titles[i].art.poster, wall.vods[i].name)?.let { g.images.load(ImageSizing.sized(it, w, h), ImagePriority.Prefetch) }
+                        }
+                    }
+                }
+            }
+    }
+}
+
+private const val AHEAD_ROWS = 2
+private const val AHEAD_AT_ONCE = 3
+private const val AHEAD_AFTER_MS = 300L
 
 
 private fun Modifier.stale(alpha: State<Float>): Modifier = graphicsLayer { this.alpha = alpha.value }

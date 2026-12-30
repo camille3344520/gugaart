@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -46,17 +47,23 @@ import com.gugaart.ui.components.TitleLogo
 import com.gugaart.ui.data.Art
 import com.gugaart.ui.data.Framing
 import com.gugaart.ui.data.Rules
+import com.gugaart.ui.data.Title
 import com.gugaart.ui.desktop.detail.DButton
 import com.gugaart.ui.desktop.detail.rsp
 import com.gugaart.ui.mascot.LocalGugaPrefs
 import com.gugaart.ui.mascot.MascotPose
+import com.gugaart.ui.player.EndedPoster
 import com.gugaart.ui.player.NextPicturePlate
 import com.gugaart.ui.player.PlaySession
 import com.gugaart.ui.player.SLEEP_ENDED_LINE
 import com.gugaart.ui.player.endedHeadline
 import com.gugaart.ui.player.endedKicker
 import com.gugaart.ui.player.episodeLines
+import com.gugaart.ui.player.openSimilar
+import com.gugaart.ui.player.rememberEndedSimilar
 import com.gugaart.ui.player.rememberNextPicture
+import com.gugaart.ui.player.rememberSleepEnded
+import com.gugaart.ui.player.replayLabel
 import com.gugaart.ui.presswork.meltAway
 import com.gugaart.ui.presswork.meltStops
 import com.gugaart.ui.theme.Guga
@@ -65,7 +72,6 @@ import com.gugugaga.app.ui.LocalGraph
 import com.gugugaga.ds.icons.GuguIcon
 import com.gugugaga.ds.physics.LocalMotionPrefs
 import com.gugugaga.ds.theme.LocalWindowDp
-import kotlinx.coroutines.delay
 
 
 
@@ -74,6 +80,7 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun DesktopEndedPage(play: PlaySession, snap: PlayerSnapshot, art: Art) {
+    val g = LocalGraph.current
     val colors = Guga.colors
     val win = LocalWindowDp.current
     val next = snap.next
@@ -91,7 +98,11 @@ internal fun DesktopEndedPage(play: PlaySession, snap: PlayerSnapshot, art: Art)
         val h = win.height.toPx()
         Rect(w * 0.58f, h * 0.1f, w * 0.95f, h * 0.9f).takeIf { next == null }
     }
-    val leave = rememberLeave(play)
+    val slept = rememberSleepEnded(play)
+    val leaveTo = rememberLeaveTo(play)
+    val leave = { leaveTo(play.exit) }
+
+    val more = rememberEndedSimilar(snap).takeIf { face.backdrop != null }.orEmpty()
     Box(Modifier.fillMaxSize().background(colors.paper).testTag("player-ended")) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = up.value }) {
             FullBleed(Art(backdrop = face.backdrop, poster = face.poster), win.height, framing = Framing.of(snap.item?.seriesId ?: snap.itemId), stand = stand)
@@ -104,7 +115,7 @@ internal fun DesktopEndedPage(play: PlaySession, snap: PlayerSnapshot, art: Art)
                     BasicText(
                         when {
                             asking -> "继续观看？· STILL WATCHING"
-                            play.sleepEnded -> SLEEP_ENDED_LINE
+                            slept -> SLEEP_ENDED_LINE
                             else -> endedKicker(snap.item?.seriesName)
                         },
 
@@ -114,7 +125,7 @@ internal fun DesktopEndedPage(play: PlaySession, snap: PlayerSnapshot, art: Art)
                     endedHeadline(snap)?.let { BasicText(it, Modifier.padding(top = Guga.rem(1.4f)), style = Guga.song(rsp(2f), FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     Row(Modifier.padding(top = Guga.rem(2.6f)), horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.4f))) {
                         if (next == null) DButton("返回详情", leave, icon = null, small = true, tag = "player-ended-exit")
-                        DButton(if (rememberSlowReopen(play)) "正在加载" else "重新播放", play::play, icon = GuguIcon.RotateCcw, small = true, line = true, tag = "player-ended-again")
+                        DButton(replayLabel(play), play::play, icon = GuguIcon.RotateCcw, small = true, line = true, tag = "player-ended-again")
                         if (next != null && !asking) DButton("返回详情", leave, icon = null, small = true, line = true, tag = "player-ended-exit")
                     }
 
@@ -137,6 +148,7 @@ internal fun DesktopEndedPage(play: PlaySession, snap: PlayerSnapshot, art: Art)
                         }, icon = null, small = true, line = true, tag = "still-watching-no")
                     } else DButton("播放下一集", { play.controller.playNext() }, small = true, tag = "player-ended-next")
                 }
+                else if (more.isNotEmpty()) EndedSimilar(more.take(DesktopEndedSpec.SIMILAR)) { t -> leaveTo { g.openSimilar(t) } }
             }
         }
         DesktopStatusTop(play, favorite = snap.favorite)
@@ -145,15 +157,30 @@ internal fun DesktopEndedPage(play: PlaySession, snap: PlayerSnapshot, art: Art)
 
 
 @Composable
-private fun rememberSlowReopen(play: PlaySession): Boolean {
-    var slow by remember { mutableStateOf(false) }
-    LaunchedEffect(play.reopening) {
-        slow = false
-        if (!play.reopening) return@LaunchedEffect
-        delay(DesktopEndedSpec.REOPEN_SLOW_MS)
-        slow = true
+private fun EndedSimilar(titles: List<Title>, onOpen: (Title) -> Unit) {
+
+    var at by remember { mutableStateOf<Title?>(null) }
+    val row = rememberHover()
+    var focusIn by remember { mutableStateOf(false) }
+    LaunchedEffect(row.over || focusIn) { if (!row.over && !focusIn) at = null }
+    val gap = Guga.rem(DesktopEndedSpec.SIMILAR_GAP)
+    val width = columnWidth(Guga.rem(DesktopEndedSpec.NEXT), DesktopEndedSpec.SIMILAR, gap)
+    Column(Modifier.width(Guga.rem(DesktopEndedSpec.NEXT)).testTag("ended-similar")) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.2f)), verticalAlignment = Alignment.CenterVertically) {
+
+            BasicText("相似", style = Guga.note(rsp(1.4f), Guga.colors.ink), maxLines = 1)
+            at?.let { BasicText(it.name, Modifier.testTag("ended-similar-name"), style = Guga.song(rsp(1.4f), FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        Row(Modifier.padding(top = Guga.rem(1.2f)).hover(row).onFocusChanged { focusIn = it.hasFocus }, horizontalArrangement = Arrangement.spacedBy(gap)) {
+            for (t in titles) {
+                val hover = rememberHover()
+                var focused by remember { mutableStateOf(false) }
+                val on = hover.over || focused
+                LaunchedEffect(on) { if (on) at = t }
+                EndedPoster(t, width, { onOpen(t) }, Modifier.hover(hover).onFocusChanged { focused = it.hasFocus }.deskFocusFrame(width * 1.5f))
+            }
+        }
     }
-    return slow
 }
 
 
@@ -211,7 +238,8 @@ internal object DesktopEndedSpec {
     const val FADE_MS = 320
 
 
-    const val REOPEN_SLOW_MS = 400L
+    const val SIMILAR = 3
+    const val SIMILAR_GAP = 1.2f
 
 
     const val SIDE = 6.4f

@@ -1,5 +1,6 @@
 package com.gugaart.ui.tv.detail
 
+import com.gugaart.ui.data.loadSimilar
 import com.gugaart.ui.wide.LocalUnderPlayer
 import com.gugaart.ui.wide.arrives
 import com.gugaart.ui.tv.TvSidePanel
@@ -47,6 +48,7 @@ import com.gugaart.ui.components.spot
 import com.gugaart.ui.data.Kind
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.data.Title
+import com.gugaart.ui.data.TrackName
 import com.gugaart.ui.data.rememberLoad
 import com.gugaart.ui.mascot.LocalHour
 import com.gugaart.ui.mascot.MascotLines
@@ -59,7 +61,7 @@ import com.gugaart.ui.screens.detail.SourceDot
 import com.gugaart.ui.screens.detail.SourceProgress
 import com.gugaart.ui.screens.detail.SourceTags
 import com.gugaart.ui.screens.detail.rememberSourcesState
-import com.gugaart.ui.screens.detail.streamRow
+import com.gugaart.ui.screens.detail.streamRows
 import com.gugaart.ui.screens.toggleFavorite
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.tv.TvFocusKind
@@ -82,7 +84,15 @@ fun tvVersionNotes(title: String, spec: String): List<String> =
     listOf(title.trim(), spec.substringBefore(" · ").trim()).filter { it.isNotEmpty() }.distinct().sortedByDescending { it.length }
 
 
-fun tvTrackNotes(name: String): List<String> = listOf(name, name.substringBefore(" · ")).distinct()
+
+
+
+fun tvTrackNotes(track: TrackName): List<String> {
+
+    fun wide(s: String) = s.length + s.count { it.code >= 0x2E80 }
+    val brief = track.brief
+    return listOfNotNull(track.text, brief, track.plain.takeIf { brief == null || wide(it) < wide(brief) }, track.language).distinct()
+}
 
 
 
@@ -91,10 +101,13 @@ fun tvPickedTracks(audioTouched: Boolean, audio: Int?, subTouched: Boolean, sub:
     (if (audioTouched) audio else null) to (if (subTouched && hasSubtitles) (sub ?: -1) else null)
 
 
-fun tvSubtitleSummary(subs: List<MediaStream>, selected: Int?): String = when {
-    subs.isEmpty() -> "无"
-    selected == null || selected < 0 -> "关 · 共 ${subs.size} 条"
-    else -> subs.firstOrNull { it.index == selected }?.let { streamRow(it).name } ?: "关 · 共 ${subs.size} 条"
+fun tvSubtitleSummary(subs: List<MediaStream>, selected: Int?): TrackName {
+    fun word(s: String) = TrackName(s, emptyList())
+    return when {
+        subs.isEmpty() -> word("无")
+        selected == null || selected < 0 -> word("关 · 共 ${subs.size} 条")
+        else -> subs.indexOfFirst { it.index == selected }.takeIf { it >= 0 }?.let { streamRows(subs)[it].track } ?: word("关 · 共 ${subs.size} 条")
+    }
 }
 
 
@@ -237,6 +250,8 @@ fun TvMovie(movie: Title, today: Today) {
     val source = picked?.mediaSource ?: movie.sources.firstOrNull()
     val audios = source?.mediaStreams.orEmpty().filter { it.type == "Audio" }
     val subs = com.gugaart.ui.player.chineseSubtitlesFirst(source?.mediaStreams.orEmpty().filter { it.type == "Subtitle" })
+    val audioRows = remember(audios) { streamRows(audios) }
+    val subRows = remember(subs) { streamRows(subs) }
     var audio by remember(movie.id, picked?.itemId, source?.id) { mutableStateOf((audios.firstOrNull { it.isDefault == true } ?: audios.firstOrNull())?.index) }
     var sub by remember(movie.id, picked?.itemId, source?.id) { mutableStateOf(subs.firstOrNull { it.isDefault == true }?.index) }
 
@@ -329,8 +344,8 @@ fun TvMovie(movie: Title, today: Today) {
                         listOf(
                             TvCta(playText, listOfNotNull(if (movie.progress > 0f) Rules.remaining(movie.progress, movie.runtimeSec) else null)),
                             TvCta(sources.sectionTitle, picked?.let { sources.rowText(it) }?.let { tvVersionNotes(it.title, it.spec) }.orEmpty()).takeIf { "cta-ver" in keys },
-                            TvCta("音轨", audios.firstOrNull { it.index == audio }?.let { tvTrackNotes(streamRow(it).name) }.orEmpty()).takeIf { "cta-audio" in keys },
-                            TvCta("字幕", tvTrackNotes(tvSubtitleSummary(subs, sub))).takeIf { "cta-sub" in keys },
+                            TvCta("音轨", audios.indexOfFirst { it.index == audio }.takeIf { it >= 0 }?.let { tvTrackNotes(audioRows[it].track) }.orEmpty()).takeIf { "cta-audio" in keys },
+                            TvCta("字幕", tvTrackNotes(remember(subs, sub) { tvSubtitleSummary(subs, sub) })).takeIf { "cta-sub" in keys },
                             TvCta("收藏", slot = true),
                         ),
                     )
@@ -401,8 +416,7 @@ fun TvMovie(movie: Title, today: Today) {
                         if (audios.isNotEmpty()) {
                             TvSecHead("音轨", modifier = Modifier.padding(bottom = TvDetailSpec.SIDE_HEAD_AIR), trailing = "${audios.size} 条")
                             TvGroup("side-audio", audios.map { "audio-${it.index}" }, horizontal = false, default = "audio-$audio")
-                            for (s in audios) {
-                                val r = streamRow(s)
+                            for ((s, r) in audios.zip(audioRows)) {
                                 TvOption("audio-${s.index}", r.name, r.note, s.index == audio) { audio = s.index; audioTouched = true }
                             }
                             Box(Modifier.height(34.dp))
@@ -411,8 +425,7 @@ fun TvMovie(movie: Title, today: Today) {
                             TvSecHead("字幕", modifier = Modifier.padding(bottom = TvDetailSpec.SIDE_HEAD_AIR), trailing = "${subs.size} 条")
                             TvGroup("side-sub", listOf("sub-off") + subs.map { "sub-${it.index}" }, horizontal = false, default = if (sub == null) "sub-off" else "sub-$sub")
                             TvOption("sub-off", "关", "", sub == null) { sub = null; subTouched = true }
-                            for (s in subs) {
-                                val r = streamRow(s)
+                            for ((s, r) in subs.zip(subRows)) {
                                 TvOption("sub-${s.index}", r.name, r.note, s.index == sub) { sub = s.index; subTouched = true }
                             }
                         } else groups.remove("side-sub")
@@ -463,8 +476,8 @@ fun TvSpecTable(source: MediaSourceInfo, audios: List<MediaStream>, subs: List<M
         source.name?.takeIf { it.isNotBlank() }?.let { "文件" to it + if (strm) "　· strm 直链" else "" },
         listOfNotNull(source.container?.uppercase(), tvGb(source.size), tvMbps(source.bitrateOrNull())).joinToString(" · ").takeIf { it.isNotEmpty() }?.let { "容器 · 大小" to it },
         v?.let { "视频" to listOfNotNull(if (it.width != null && it.height != null) "${it.width} × ${it.height}" else null, it.codec?.uppercase(), it.videoRange?.takeIf { r -> r.isNotBlank() }).joinToString(" · ") },
-        audios.takeIf { it.isNotEmpty() }?.let { a -> "音轨" to a.joinToString("　/　") { s -> streamRow(s).let { r -> listOf(r.name, r.note).filter(String::isNotEmpty).joinToString(" · ") } } },
-        "字幕" to if (subs.isEmpty()) "无" else subs.joinToString("　/　") { s -> streamRow(s).name },
+        audios.takeIf { it.isNotEmpty() }?.let { a -> "音轨" to streamRows(a).joinToString("　/　") { r -> listOf(r.name, r.note).filter(String::isNotEmpty).joinToString(" · ") } },
+        "字幕" to if (subs.isEmpty()) "无" else streamRows(subs).joinToString("　/　") { it.name },
     )
     Column(Modifier.padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 20.dp).testTag("tv-spec")) {
         TvSecHead("媒体信息")

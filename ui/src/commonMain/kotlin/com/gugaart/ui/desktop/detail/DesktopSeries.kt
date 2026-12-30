@@ -1,7 +1,6 @@
 package com.gugaart.ui.desktop.detail
 
 import com.gugaart.ui.wide.arrives
-import com.gugaart.ui.data.spoilerSafe
 import com.gugaart.ui.desktop.DeskSpec
 import com.gugaart.ui.desktop.deskFocusFrame
 import com.gugaart.ui.desktop.deskFocusRing
@@ -115,7 +114,6 @@ import com.gugaart.ui.screens.detail.Overview
 import com.gugaart.ui.screens.detail.SeriesHead
 import com.gugaart.ui.screens.detail.dropCapLength
 import com.gugaart.ui.screens.detail.initialSeason
-import com.gugaart.ui.screens.detail.loadEpisodes
 import com.gugaart.ui.screens.detail.loadSeriesHead
 import com.gugaart.ui.screens.detail.mediaRows
 import com.gugaart.ui.screens.detail.pagesOf
@@ -239,9 +237,9 @@ private fun SeriesBody(head: SeriesHead, today: Today, selected: Title?) {
     var markAll by remember { mutableStateOf(state == "markall") }
     var sel by remember(head) { mutableStateOf(selected?.id) }
     val spoiler = com.gugaart.ui.data.rememberSpoilerGuard()
-    val slice = rememberLoad("episodes", series.id, season?.id, page, spoiler) { loadEpisodes(it, series.id, season?.id, page).spoilerSafe(spoiler) }
-    val episodes = slice.value?.episodes
-    val pages = pagesOf(slice.value)
+    val slice = com.gugaart.ui.screens.detail.rememberEpisodes("episodes", series.id, season?.id, page, spoiler)
+    val episodes = slice.shown?.episodes
+    val pages = pagesOf(slice.tally)
     val fav = chrome.isFavorite(series)
     val allSeen = chrome.isPlayed(series.id, series.count != null && series.unplayed == 0)
     val seasonSeen = season?.let { chrome.isPlayed(it.id, it.unplayed == 0) } == true
@@ -399,10 +397,10 @@ private fun SeriesBody(head: SeriesHead, today: Today, selected: Title?) {
 
             Row(Modifier.fillMaxWidth().padding(bottom = Guga.rem(1.6f)), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.6f))) {
                 val name = season?.let { s -> if (s.number != null) "第 ${s.number} 季" else s.name } ?: "第 1 季"
-                val count = slice.value?.total ?: season?.episodes
+                val count = slice.tally?.total ?: season?.episodes
                 DBox(if (multi) ({ open = !open }) else null, open = open, label = "选季", tag = "d-season-dd") {
                     BasicText(name, style = Guga.song(rsp(1.35f), FontWeight.SemiBold), maxLines = 1)
-                    seasonTally(null, count, slice.value?.unaired ?: 0)?.let { BasicText(it, style = Guga.song(rsp(1.2f), color = colors.dim), maxLines = 1) }
+                    seasonTally(null, count, slice.tally?.unaired ?: 0)?.let { BasicText(it, style = Guga.song(rsp(1.2f), color = colors.dim), maxLines = 1) }
                     if (multi) Icon(GuguIcon.ChevronDown, colors.ink, Guga.rem(1.4f))
                 }
                 if (multi) {
@@ -442,7 +440,7 @@ private fun SeriesBody(head: SeriesHead, today: Today, selected: Title?) {
             if (pages.isNotEmpty()) {
                 Row(Modifier.padding(bottom = Guga.rem(2f)).testTag("d-ranges"), horizontalArrangement = Arrangement.spacedBy(Guga.rem(0.8f)), verticalAlignment = Alignment.CenterVertically) {
                     for (p in pages.take(30)) Chip(p.label, p.index == page, { page = p.index; sel = null })
-                    val index = slice.value?.index?.takeIf { it.size == slice.value?.total }
+                    val index = slice.tally?.index?.takeIf { it.size == slice.tally?.total }
                     if (index != null) EpisodeJump(Modifier.padding(start = Guga.rem(0.8f))) { n ->
                         val at = index.indexOfFirst { it.number == n }
                         if (at >= 0) {
@@ -454,9 +452,9 @@ private fun SeriesBody(head: SeriesHead, today: Today, selected: Title?) {
                     }
                 }
             }
-            val expected = expectedOnPage(slice.value?.total ?: 0, page)
+            val expected = expectedOnPage(slice.shown?.total ?: 0, page)
             when {
-                episodes == null && slice.error != null -> ErrorView(slice.error!!, slice::retry)
+                slice.failed != null -> ErrorView(slice.failed!!, slice::retry)
                 episodes == null -> DGrid(List(4) { it }, 4, gapY = Guga.rem(2.8f)) { Skeleton(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) }
                 episodes.isEmpty() && expected <= 0 -> BasicText("暂无分集", Modifier.padding(vertical = Guga.rem(4f)), style = Guga.song(rsp(1.3f), color = colors.dim), maxLines = 1)
                 else -> {
@@ -797,15 +795,7 @@ internal fun DOverview(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun DSimilar(of: Title) {
     val graph = LocalGraph.current
-    val similar = rememberLoad("similar", of.id) { c ->
-        try {
-            c.getSimilar(of.id, limit = 14).items.map { c.titleOf(it) }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
+    val similar = rememberLoad("similar", of.id) { com.gugaart.ui.data.loadSimilar(it, of.id, limit = 14) }
     val list = similar.value.orEmpty()
     if (list.isEmpty()) return
     val m = Guga.dimens.margin

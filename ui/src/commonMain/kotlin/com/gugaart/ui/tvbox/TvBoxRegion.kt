@@ -259,9 +259,14 @@ internal class TvBoxAreas(val key: String, val home: List<String>, val abroad: L
 
 private val AREA_KEYS = setOf("area", "region", "country", "diqu")
 
+private val AREA_NAME = Regex("地区|地域|国家|区域|产地")
+
+
+internal fun tvboxIsAreaFilter(key: String, name: String): Boolean = key.lowercase() in AREA_KEYS || AREA_NAME.containsMatchIn(name)
+
 
 internal fun tvboxAreas(filters: List<TvFilter>?): TvBoxAreas? {
-    val f = filters?.firstOrNull { it.key.lowercase() in AREA_KEYS || Regex("地区|地域|国家|区域|产地").containsMatchIn(it.name) } ?: return null
+    val f = filters?.firstOrNull { tvboxIsAreaFilter(it.key, it.name) } ?: return null
     val sides = f.options.filter { it.value.isNotBlank() }.groupBy({ tvboxRegionOfArea(it.name) ?: tvboxRegionOfArea(it.value) }, { it.value })
     val home = sides[TvBoxRegion.Home].orEmpty().distinct().take(3)
     val abroad = sides[TvBoxRegion.Abroad].orEmpty().distinct().take(5)
@@ -478,20 +483,21 @@ internal class TvBoxRegionShelf(private val g: AppGraph, private val source: () 
     suspend fun fetch(key: String, page: Int): TvPage {
         val tid = plain(key)
         val region = regionOf(key)
+        val choice = choiceOf(key)
         val h = home()
 
         if (region != null && tid.isEmpty()) return TvPage(h?.list.orEmpty(), 1, 1, h?.list?.size ?: 0)
         val s = source() ?: throw IllegalStateException("本设备不支持此站点")
         val areas = if (region == null || nameOf(tid)?.let(::tvboxRegionOfCategory) != null) null else tvboxAreas(h?.filters?.get(tid))
         if (areas != null && region != null) {
-            if (page == 1) pagers[key] = TvBoxAreaPager(areas.key, areas.of(region)) { f, p -> s.category(tid, p, f) }
+            if (page == 1) pagers[key] = TvBoxAreaPager(areas.key, areas.of(region)) { f, p -> s.category(tid, p, choice + f) }
             val pager = pagers[key]
             if (pager != null && !pager.ignored) {
                 val got = pager.next(page)
                 if (!pager.ignored) return got
             }
         }
-        return s.category(tid, page, emptyMap())
+        return s.category(tid, page, choice)
     }
 
 
@@ -572,6 +578,7 @@ internal class TvBoxRegionShelf(private val g: AppGraph, private val source: () 
 
     companion object {
         private const val MARK = "\u0002"
+        private const val CHOICE = "\u0003"
 
 
         private const val SIFT_MS = 3_500L
@@ -580,9 +587,12 @@ internal class TvBoxRegionShelf(private val g: AppGraph, private val source: () 
         private const val PART = 14
         private const val ROW = 7
 
-        fun key(tid: String, region: TvBoxRegion): String = tid + MARK + region.name
-        fun plain(key: String): String = key.substringBefore(MARK)
-        fun regionOf(key: String): TvBoxRegion? = key.substringAfter(MARK, "").let { n -> TvBoxRegion.entries.firstOrNull { it.name == n } }
+
+        fun key(tid: String, region: TvBoxRegion?, choice: Map<String, String> = emptyMap()): String =
+            tid + (if (region != null) MARK + region.name else "") + (if (choice.isNotEmpty()) CHOICE + tvboxFilterText(choice) else "")
+        fun plain(key: String): String = key.substringBefore(CHOICE).substringBefore(MARK)
+        fun regionOf(key: String): TvBoxRegion? = key.substringBefore(CHOICE).substringAfter(MARK, "").let { n -> TvBoxRegion.entries.firstOrNull { it.name == n } }
+        fun choiceOf(key: String): Map<String, String> = tvboxFilterOf(key.substringAfter(CHOICE, ""))
     }
 }
 

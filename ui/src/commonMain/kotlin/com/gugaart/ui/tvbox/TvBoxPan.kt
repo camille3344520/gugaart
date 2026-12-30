@@ -135,6 +135,15 @@ object PanAccounts {
     private val drives = HashMap<PanKind, PanDrive>()
 
 
+    private val owners = HashMap<PanKind, String>()
+
+
+    private val turns = mutableStateMapOf<PanKind, Int>()
+
+
+    internal fun turn(place: PanPlace): Int = if (place.share == null) turns[place.kind] ?: 0 else 0
+
+
     internal var openQrForTest: PanKind? = null
 
 
@@ -164,7 +173,10 @@ object PanAccounts {
         secure = g.deps.secure
         local = g.deps.local
         scope = g.scope
-        for (k in PanKind.entries) g.deps.local.get(NAME + k.name)?.let { names[k] = it }
+        for (k in PanKind.entries) g.deps.local.get(NAME + k.name)?.let {
+            names[k] = it
+            owners[k] = it
+        }
         for (k in PanKind.entries) if (g.deps.local.get(SAVE_OK + k.name) == "1") saveAllowed[k] = true
         g.scope.launch {
             for (k in PanKind.entries) runCatching { g.deps.secure.get(CRED + k.name) }.getOrNull()?.let { creds[k] = it }
@@ -183,10 +195,24 @@ object PanAccounts {
     }
 
     suspend fun signIn(a: PanAccount) {
+        val name = a.nickname.ifBlank { panName(a.kind) }
+
+        if (!a.named || a.nickname.isBlank() || owners[a.kind] != name) drop(a.kind)
+        owners[a.kind] = name
         creds[a.kind] = a.credentials
-        names[a.kind] = a.nickname.ifBlank { panName(a.kind) }
+        names[a.kind] = name
         secure?.set(CRED + a.kind.name, a.credentials)
-        local?.set(NAME + a.kind.name, names[a.kind]!!)
+        local?.set(NAME + a.kind.name, name)
+    }
+
+
+    private fun drop(k: PanKind) {
+        saveAllowed.remove(k)
+        local?.remove(SAVE_OK + k.name)
+        PanFolders.forget(k)
+        val own = PanPlace(k, null).site
+        TvBoxDetails.forget { it.sub == PAN_SUB && it.site == own }
+        turns[k] = (turns[k] ?: 0) + 1
     }
 
 
@@ -195,9 +221,12 @@ object PanAccounts {
         local?.remove(NAME + k.name)
     }
 
+
     fun signOut(k: PanKind) {
         creds.remove(k)
         names.remove(k)
+        owners.remove(k)
+        drop(k)
         local?.remove(NAME + k.name)
         scope?.launch { runCatching { secure?.remove(CRED + k.name) } }
     }
@@ -210,6 +239,8 @@ object PanAccounts {
         httpForTest = null
         creds.clear()
         names.clear()
+        owners.clear()
+        turns.clear()
         saveAllowed.clear()
         drives.clear()
     }
@@ -224,6 +255,13 @@ object PanFolders {
     private fun key(site: String, folder: String) = "$site|$folder"
 
     fun cached(site: String, folder: String): List<PanFile>? = files[key(site, folder)]
+
+
+    internal fun forget(k: PanKind) {
+        val own = PanPlace(k, null).site + "|"
+        files.keys.removeAll { it.startsWith(own) }
+        titles.keys.removeAll { it.startsWith(own) }
+    }
 
     internal suspend fun load(place: PanPlace, folder: String): List<PanFile> {
         cached(place.site, folder)?.let { return it }
@@ -569,11 +607,12 @@ fun TvBoxPanFolder(ref: TvBoxRef, today: Today) {
         DesktopPage { StateView("tvbox-pan-bad", "摊手", "无法识别此网盘地址", null) }
         return
     }
-    var files by remember(ref.site, ref.vod) { mutableStateOf(PanFolders.cached(ref.site, ref.vod)) }
+    val turn = PanAccounts.turn(place)
+    var files by remember(ref.site, ref.vod, turn) { mutableStateOf(PanFolders.cached(ref.site, ref.vod)) }
     var error by remember(ref.site, ref.vod) { mutableStateOf<String?>(null) }
     var attempt by remember(ref.site, ref.vod) { mutableIntStateOf(0) }
     var confirm by remember(ref.site, ref.vod) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(ref.site, ref.vod, attempt) {
+    LaunchedEffect(ref.site, ref.vod, attempt, turn) {
         if (files != null) return@LaunchedEffect
         error = null
         files = try {

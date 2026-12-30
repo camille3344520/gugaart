@@ -181,14 +181,21 @@ internal fun rememberSubtitleReach(play: PlaySession, snap: PlayerSnapshot): Sub
     val codec = subtitleCodec(snap, engine?.tracks?.collectAsState()?.value)
     val upright = if (mpv && play.platform.pictureInPicture?.active != true) uprightSubtitleScale(box.width, box.height, codec) else 1.0
     val lift = if (engine?.id == EngineId.Vlc) 0.0 else PlayerSubtitleLift.of(play)
-    val picture by play.prefs.state.collectAsState()
+    val shape = rememberShownShape(play)
     return SubtitleReach.of(
         subtitleReach(prefs.subStyle.position.marginY, lift, prefs.subStyle.scale, upright, mpv),
-        if (!mpv) false else codec?.let { codecName(it) in PLAIN_SUBTITLES },
+        subtitlesInWindow(engine?.id, codec?.let { codecName(it) in PLAIN_SUBTITLES }, shape),
         if (box.width > 0 && box.height > 0) box.width.toDouble() / box.height else 0.0,
-        pictureRatio(snap.videoSize, defaultVideoStream(snap.resolved?.mediaSource?.mediaStreams)), picture.aspect,
+        pictureRatio(snap.videoSize, defaultVideoStream(snap.resolved?.mediaSource?.mediaStreams)), shape,
     )
 }
+
+
+
+
+
+internal fun subtitlesInWindow(engine: EngineId?, plain: Boolean?, shape: AspectMode): Boolean? =
+    if (engine == EngineId.Mpv) plain else engine == EngineId.Exoplayer && shape == AspectMode.Cover
 
 
 fun subtitleReach(user: Double?, lift: Double, scale: Double, upright: Double, mpv: Boolean): Double {

@@ -47,6 +47,7 @@ import com.gugaart.ui.screens.login.rememberSavedList
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.tv.TvFocusKind
 import com.gugaart.ui.tv.TvPageHeader
+import com.gugaart.ui.tv.TvScrollColumn
 import com.gugaart.ui.tv.TvSpec
 import com.gugaart.ui.tv.detail.TvBlockFocus
 import com.gugaart.ui.tv.detail.TvDir
@@ -179,8 +180,16 @@ fun TvLogin(today: Today) {
             }
         }
     }
+
+    val subs = remember { com.gugaart.ui.tvbox.TvBoxTvSubsState() }
+    var typing by remember { mutableStateOf<String?>(null) }
     groups.edge = { from, dir ->
         when {
+
+            model.step == LoginStep.List && from == "servers" && dir == TvDir.Left && subs.open -> {
+                subs.close()
+                TvGroups.STAY
+            }
             model.step == LoginStep.List -> tvServersEdge(from, dir, groups::has)
             TvKeyboard.moveVertical(groups, g.focus, from, dir) -> TvGroups.STAY
 
@@ -206,10 +215,11 @@ fun TvLogin(today: Today) {
                 groups.remove("srv-ops")
             } else if (model.step == LoginStep.List) {
                 val list = servers.orEmpty()
-                val tvboxKeys = if (com.gugaart.tvbox.TvBoxFeature.enabled) com.gugaart.ui.tvbox.TvBoxHub.subs.indices.map { "tvbox-sub-$it" } + "tvbox-add" else emptyList()
+                val tvboxKeys = if (com.gugaart.tvbox.TvBoxFeature.enabled) com.gugaart.ui.tvbox.tvboxSubKeys(com.gugaart.ui.tvbox.TvBoxHub.subs, subs) else emptyList()
                 TvGroup("servers", list.map { "server-${it.id}" } + "server-add" + tvboxKeys, horizontal = false)
                 Row(Modifier.fillMaxSize().padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 30.dp)) {
-                    Column(Modifier.width(TvLoginSpec.LIST_W)) {
+
+                    TvScrollColumn(Modifier.width(TvLoginSpec.LIST_W)) {
 
                         if (com.gugaart.ui.wide.LocalWideNav.current.sessionExpired && session == null) {
                             Row(Modifier.padding(bottom = 14.dp).testTag("tv-login-expired"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -240,13 +250,12 @@ fun TvLogin(today: Today) {
                             val marked = groups.currentGroup == "srv-ops" && groups.current?.let { groups.groupOf(it) } == "srv-ops" && (side ?: list.first().id) == s.id
                             TvServerRow("server-${s.id}", s.remark?.takeIf { it.isNotBlank() } ?: s.name, note, number = if (i < 9) "0${i + 1}" else "${i + 1}", default = i == 0, marked = marked) { model.enter(s) }
                         }
-                        TvServerRow("server-add", if (saved == SavedList.None) "Emby 服务器" else "添加服务器", "地址、账号、密码", icon = GuguIcon.Plus, default = list.isEmpty(), small = saved != SavedList.None) { model.openAdd() }
+                        TvServerRow("server-add", "添加服务器", if (saved == SavedList.None) "Emby 或 Jellyfin · 地址、账号、密码" else "地址、账号、密码", icon = GuguIcon.Plus, default = list.isEmpty(), small = saved != SavedList.None) { model.openAdd() }
                         model.error?.let { BasicText(it, Modifier.padding(top = 24.dp), style = Guga.song(26.sp, color = colors.seal), maxLines = 2) }
 
                         if (com.gugaart.tvbox.TvBoxFeature.enabled) {
                             if (saved != SavedList.None || com.gugaart.ui.tvbox.TvBoxHub.subs.isNotEmpty()) Spacer(Modifier.height(30.dp))
-                            var typing by remember { mutableStateOf(false) }
-                            com.gugaart.ui.tvbox.TvBoxTvSubs(typing, { typing = it }, big = true, onEnter = {})
+                            com.gugaart.ui.tvbox.TvBoxTvSubs(subs, typing, { typing = it }, big = true, onEnter = {})
                         }
                     }
                     Spacer(Modifier.width(TvLoginSpec.SIDE_GAP))

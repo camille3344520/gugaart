@@ -199,6 +199,7 @@ fun main(args: Array<String>) {
                 androidx.compose.runtime.CompositionLocalProvider(
                     com.gugaart.ui.data.LocalFontImport provides fontImportHost(dataDir),
                     com.gugaart.ui.backup.LocalBackupFiles provides backupFileHost(),
+                    com.gugaart.ui.desktop.LocalFileDrop provides ::fileDrop,
                 ) {
                     (drive?.wrap ?: { it() }) { (probe?.wrap ?: { it() })(content) }
                 }
@@ -251,7 +252,11 @@ internal fun desktopDeps(
 
     com.gugaart.ui.search.SearchIndexStore.disk = FileBlobCache(File(dataDir, "cache/search-index"), maxEntries = com.gugaart.ui.search.SearchIndexStore.DISK_MAX_ENTRIES, maxBytes = com.gugaart.ui.search.SearchIndexStore.DISK_MAX_BYTES)
 
+    com.gugaart.ui.screens.home.HomeStore.disk = FileBlobCache(File(dataDir, "cache/home"), maxEntries = com.gugaart.ui.screens.home.HomeStore.DISK_MAX_ENTRIES, maxBytes = com.gugaart.ui.screens.home.HomeStore.DISK_MAX_BYTES)
+
     com.gugaart.ui.search.SearchIndexStore.perf = { println("GuguPlayer [perf] $it") }
+
+    com.gugaart.ui.data.ExtraStore.install(com.gugaart.ui.data.extraPlaceOf(File(dataDir, "extras/data.json")))
     return PlatformDeps(
         uiMode = uiMode,
         identity = ClientInfo(device = if (computer != null) "Windows · $computer" else "Windows PC", deviceId = deviceId, version = BuildInfo.APP_VERSION),
@@ -261,6 +266,8 @@ internal fun desktopDeps(
         appVersion = BuildInfo.APP_VERSION,
         platformLabel = "${System.getProperty("os.name")} ${System.getProperty("os.version")} · JVM ${System.getProperty("java.version")}",
         debug = debug ?: DebugOptions.None,
+
+        transport = com.gugaart.ui.servers.serverTransport(debug?.defaultSecrets?.tmdbBaseUrl),
         windowControls = controls,
         glassBackendOverride = backend,
         copyText = { text -> Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) },

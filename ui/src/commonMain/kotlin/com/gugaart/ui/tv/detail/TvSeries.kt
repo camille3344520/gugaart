@@ -1,8 +1,8 @@
 package com.gugaart.ui.tv.detail
 
+import com.gugaart.ui.data.loadSimilar
 import com.gugaart.ui.wide.LocalUnderPlayer
 import com.gugaart.ui.wide.arrives
-import com.gugaart.ui.data.spoilerSafe
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -51,7 +51,6 @@ import com.gugaart.ui.data.Rules
 import com.gugaart.ui.data.Season
 import com.gugaart.ui.data.Title
 import com.gugaart.ui.data.rememberLoad
-import com.gugaart.ui.data.titleOf
 import com.gugaart.ui.mascot.EditorNote
 import com.gugaart.ui.mascot.LineFacts
 import com.gugaart.ui.mascot.LocalHour
@@ -65,7 +64,6 @@ import com.gugaart.ui.screens.LocalPreset
 import com.gugaart.ui.screens.detail.SeriesHead
 import com.gugaart.ui.screens.detail.initialSeason
 import com.gugaart.ui.screens.detail.seasonMarkCopy
-import com.gugaart.ui.screens.detail.loadEpisodes
 import com.gugaart.ui.screens.detail.loadSeriesHead
 import com.gugaart.ui.screens.detail.pagesOf
 import com.gugaart.ui.screens.detail.rememberItemStills
@@ -76,29 +74,15 @@ import com.gugaart.ui.screens.play
 import com.gugaart.ui.screens.toggleFavorite
 import com.gugaart.ui.screens.togglePlayed
 import com.gugaart.ui.theme.Guga
+import com.gugaart.ui.tv.TvErrorView
 import com.gugaart.ui.tv.TvFocusSpec
 import com.gugaart.ui.tv.TvLongPressMenu
 import com.gugaart.ui.tv.TvPage
 import com.gugaart.ui.tv.TvSpec
 import com.gugugaga.app.data.rememberImage
 import com.gugugaga.app.ui.LocalGraph
-import com.gugugaga.core.EmbyClient
-import com.gugugaga.core.ItemsRequestOptions
 import com.gugugaga.ds.focus.LocalBackDispatcher
 import com.gugugaga.ds.icons.GuguIcon
-import kotlinx.coroutines.CancellationException
-
-
-private val SIMILAR_FIELDS = ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio", "Genres", "Overview", "ProductionYear", "CommunityRating"))
-
-
-suspend fun loadSimilar(client: EmbyClient, id: String): List<Title> = try {
-    client.getSimilar(id, limit = 12, o = SIMILAR_FIELDS).items.map { client.titleOf(it) }.filter { it.id != id }
-} catch (e: CancellationException) {
-    throw e
-} catch (_: Exception) {
-    emptyList()
-}
 
 
 fun tvDay(iso: String?): String? {
@@ -198,8 +182,8 @@ fun TvSeries(head: SeriesHead, today: Today) {
 
     var markSeason by remember { mutableStateOf(preset.state == "markseason") }
     val spoiler = com.gugaart.ui.data.rememberSpoilerGuard()
-    val slice = rememberLoad("tv-episodes", series.id, season?.id, page, spoiler) { loadEpisodes(it, series.id, season?.id, page).spoilerSafe(spoiler) }
-    val pages = pagesOf(slice.value)
+    val slice = com.gugaart.ui.screens.detail.rememberEpisodes("tv-episodes", series.id, season?.id, page, spoiler)
+    val pages = pagesOf(slice.tally)
     val similar = rememberLoad("tv-similar", series.id) { loadSimilar(it, series.id) }
     val stills = rememberItemStills(series.id)
     val hasStills = showStills(stills)
@@ -207,9 +191,9 @@ fun TvSeries(head: SeriesHead, today: Today) {
     val hasExtras = extras.isNotEmpty()
     val fav = chrome.isFavorite(series)
     val up = head.upNext
-    val episodes = slice.value?.episodes.orEmpty()
+    val episodes = slice.shown?.episodes.orEmpty()
 
-    val total = seriesTotal(series, head.seasons.size, slice.value?.total)
+    val total = seriesTotal(series, head.seasons.size, slice.tally?.total)
 
 
     val cur = groups.current
@@ -376,7 +360,7 @@ fun TvSeries(head: SeriesHead, today: Today) {
                         if (pages.isNotEmpty()) {
                             Spacer(Modifier.height(20.dp))
                             TvChipRow(G.PAGES, pages.map { "page-${it.index}" }, default = "page-$page", trailing = {
-                                BasicText("每页 50 集 · 共 ${slice.value?.total ?: 0} 集", Modifier.padding(start = 16.dp), style = Guga.song(22.sp, color = colors.dim), maxLines = 1)
+                                BasicText("每页 50 集 · 共 ${slice.tally?.total ?: 0} 集", Modifier.padding(start = 16.dp), style = Guga.song(22.sp, color = colors.dim), maxLines = 1)
                             }) { i, key ->
                                 TvChip(key, pages[i].label.replace("–", " – "), pages[i].index == page, { groups.enter(G.EPS, graph.focus) }, numeral = true)
                             }
@@ -387,15 +371,20 @@ fun TvSeries(head: SeriesHead, today: Today) {
                         }
 
                         val currentKey = up?.let { "ep-${it.id}" }
+                        TvAfterRetry(G.EPS, "tv-eps-error-action", ready = slice.shown != null, otherwise = G.SEASONS)
+
+                        LaunchedEffect(slice.failed != null) {
+                            if (slice.failed != null && graph.focus.lastFocusedKey?.startsWith("ep-") == true) groups.enterWhenReady(G.EPS, graph.focus)
+                        }
                         when {
-                            slice.value == null && slice.error != null -> ErrorView(slice.error!!, slice::retry, Modifier.padding(start = TvSpec.LEFT).height(320.dp))
-                            slice.value == null -> Row(Modifier.padding(start = TvSpec.LEFT).height(320.dp), horizontalArrangement = Arrangement.spacedBy(TvDetailSpec.CARD_GAP)) {
+                            slice.failed != null -> TvErrorView("tv-eps-error", slice.failed!!, slice::retry, Modifier.height(320.dp), group = G.EPS)
+                            slice.shown == null -> Row(Modifier.padding(start = TvSpec.LEFT).height(320.dp), horizontalArrangement = Arrangement.spacedBy(TvDetailSpec.CARD_GAP)) {
                                 repeat(5) { Skeleton(Modifier.width(TvSpec.EPISODE_W).height(TvDetailSpec.EP_H)) }
                             }
                             episodes.isEmpty() -> {
                                 groups.remove(G.EPS)
                                 BasicText(
-                                    if ((slice.value?.total ?: 0) > 0) "分集未加载" else "暂无分集",
+                                    if ((slice.shown?.total ?: 0) > 0) "分集未加载" else "暂无分集",
                                     Modifier.padding(start = TvSpec.LEFT).height(320.dp),
                                     style = Guga.song(26.sp, color = colors.dim),
                                 )

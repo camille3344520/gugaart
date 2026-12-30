@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -282,11 +283,11 @@ fun CoverFlow(
                 drawRect(Brush.radialGradient(listOf(colors.spot.copy(alpha = 0.20f), Color.Transparent), center, size.minDimension * 0.62f))
             },
         )
-        val boxSize = remember(widthPx, cardH, density) { IntSize(widthPx.roundToInt(), with(density) { cardH.roundToPx() }) }
+        val boxSize = rememberCoverBox(cardWidth)
         val centerSlot by remember(state) { derivedStateOf { state.position.roundToInt() } }
         val lo = (centerSlot - 2).coerceAtLeast(0)
         val hi = (centerSlot + 2).coerceAtMost(n - 1)
-        for (i in lo..hi) {
+        CompositionLocalProvider(LocalPictureTurn provides FirstPicture) { for (i in lo..hi) {
 
             key(i, posters.getOrNull(i)) {
                 val center = i == state.settled
@@ -331,7 +332,7 @@ fun CoverFlow(
                     }
                 }
             }
-        }
+        } }
 
         if (TvFlipProbe.prefetch) {
             val loader = com.gugugaga.app.ui.LocalGraph.current.images
@@ -347,6 +348,21 @@ fun CoverFlow(
 
         if (swipe && insetPx > 0f) Box(Modifier.matchParentSize().padding(top = touchInsetTop).pointerInput(n) { gesture(insetPx) })
     }
+}
+
+
+@Composable
+fun rememberCoverPoster(url: String?, cardWidth: Dp): ImageBitmap? {
+    val box = rememberCoverBox(cardWidth)
+    val want = remember(url, box) { url?.let { com.gugaart.ui.data.ImageSizing.sized(it, box.width, box.height) } }
+    return com.gugugaga.app.data.rememberImage(want, keepPrevious = true, priority = com.gugugaga.app.data.ImagePriority.FirstScreen)
+}
+
+
+@Composable
+fun rememberCoverBox(cardWidth: Dp): IntSize {
+    val density = LocalDensity.current
+    return remember(cardWidth, density) { with(density) { IntSize(cardWidth.toPx().roundToInt(), (cardWidth * 1.5f).roundToPx()) } }
 }
 
 

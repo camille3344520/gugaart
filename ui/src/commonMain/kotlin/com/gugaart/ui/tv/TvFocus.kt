@@ -66,7 +66,9 @@ import com.gugaart.ui.wide.LocalWideNav
 import com.gugugaga.ds.focus.LocalBackDispatcher
 import com.gugugaga.ds.focus.LocalFocusRegistry
 import com.gugugaga.ds.focus.LocalFocusZone
+import com.gugugaga.ds.focus.ZoneRestore
 import com.gugugaga.ds.focus.focusKey
+import com.gugugaga.ds.focus.focusZone
 import com.gugugaga.ds.focus.fullFocusKey
 import com.gugugaga.ds.focus.routeDefault
 import com.gugugaga.ds.icons.GuguIcon
@@ -175,11 +177,12 @@ fun TvScrollColumn(modifier: Modifier = Modifier, state: ScrollState = rememberS
 
 
 
+
 private fun Modifier.tvScroll(state: ScrollState): Modifier = this
     .layout { measurable, c ->
         val room = TvFocusSpec.CORNER_ROOM.roundToPx()
-        val p = measurable.measure(c.offset(vertical = room * 2))
-        layout(p.width, (p.height - room * 2).coerceAtLeast(0)) { p.place(0, -room) }
+        val p = measurable.measure(c.offset(horizontal = room * 2, vertical = room * 2))
+        layout((p.width - room * 2).coerceAtLeast(0), (p.height - room * 2).coerceAtLeast(0)) { p.place(-room, -room) }
     }
     .drawWithContent {
         val room = TvFocusSpec.CORNER_ROOM.toPx()
@@ -191,7 +194,7 @@ private fun Modifier.tvScroll(state: ScrollState): Modifier = this
         bottom?.let { fadedStrip(gone = it, whole = it - fade) }
     }
     .verticalScroll(state)
-    .padding(vertical = TvFocusSpec.CORNER_ROOM)
+    .padding(TvFocusSpec.CORNER_ROOM)
 
 
 private fun ContentDrawScope.fadedStrip(gone: Float, whole: Float) {
@@ -499,6 +502,13 @@ fun TvMenuKey(enabled: Boolean = true, onMenu: () -> Boolean) {
         onDispose { if (tv.onMenu === h) tv.onMenu = null }
     }
 }
+
+
+
+
+
+internal fun Modifier.tvTrap(id: String, active: () -> Boolean): Modifier =
+    focusZone(id, ZoneRestore.Nearest, trap = true, trapActive = { com.gugaart.ui.lock.AppLock.task == null && active() })
 
 
 @Composable

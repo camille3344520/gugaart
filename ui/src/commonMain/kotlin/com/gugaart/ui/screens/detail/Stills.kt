@@ -82,7 +82,10 @@ import kotlin.math.roundToInt
 fun rememberItemStills(id: String): List<Still> {
     val load = rememberLoad("stills", id) { it.getItemShared(id) }
     val item = load.value ?: return emptyList()
-    return com.gugugaga.app.ui.rememberStills(item)
+
+    val client = com.gugaart.ui.data.LocalBrowseServer.current?.client ?: com.gugugaga.app.ui.LocalGraph.current.session.session.value?.client
+    val secret = com.gugaart.ui.data.Privacy.hides(client, item.id, item.seriesId) != false
+    return com.gugugaga.app.ui.rememberStills(if (secret) remember(item) { item.copy(providerIds = emptyMap()) } else item)
 }
 
 

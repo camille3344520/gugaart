@@ -9,7 +9,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +50,8 @@ fun CastPanelBody(play: PlaySession) {
     val p = Guga.player
     val scope = rememberCoroutineScope()
     val session by g.session.session.collectAsState()
+
+    val from = { play.remote?.client ?: session?.client }
     LaunchedEffect(Unit) { if (Cast.active == null && Cast.devices.isEmpty()) Cast.search() }
     Column(Modifier.fillMaxSize().panelScroll().testTag("panel-cast")) {
         PanelHeader(com.gugaart.ui.player.PlayerPanel.Cast)
@@ -68,12 +73,23 @@ fun CastPanelBody(play: PlaySession) {
             PanelLink("停止投屏并在本设备继续播放") { Cast.stop(g.scope, play, resume = true) }
             PanelLink("停止投屏") { Cast.stop(g.scope, play, resume = false) }
         } else {
+
+            var asked by remember { mutableStateOf<CastDevice?>(null) }
             PanelSection(if (Cast.searching) "正在搜索电视…" else "同一网络中的电视")
             for (d in Cast.devices) {
                 PanelOption(d.name, false, {
-                    val client = session?.client ?: return@PanelOption
-                    Cast.start(g.scope, play, client, d)
+                    val client = from() ?: return@PanelOption
+                    if (com.gugaart.ui.player.PrivatePlay.covers(play.controller.value)) asked = d else Cast.start(g.scope, play, client, d)
                 }, note = d.model)
+
+                if (asked == d) {
+                    PanelSection("在「${d.name}」上播放私密内容？")
+                    PanelLink("投屏") {
+                        asked = null
+                        from()?.let { Cast.start(g.scope, play, it, d) }
+                    }
+                    PanelLink("取消") { asked = null }
+                }
             }
             if (!Cast.searching) PanelLink("重新搜索") { scope.launch { Cast.search() } }
         }

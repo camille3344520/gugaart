@@ -46,7 +46,7 @@ const val DOWNLOADS_TAB = "downloads"
 
 fun downloadRowLine(r: DownloadRow): String {
     val e = r.entry
-    val kind = e.episodeLine ?: "电影"
+    val kind = if (e.private) null else e.episodeLine ?: "电影"
     val size = when {
         e.status == DlStatus.Done -> sizeLabel(maxOf(e.total, e.done))
         e.total > 0 && e.done > 0 -> "${sizeLabel(e.done)} / ${sizeLabel(e.total)}"
@@ -58,8 +58,8 @@ fun downloadRowLine(r: DownloadRow): String {
 
 
 @Composable
-private fun thumbOf(ui: DownloadUi, r: DownloadRow): String? = remember(r.entry.key, r.entry.itemJson.length) {
-    Downloads.storedItem(r.entry)?.let { item ->
+private fun thumbOf(ui: DownloadUi, r: DownloadRow): String? = remember(r.entry.key, r.entry.itemJson.length, r.entry.private) {
+    if (r.entry.private) null else Downloads.storedItem(r.entry)?.let { item ->
         val t = ui.session.client.titleOf(item)
         t.art.still ?: t.art.thumb ?: t.art.backdrop ?: t.art.poster
     }
@@ -92,13 +92,13 @@ fun DownloadsScreen() {
                     val press = rememberPressState()
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 86.dp).pressGraphics(press)
-                            .pressable(press, label = r.entry.displayName, onLongClick = { DownloadSheet.remove(r) }) { open(g, r) }
+                            .pressable(press, label = r.entry.shownName, onLongClick = { DownloadSheet.remove(r) }) { open(g, r) }
                             .padding(vertical = 12.dp).testTag("download-row"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Thumb(thumbOf(ui, r), Rules.monogram(r.entry.displayName, person = false), 104.dp, progress = if (r.entry.status == DlStatus.Done) 0f else r.entry.fraction)
+                        Thumb(thumbOf(ui, r), Rules.monogram(r.entry.shownName, person = false), 104.dp, progress = if (r.entry.status == DlStatus.Done) 0f else r.entry.fraction)
                         Column(Modifier.weight(1f).padding(start = 14.dp, end = 10.dp)) {
-                            BasicText(r.entry.displayName, style = Guga.song(type.row, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            BasicText(r.entry.shownName, style = Guga.song(type.row, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                             BasicText(downloadRowLine(r), Modifier.padding(top = 5.dp), style = Guga.song(type.caption, color = colors.dim), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         val done = r.entry.status == DlStatus.Done
@@ -116,7 +116,7 @@ fun DownloadsScreen() {
 @Composable
 fun DownloadsShelf(modifier: Modifier = Modifier) {
     val ui = rememberDownloads() ?: return
-    val done = ui.mine.filter { it.entry.status == DlStatus.Done }
+    val done = ui.mine.filter { it.entry.status == DlStatus.Done && !it.entry.private }
     if (done.isEmpty()) return
     val g = LocalGraph.current
     val dimens = Guga.dimens

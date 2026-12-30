@@ -39,12 +39,12 @@ fun tvboxRailLabel(key: String, label: String): String = when (key) {
 
 
 @Composable
-internal fun TvLineRow(key: String, number: String, name: String, note: String?, default: Boolean = false, dim: Boolean = false, spotNote: Boolean = false, onClick: () -> Unit) {
+internal fun TvLineRow(key: String, number: String, name: String, note: String?, default: Boolean = false, dim: Boolean = false, spotNote: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val colors = Guga.colors
 
     val groups = com.gugaart.ui.tv.detail.LocalTvGroups.current
 
-    TvFocusable(onClick = onClick, modifier = Modifier.fillMaxWidth().then(Modifier.tvMember(groups, key)), kind = TvFocusKind.Row, key = key, default = default, label = name) { focused ->
+    TvFocusable(onClick = onClick, modifier = Modifier.fillMaxWidth().then(Modifier.tvMember(groups, key)), kind = TvFocusKind.Row, key = key, default = default, label = name, onLongClick = onLongClick) { focused ->
         val ink = if (focused) colors.onInk else if (dim) colors.faint else colors.ink
         Row(
             Modifier.fillMaxWidth().heightIn(min = 84.dp).drawBehind { if (!focused) drawLine(colors.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }.padding(horizontal = 20.dp),

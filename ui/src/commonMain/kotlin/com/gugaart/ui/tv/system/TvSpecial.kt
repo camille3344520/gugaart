@@ -37,6 +37,7 @@ import com.gugaart.ui.screens.me.Specials
 import com.gugaart.ui.screens.me.specialHead
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.tv.TvFocusKind
+import com.gugaart.ui.tv.TvModal
 import com.gugaart.ui.tv.detail.TvBlockFocus
 import com.gugaart.ui.tv.detail.TvDir
 import com.gugaart.ui.tv.detail.TvGroup
@@ -52,6 +53,7 @@ import com.gugugaga.ds.focus.LocalBackDispatcher
 
 @Composable
 fun TvSpecialSlip(news: SpecialNews) {
+    TvModal()
     val g = LocalGraph.current
     val colors = Guga.colors
     val back = LocalBackDispatcher.current

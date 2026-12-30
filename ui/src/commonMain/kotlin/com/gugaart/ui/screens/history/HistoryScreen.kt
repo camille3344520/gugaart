@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gugaart.ui.components.ErrorView
 import com.gugaart.ui.components.LoadingView
+import com.gugaart.ui.components.PictureLine
 import com.gugaart.ui.components.Rule
 import com.gugaart.ui.components.Skeleton
 import com.gugaart.ui.components.StateView
@@ -33,6 +34,8 @@ import com.gugaart.ui.components.Thumb
 import com.gugaart.ui.data.Kind
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.data.Title
+import com.gugaart.ui.data.publicOnly
+import com.gugaart.ui.data.roomFor
 import com.gugaart.ui.data.rememberLoad
 import com.gugaart.ui.data.titleOf
 import com.gugaart.ui.screens.GroupLabel
@@ -42,6 +45,7 @@ import com.gugaart.ui.screens.TabsRow
 import com.gugaart.ui.screens.TitlePage
 import com.gugaart.ui.screens.open
 import com.gugaart.ui.screens.pageStateOf
+import com.gugaart.ui.screens.rememberPresetScroll
 import com.gugaart.ui.theme.Guga
 import com.gugugaga.app.history.HistoryGroupId
 import com.gugugaga.app.history.historyGroupFor
@@ -58,7 +62,9 @@ import com.gugugaga.ds.physics.rememberPressState
 
 
 @Immutable
-data class HistoryEntry(val title: Title, val playedMs: Long)
+data class HistoryEntry(val title: Title, val playedMs: Long) : com.gugaart.ui.data.HoldsTitles {
+    override fun without(hidden: (Title) -> Boolean): HistoryEntry? = takeIf { !hidden(title) }
+}
 
 
 enum class HistoryFilter(val id: String, val label: String) {
@@ -81,8 +87,8 @@ private val FIELDS = ItemsRequestOptions(fields = listOf("PrimaryImageAspectRati
 
 
 suspend fun loadHistory(client: EmbyClient): List<HistoryEntry> {
-    val resume = client.getResume(limit = 40, o = FIELDS).items
-    val played = client.getPlayedHistory(0, 60, FIELDS).items
+    val resume = client.publicOnly(client.getResume(limit = client.roomFor(40, 100), o = FIELDS).items).take(40)
+    val played = client.publicOnly(client.getPlayedHistory(0, client.roomFor(60, 200), FIELDS).items).take(60)
     return mergeHistory(resume, played).map { HistoryEntry(client.titleOf(it), lastPlayedMs(it)) }
 }
 
@@ -120,7 +126,8 @@ fun HistoryScreen() {
     val preset = pageStateOf(LocalPageState.current, "tab")
     var filter by remember { mutableStateOf(HistoryFilter.of(preset)) }
     val all = load.value
-    TitlePage("记录 · HISTORY", "记录", onBack = { graph.nav.backOrHome() }, barTitle = "记录", tag = "history-page") {
+    val scroll = rememberPresetScroll()
+    TitlePage("记录 · HISTORY", "记录", onBack = { graph.nav.backOrHome() }, barTitle = "记录", scroll = scroll, tag = "history-page") {
         TabsRow(HistoryFilter.entries.map { f -> PageTab(f.id, f.label, all?.count { f.accepts(it.title) }) }, filter.id, { filter = HistoryFilter.of(it) })
         Column(Modifier.padding(horizontal = dimens.margin)) {
             when {
@@ -142,7 +149,7 @@ fun HistoryScreen() {
                     groupEntries(shown, now) { com.gugugaga.app.platform.localUtcOffsetMs(it) }.forEachIndexed { i, (group, list) ->
                         GroupLabel(group.label, first = i == 0)
                         for (e in list) {
-                            HistoryRow(e.title) { graph.open(e.title.id) }
+                            PictureLine(scroll) { HistoryRow(e.title) { graph.open(e.title.id) } }
                             Rule()
                         }
                     }

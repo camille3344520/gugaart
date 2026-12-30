@@ -50,7 +50,6 @@ import com.gugaart.ui.data.Framing
 import com.gugaart.ui.data.Kind
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.data.Title
-import com.gugaart.ui.data.titleOf
 import com.gugaart.ui.desktop.DesktopContextMenu
 import com.gugaart.ui.mascot.EditorNote
 import com.gugaart.ui.mascot.LocalHour
@@ -93,10 +92,8 @@ data class PickOption(val name: String, val note: String, val index: Int = -1, v
 fun versionOption(r: SourceRowText): PickOption = PickOption(r.title, r.spec, source = r)
 
 
-fun audioOption(s: MediaStream): PickOption = com.gugaart.ui.data.trackName(s).let { n -> PickOption(n.text, n.tags.joinToString(" · "), s.index) }
-
-
-fun subtitleOption(s: MediaStream): PickOption = com.gugaart.ui.data.trackName(s).let { n -> PickOption(n.text, n.tags.joinToString(" · "), s.index) }
+fun trackOptions(streams: List<MediaStream>): List<PickOption> =
+    com.gugaart.ui.data.trackNames(streams).mapIndexed { i, n -> PickOption(n.text, n.tags.joinToString(" · "), streams[i].index) }
 
 
 
@@ -403,15 +400,7 @@ private fun StreamTable(streams: List<MediaStream>) {
 @Composable
 private fun SeeAlso(of: Title) {
     val graph = LocalGraph.current
-    val similar = com.gugaart.ui.data.rememberLoad("see-also", of.id) { c ->
-        try {
-            c.getSimilar(of.id, limit = 12).items.map { c.titleOf(it) }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
+    val similar = com.gugaart.ui.data.rememberLoad("see-also", of.id) { com.gugaart.ui.data.loadSimilar(it, of.id) }
     val list = similar.value.orEmpty().sortedByDescending { it.rating?.toDoubleOrNull() ?: 0.0 }.take(4)
     if (list.isEmpty()) return
     DSec("同题材")

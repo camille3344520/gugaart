@@ -79,6 +79,7 @@ import com.gugaart.ui.tv.TvFocusable
 import com.gugaart.ui.tv.TvGridTail
 import com.gugaart.ui.tv.TvLongPressMenu
 import com.gugaart.ui.tv.TvMenuAction
+import com.gugaart.ui.tv.TvMenuKey
 import com.gugaart.ui.tv.TvPageHeader
 import com.gugaart.ui.tv.TvRow
 import com.gugaart.ui.tv.TvRowState
@@ -194,7 +195,7 @@ private sealed interface WallView {
     }
 
 
-    data class Notice(val tag: String, val title: String, val line: String?, val retry: (() -> Unit)? = null, val other: String? = null, val onOther: () -> Unit = {}) : WallView
+    data class Notice(val tag: String, val title: String, val line: String?, val retry: (() -> Unit)? = null, val other: String? = null, val onOther: () -> Unit = {}, val action: String = "重试") : WallView
 
     data object Wall : WallView
 }
@@ -282,7 +283,12 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
     val region = TvBoxRegionPick.now.let { if (turned && !TvBoxRegionPick.chosen) it.other else it }
     val cats = remember(h, split, region) { h?.categories.orEmpty().let { if (split) tvboxShelves(it, region) else it } }
 
-    val want = if (split && trail.isEmpty) TvBoxRegionShelf.key(tid, region) else tid
+    val picks = rememberTvBoxFilterPicks()
+    val filters = remember(h, tid, trail.isEmpty) { if (trail.isEmpty) tvboxFilterGroups(h?.filters?.get(tid)) else emptyList() }
+    val choice = tvboxFilterChoice(filters, picks[siteKey, tid])
+    val chosen = tvboxFilterCount(filters, choice)
+
+    val want = if (trail.isEmpty) TvBoxRegionShelf.key(tid, region.takeIf { split && !tvboxOwnArea(filters, choice) }, choice) else tid
     LaunchedEffect(cat, want, h != null) { if (siteKey.isNotEmpty() && (h != null || !trail.isEmpty)) cat.open(want) }
 
     val homeSeen = remember(siteKey) { arrayOfNulls<TvHome>(1) }
@@ -291,7 +297,8 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
         homeSeen[0] = h
     }
     LaunchedEffect(cat.shelf, cat.tid) {
-        if (split && !TvBoxRegionPick.chosen && !turned && cat.shelf == TvBoxShelf.Empty && cat.siftedOut && cat.tid == want && atRoot(want, h, cats)) turned = true
+
+        if (split && chosen == 0 && !TvBoxRegionPick.chosen && !turned && cat.shelf == TvBoxShelf.Empty && cat.siftedOut && cat.tid == want && atRoot(want, h, cats)) turned = true
     }
 
     val firstHome = if (h != null && h.list.isEmpty()) cats.firstOrNull()?.id else null
@@ -322,6 +329,20 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
     val switchable = runnable.count { !tvboxSiteNote(it.name) } > 1
     val category = trail.names.lastOrNull() ?: h?.categories?.firstOrNull { it.id == tid }?.name ?: if (tid.isEmpty()) "推荐" else "此分类"
     var sitesOpen by remember { mutableStateOf(false) }
+    var filtersOpen by remember { mutableStateOf(false) }
+
+    val filterSeat = remember(h) { h?.categories.orEmpty().any { tvboxFilterGroups(h?.filters?.get(it.id)).isNotEmpty() } }
+    val chips = rememberLazyListState()
+    val lit = rememberTvLitChip(chips)
+
+    fun toFilter() {
+        if (g.focus.isAttached(TV_FILTER_KEY)) back(g, scope, TV_FILTER_KEY) else lit.go((if (switchable) 1 else 0) + (if (split) 1 else 0), TV_FILTER_KEY)
+    }
+
+    fun clearFromWall() {
+        if (!g.focus.request(TV_FILTER_KEY)) toFilter()
+        picks.set(siteKey, tid, emptyMap())
+    }
     val fact: WallView = when {
         config == null -> if (state is TvBoxState.Failed) WallView.Notice("tvbox-tv-failed", "订阅加载失败", state.reason, { TvBoxHub.load(sub.id, force = true) }, "切换订阅", { TvServerPanel.show() }) else WallView.Waiting("正在加载", "订阅")
         want.isEmpty() || firstRoot || h == null && trail.isEmpty -> when {
@@ -334,6 +355,10 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
         }
         cat.tid != want || cat.shelf == TvBoxShelf.Loading -> if (tid.isEmpty() && !cat.shownHere) WallView.Waiting("正在加载", siteName) else WallView.Waiting("正在加载", category)
 
+        chosen > 0 && cat.shelf == TvBoxShelf.Empty -> WallView.Notice(
+            "tvbox-tv-empty", "没有符合条件的影片", tvboxNoMatchLine(filters, choice, region.other.takeIf { cat.siftedOut }), ::clearFromWall, action = "清除筛选",
+        )
+
         split && cat.siftedOut && cat.shelf == TvBoxShelf.Empty -> WallView.Notice("tvbox-tv-empty", "「$category」暂无${region.label}影片", "可在上方切换到${region.other.label}")
         cat.shelf == TvBoxShelf.Failed -> WallView.Notice("tvbox-tv-category-error", "${siteName}无响应", "「$category」加载失败", cat::retry, "切换站点", toSites)
 
@@ -342,8 +367,8 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
         else -> WallView.Wall
     }
 
-    val said = remember(siteKey, tid, region) { arrayOfNulls<WallView.Notice>(1) }
-    var retried by remember(siteKey, tid) { mutableStateOf(false) }
+    val said = remember(siteKey, tid, region, choice) { arrayOfNulls<WallView.Notice>(1) }
+    var retried by remember(siteKey, tid, choice) { mutableStateOf(false) }
     val again = said[0].takeIf { retried && fact is WallView.Waiting }
     SideEffect {
         if (fact is WallView.Notice) said[0] = fact
@@ -407,13 +432,13 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
     }
     val openedAt = remember(siteKey) { g.focus.keyPresses }
     val sizes = remember { IntArray(1) }
-    LaunchedEffect(view::class, target, titles.size, waiting, withRecent, tailShown) {
+    LaunchedEffect(view::class, target, titles.size, waiting, withRecent, tailShown, filters.isEmpty()) {
         val last = g.focus.lastFocusedKey
 
         val before = sizes[0]
         val grew = last == TAIL_KEY && before in 1 until titles.size
         if (!grew) sizes[0] = titles.size
-        if (last == null || !pageShown || nav.tv.modals > 0 || nav.railOpen || TvServerPanel.open || sitesOpen) return@LaunchedEffect
+        if (last == null || !pageShown || nav.tv.modals > 0 || nav.railOpen || TvServerPanel.open || sitesOpen || filtersOpen) return@LaunchedEffect
         val folderCard = leftFolder[0]
         if (!waiting) leftFolder[0] = null
         withFrameNanos { }
@@ -422,6 +447,8 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
         val to = when {
 
             lost && last.startsWith("cat-") -> chipKey
+
+            lost && last == TV_FILTER_KEY && filters.isEmpty() -> chipKey
             waiting -> null
             folderCard != null && titles.any { "tvb-" + it.id == folderCard } -> folderCard
             grew -> "tvb-" + titles[before].id
@@ -447,10 +474,8 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
     fun recentKey() = "recent-" + recent[recentRow.standsAt(recent.map { it.item })].item
     fun toRecent() = g.focus.request(recentKey())
 
-    val chips = rememberLazyListState()
-    val lit = rememberTvLitChip(chips)
     fun toLit(): Boolean {
-        val before = (if (switchable) 1 else 0) + (if (split) 1 else 0)
+        val before = (if (switchable) 1 else 0) + (if (split) 1 else 0) + (if (filterSeat) 1 else 0)
         val at = cats.indexOfFirst { it.id == root }
         return lit.go(if (at >= 0) before + (if (firstHome == null) 1 else 0) + at else if (firstHome == null) before else -1, chipKey)
     }
@@ -502,6 +527,28 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
         }
     }
 
+    fun closeFilters() {
+        filtersOpen = false
+        toFilter()
+    }
+    LaunchedEffect(filters.isEmpty()) {
+        if (filtersOpen && filters.isEmpty()) {
+            filtersOpen = false
+            toLit()
+        }
+    }
+
+
+    TvMenuKey {
+        when {
+            nav.tv.modals > (if (filtersOpen) 1 else 0) -> return@TvMenuKey false
+            filtersOpen -> closeFilters()
+            filters.isEmpty() || nav.tv.focusedLongClick != null || nav.railOpen || sitesOpen || TvServerPanel.open || TvLongPressMenu.target != null -> return@TvMenuKey false
+            else -> filtersOpen = true
+        }
+        true
+    }
+
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().testTag("tvbox-tv-home")) {
             val slow = rememberLate(config == null, readMs)
@@ -535,6 +582,12 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
                 if (split) item("region") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TvRegionChip(region) { TvBoxRegionPick.pick(region.other) }
+                        Box(Modifier.padding(start = 14.dp).size(1.5.dp, 30.dp).background(Guga.colors.line))
+                    }
+                }
+                if (filterSeat) item("filter") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TvFilterChip(chosen, filters.isNotEmpty()) { filtersOpen = true }
                         Box(Modifier.padding(start = 14.dp).size(1.5.dp, 30.dp).background(Guga.colors.line))
                     }
                 }
@@ -611,7 +664,7 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
                                     listOf(
                                         TvMenuAction("detail", "查看详情", GuguIcon.Info) { g.nav.navigate(Route.Item(w.item)) },
                                         TvMenuAction("restart", "从头播放", GuguIcon.Play) { w.playRef?.let { g.nav.navigate(Route.Play(it.routeId, startMs = 0L)) } },
-                                        TvMenuAction("forget", "从观看记录移除", GuguIcon.X) { forget(w) },
+                                        TvMenuAction("forget", FORGET_SEEN, GuguIcon.X) { forget(w) },
                                     ),
                                 )
                             }
@@ -641,6 +694,12 @@ private fun TvBoxTvSite(sub: TvBoxSub, state: TvBoxState?, config: TvBoxConfig?,
             },
             onAll = { sitesOpen = false; toSites() },
             onClose = { sitesOpen = false; back(g, scope, SWITCH_KEY) },
+        )
+        TvBoxFilterPanel(
+            filtersOpen, category, filters, choice,
+            onPick = { f, v -> picks.set(siteKey, tid, choice.picking(f, v)) },
+            onClear = { picks.set(siteKey, tid, emptyMap()) },
+            onClose = ::closeFilters,
         )
     }
 }
@@ -807,7 +866,7 @@ private fun TvWallNotice(n: WallView.Notice, busy: String?, default: Boolean, on
                 else BasicText(n.line.orEmpty(), style = Guga.song(28.sp, color = colors.dim, lineHeight = 42.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (n.retry != null) Row(Modifier.padding(top = 26.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                TvButton("重试", { if (busy == null) onRetry() }, key = n.tag + "-action", default = default)
+                TvButton(n.action, { if (busy == null) onRetry() }, key = n.tag + "-action", default = default)
                 if (n.other != null) TvButton(n.other, n.onOther, key = n.tag + "-other")
             }
         }

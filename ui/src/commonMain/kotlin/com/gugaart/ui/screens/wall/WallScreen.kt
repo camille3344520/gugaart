@@ -1,5 +1,7 @@
 package com.gugaart.ui.screens.wall
 
+import com.gugaart.ui.data.publicOnly
+import com.gugaart.ui.data.publicLibraries
 import com.gugaart.ui.presswork.unfoldOut
 import com.gugaart.ui.presswork.unfoldIn
 import com.gugaart.ui.presswork.meltingRail
@@ -209,7 +211,7 @@ suspend fun loadWall(
         total = maxOf(total, r.totalRecordCount)
         if (r.items.isEmpty()) break
         got += r.items.size
-        for (item in r.items) if (seen.add(item.id)) out += client.titleOf(item)
+        for (item in client.publicOnly(r.items, library.id)) if (seen.add(item.id)) out += client.titleOf(item)
         val done = r.items.size < size || got >= total
 
         if (!done) onPage?.invoke(out.toList() to maxOf(total - (got - out.size), out.size))
@@ -240,7 +242,7 @@ fun WallScreen(libraryId: String?) {
     val initialFilter = remember { WallFilter(genres = preset.wallGenres, decades = Decade.entries.filter { it.label in preset.wallDecades }.toSet()) }
     val initialPanel = preset.wallPanel
 
-    val libs = rememberLoadSteps("libraries", behind = { _, was -> was.any { it.titles != null } }, survivesDelete = true) { c, emit -> loadLibraries(c, emit) }
+    val libs = rememberLoadSteps("libraries", behind = { _, was -> was.any { it.titles != null } }, survivesDelete = true) { c, emit -> c.publicLibraries(loadLibraries(c) { emit(c.publicLibraries(it, libraryId)) }, libraryId) }
     var picked by rememberSaveable { mutableStateOf(libraryId ?: preset.wallLibrary) }
     val library = libs.value?.let { list -> list.firstOrNull { it.id == picked } ?: list.firstOrNull() }
 
@@ -381,6 +383,8 @@ fun WallScreen(libraryId: String?) {
             when {
                 wall.error != null && shown == null -> item("error") { ErrorView(wall.error!!, wall::retry) }
                 libs.value?.isEmpty() == true -> item("nolib") { EmptyLibraryView() }
+
+                libs.error != null && libs.value == null && shown == null -> item("error") { ErrorView(libs.error!!, libs::retry) }
                 shown == null -> {
                     if (wall.showSkeleton || libs.showSkeleton) item("loading") { LoadingView(seed = 1) }
 

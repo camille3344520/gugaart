@@ -12,17 +12,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.gugaart.tvbox.TvBoxSite
 import com.gugaart.ui.components.Rule
 import com.gugaart.ui.theme.Guga
+import com.gugaart.ui.theme.PressSpec
 import com.gugugaga.ds.icons.GuguIcon
 import com.gugugaga.ds.icons.Icon
 import com.gugugaga.ds.physics.pressGraphics
@@ -47,7 +53,7 @@ import com.gugugaga.ds.physics.rememberPressState
 internal class PhoneBarTab(val key: String, val text: String, val on: Boolean, val onClick: () -> Unit)
 
 @Composable
-internal fun PhoneSwitchBar(open: Boolean, onSwitch: () -> Unit, tabs: List<PhoneBarTab>, modifier: Modifier = Modifier, region: TvBoxRegion? = null, onRegion: () -> Unit = {}) {
+internal fun PhoneSwitchBar(open: Boolean, onSwitch: () -> Unit, tabs: List<PhoneBarTab>, modifier: Modifier = Modifier, region: TvBoxRegion? = null, onRegion: () -> Unit = {}, filter: PhoneBarFilter? = null) {
     val colors = Guga.colors
     val margin = Guga.dimens.margin
     Column(modifier.fillMaxWidth()) {
@@ -73,7 +79,11 @@ internal fun PhoneSwitchBar(open: Boolean, onSwitch: () -> Unit, tabs: List<Phon
                 }
                 Box(Modifier.width(1.dp).height(18.dp).background(colors.line))
             }
-            PhoneTabStrip(tabs, start = 14.dp, end = margin, Modifier.weight(1f).testTag("tvbox-cats"))
+            PhoneTabStrip(tabs, start = 14.dp, end = if (filter != null) 14.dp else margin, Modifier.weight(1f).testTag("tvbox-cats"))
+            if (filter != null) {
+                Box(Modifier.width(1.dp).height(18.dp).background(colors.line))
+                PhoneFilterTab(filter, Modifier.padding(start = 12.dp, end = margin))
+            }
         }
 
         Rule(Modifier.padding(horizontal = margin), strong = true)
@@ -86,11 +96,10 @@ internal fun PhoneTabStrip(tabs: List<PhoneBarTab>, start: Dp, end: Dp, modifier
     val at = tabs.indexOfFirst { it.on }
     val list = rememberLazyListState((at - 1).coerceAtLeast(0))
 
-    LaunchedEffect(at, tabs.size) {
-        if (at < 0) return@LaunchedEffect
-        val info = list.layoutInfo
-        val seen = info.visibleItemsInfo.firstOrNull { it.index == at }
-        if (seen == null || seen.offset < 0 || seen.offset + seen.size > info.viewportEndOffset - info.afterContentPadding) list.animateScrollToItem((at - 1).coerceAtLeast(0))
+    val width by remember(list) { derivedStateOf { list.layoutInfo.viewportSize.width } }
+    val melt = with(LocalDensity.current) { (PressSpec.RAIL_MELT - start).roundToPx() }
+    LaunchedEffect(at, tabs.size, width) {
+        if (at >= 0) list.showWhole(at, melt)
     }
     LazyRow(
         modifier.fillMaxWidth().height(TvBoxPhoneSpec.BAR).railMelt(list),
@@ -99,6 +108,17 @@ internal fun PhoneTabStrip(tabs: List<PhoneBarTab>, start: Dp, end: Dp, modifier
     ) {
         itemsIndexed(tabs, key = { _, t -> t.key }) { _, t -> BarTab(t, tag) }
     }
+}
+
+
+internal suspend fun LazyListState.showWhole(at: Int, melt: Int) {
+    fun room() = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+    fun seen() = layoutInfo.visibleItemsInfo.firstOrNull { it.index == at }
+
+    fun clear(size: Int) = if (at == 0) 0 else melt.coerceAtMost(room() - size).coerceAtLeast(0)
+    fun cut(): Boolean = seen()?.let { it.offset < clear(it.size) || it.offset + it.size > room() } ?: true
+    if (cut()) animateScrollToItem((at - 1).coerceAtLeast(0))
+    if (cut()) animateScrollToItem(at, -clear(seen()?.size ?: room()))
 }
 
 

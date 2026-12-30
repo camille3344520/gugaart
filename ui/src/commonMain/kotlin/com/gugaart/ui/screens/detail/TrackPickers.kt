@@ -24,8 +24,7 @@ import com.gugaart.ui.components.SlipHeader
 import com.gugaart.ui.components.ValueChevron
 import com.gugaart.ui.components.ValueText
 import com.gugaart.ui.desktop.detail.PickOption
-import com.gugaart.ui.desktop.detail.audioOption
-import com.gugaart.ui.desktop.detail.subtitleOption
+import com.gugaart.ui.desktop.detail.trackOptions
 import com.gugaart.ui.player.chineseSubtitlesFirst
 import com.gugugaga.core.MediaSourceInfo
 
@@ -42,10 +41,10 @@ import com.gugugaga.core.MediaSourceInfo
 class TrackPicks(source: MediaSourceInfo?) {
     private val audioStreams = source?.mediaStreams.orEmpty().filter { it.type == "Audio" }
 
-    val audios: List<PickOption> = audioStreams.map(::audioOption)
+    val audios: List<PickOption> = trackOptions(audioStreams)
 
 
-    val subs: List<PickOption> = listOf(PickOption("关", "")) + chineseSubtitlesFirst(source?.mediaStreams.orEmpty().filter { it.type == "Subtitle" }).map(::subtitleOption)
+    val subs: List<PickOption> = listOf(PickOption("关", "")) + trackOptions(chineseSubtitlesFirst(source?.mediaStreams.orEmpty().filter { it.type == "Subtitle" }))
 
 
     val hasSubtitles: Boolean get() = subs.size > 1

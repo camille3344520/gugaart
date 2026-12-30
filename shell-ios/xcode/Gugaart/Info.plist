@@ -39,7 +39,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>使用面容 ID 解锁应用</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>用于连接局域网中的 Emby 服务器，以及发现可投屏的电视。</string>
+	<string>用于连接局域网中的媒体服务器，以及发现可投屏的电视。</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

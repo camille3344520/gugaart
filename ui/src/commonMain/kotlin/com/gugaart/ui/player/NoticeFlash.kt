@@ -109,8 +109,9 @@ private class Flash(val text: String, val line: Boolean)
 
 
 
+
 @Composable
-fun PlayerNoticeFlash(play: PlaySession, scale: Float, modifier: Modifier = Modifier, maxWidth: Dp = 420.dp, on: Boolean = true, lines: Boolean = false, opening: Boolean = false) {
+fun PlayerNoticeFlash(play: PlaySession, scale: Float, modifier: Modifier = Modifier, maxWidth: Dp = 420.dp, on: Boolean = true, lines: Boolean = false, opening: Boolean = false, held: String? = null) {
     val g = LocalGraph.current
     val controller = play.controller
     val item by remember(controller) { controller.snapshot.map { it.itemId }.distinctUntilChanged() }.collectAsState(controller.value.itemId)
@@ -148,7 +149,7 @@ fun PlayerNoticeFlash(play: PlaySession, scale: Float, modifier: Modifier = Modi
             lineChangeLine(said.text, TvBoxTries.lines)?.let { flash = Flash(it, line = true) }
         }
     }
-    val show = on && !(opening && flash?.line == true)
+    val show = on && held == null && !(opening && flash?.line == true)
 
 
     val lit = flash
@@ -162,14 +163,14 @@ fun PlayerNoticeFlash(play: PlaySession, scale: Float, modifier: Modifier = Modi
             if (flash === mine) flash = null
         }
     }
-    val now = flash?.takeIf { show }
+    val now = held ?: flash?.takeIf { show }?.text
 
     LaunchedEffect(now != null) { play.noticeShowing = now != null }
     DisposableEffect(play) { onDispose { play.noticeShowing = false } }
     key(item, on) {
 
         val text = remember { mutableStateOf("") }
-        if (now != null) text.value = now.text
+        if (now != null) text.value = now
         AnimatedVisibility(now != null, modifier, enter = fadeIn(tween(260)), exit = fadeOut(tween(600))) {
             NoticeChip(text.value, scale, maxWidth)
         }
