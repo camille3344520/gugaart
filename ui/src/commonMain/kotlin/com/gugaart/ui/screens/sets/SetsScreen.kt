@@ -43,6 +43,7 @@ import com.gugaart.ui.components.PrimaryButton
 import com.gugaart.ui.components.ProofTick
 import com.gugaart.ui.components.Rule
 import com.gugaart.ui.components.SectionHeader
+import com.gugaart.ui.components.TextLink
 import com.gugaart.ui.components.Skeleton
 import com.gugaart.ui.components.TitleLogo
 import com.gugaart.ui.components.bleedSourceOf
@@ -228,17 +229,18 @@ fun SetScreen(set: Title, day: Int) {
                 val start = data.startWith
                 PrimaryButton(
                     when {
-                        start == null -> "从第一部播放"
+                        start == null -> "连续播放"
                         start.progress > 0f -> "续看 · ${start.name}"
-                        start.id == members.firstOrNull()?.id -> "从第一部播放 · ${start.name}"
+                        start.id == members.firstOrNull()?.id -> "连续播放 · ${start.name}"
                         else -> "续看 · ${start.name}"
                     },
-                    { start?.let { graph.play(it.id, it.positionSec?.times(1000)) } },
+                    { com.gugaart.ui.data.playSet(graph, data.set, members, shuffle = false) },
                     Modifier.padding(top = 18.dp).fillMaxWidth(),
                     progress = start?.progress ?: 0f,
                     trailing = start?.runtimeSec?.let { Rules.minutes(it) },
                     enabled = start != null,
                 )
+                if (members.size > 1) TextLink("随机播放", { com.gugaart.ui.data.playSet(graph, data.set, members, shuffle = true) }, Modifier.padding(top = 10.dp).testTag("set-shuffle"))
                 ActionsRow(
                     "全部标记已看",
                     allSeen,

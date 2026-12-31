@@ -1,5 +1,20 @@
 package com.gugaart.ui.screens.login
 
+import com.gugaart.ui.servers.QUICK_POLL_MS
+import com.gugaart.ui.servers.QuickConnectClient
+import com.gugaart.ui.servers.QuickWait
+import com.gugaart.ui.servers.awaitQuickApproval
+import com.gugaart.ui.servers.enterWithQuickLogin
+import com.gugugaga.core.StoredLine
+import com.gugugaga.core.addressFromBaseUrl
+import com.gugaart.ui.servers.nextLineName
+import com.gugaart.ui.servers.mergedLines
+import com.gugaart.ui.servers.lineKey
+import com.gugaart.ui.servers.NO_SERVER_IN_TEXT
+import com.gugaart.ui.servers.ServerDraft
+import com.gugaart.ui.servers.draftSummary
+import com.gugaart.ui.servers.probeLine
+import com.gugugaga.core.lineFromBaseUrl
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -191,6 +206,101 @@ class LoginModel(
     var done: Int by mutableStateOf(0)
         private set
 
+
+
+    var quickAvailable: Boolean by mutableStateOf(false)
+        private set
+
+
+    var quickCode: String? by mutableStateOf(null)
+        private set
+    private var quickJob: Job? = null
+    private var quickCheck: Job? = null
+
+
+    internal var quickPollMs: Long = QUICK_POLL_MS
+
+    private val quickTarget: LoginTarget? get() = if (step == LoginStep.Login) target else found
+
+    private fun quickClient(t: LoginTarget) = QuickConnectClient(
+        fallbackTransport,
+        identityForServer(session.identity, t.stored?.userAgent, t.stored?.headers),
+        t.resolved ?: ServerAddress(t.server),
+    )
+
+    private fun checkQuick(t: LoginTarget) {
+        quickCheck?.cancel()
+        quickAvailable = false
+        if (!transport.knowsJellyfin(t.server)) return
+        quickCheck = scope.launch { quickAvailable = quickClient(t).enabled() }
+    }
+
+
+    fun startQuick() {
+        val t = quickTarget ?: return
+        if (busy || quickJob?.isActive == true) return
+        error = null
+        badPassword = false
+        quickJob = scope.launch {
+            try {
+                val client = quickClient(t)
+                val code = client.initiate()
+                if (code == null) {
+                    error = "快速连接暂时不可用"
+                    return@launch
+                }
+                quickCode = code.code
+                when (awaitQuickApproval(quickPollMs) { client.approved(code.secret) }) {
+                    QuickWait.Approved -> {
+                        quickCode = null
+                        busy = true
+                        enterWithQuickLogin(session, t.resolved ?: ServerAddress(t.server), t.name, client.authenticate(code.secret))
+                        password = ""
+                        done++
+                    }
+                    QuickWait.Gone -> error = "代码已失效，请重新获取"
+                    QuickWait.TimedOut -> error = "等待超时，请重新获取代码"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = serverProblem(e)
+            }
+
+            quickCode = null
+            busy = false
+        }
+    }
+
+    fun stopQuick() {
+        quickJob?.cancel()
+        quickJob = null
+        quickCode = null
+    }
+
+
+
+    var importNote: String? by mutableStateOf(null)
+        private set
+
+
+    private var imported: ServerDraft? = null
+
+
+    fun applyDraft(draft: ServerDraft?) {
+        if (draft == null) {
+            importNote = NO_SERVER_IN_TEXT
+            return
+        }
+        openAdd()
+        imported = draft
+        scheme = 0
+        editAddress(draft.addresses.first())
+        username = draft.user.orEmpty()
+        password = draft.password.orEmpty()
+        importNote = draftSummary(draft)
+    }
+
     private var job: Job? = null
     private var discoveryJob: Job? = null
     private var publicUsersJob: Job? = null
@@ -225,6 +335,8 @@ class LoginModel(
     }
 
     fun openList() {
+        imported = null
+        importNote = null
         cancel()
         stopDiscovery()
         stopPublicUsers()
@@ -236,6 +348,8 @@ class LoginModel(
         cancel()
         stopPublicUsers()
         step = LoginStep.Add
+        imported = null
+        importNote = null
         addError = null
 
         username = ""
@@ -334,6 +448,7 @@ class LoginModel(
                 val known = session.saved().servers.firstOrNull { isSameAddress(it.address, r.address) }
                 found = LoginTarget(r.info.serverName.ifBlank { defaultServerName(r.info.productName) }, apiBaseOf(r.address), r.address, known, r.info.version)
                 foundInfo = foundLine(r.info.productName, r.info.version, r.latencyMs)
+                found?.let(::checkQuick)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -406,12 +521,15 @@ class LoginModel(
         cancel()
         stopDiscovery()
         target = t
-        username = user ?: t.accounts.maxByOrNull { it.lastLoginAt }?.userName.orEmpty()
-        password = ""
+
+        val fill = imported?.takeIf { user == null && t == found }
+        username = user ?: fill?.user ?: t.accounts.maxByOrNull { it.lastLoginAt }?.userName.orEmpty()
+        password = fill?.password.orEmpty()
         error = note
         badPassword = false
         step = LoginStep.Login
         loadPublicUsers(t)
+        checkQuick(t)
     }
 
     fun targetOf(s: StoredServer) = LoginTarget(s.remark?.takeIf { it.isNotBlank() } ?: s.name, apiBaseOf(s.address), s.address, s)
@@ -529,9 +647,14 @@ class LoginModel(
         badPassword = false
         val name = username.trim()
         val secret = password
+        val extras = imported?.addresses?.drop(1).orEmpty()
         job = scope.launch {
             try {
-                session.signIn(SignInInput(server = t.server, username = name, password = secret, userAgent = t.stored?.userAgent, headers = t.stored?.headers, resolved = t.resolved))
+                val before = session.saved().servers
+                val saved = t.stored?.let { session.lines.load(it.id) }.orEmpty()
+                val backups = (if (extras.isEmpty()) saved else linesForSignIn(t, saved, extras)).takeIf { it.isNotEmpty() }
+                session.signIn(SignInInput(server = t.server, username = name, password = secret, userAgent = t.stored?.userAgent, headers = t.stored?.headers, lines = backups, resolved = t.resolved))
+                keepFormerAddress(session, before)
                 password = ""
                 done++
             } catch (e: CancellationException) {
@@ -543,6 +666,23 @@ class LoginModel(
                 busy = false
             }
         }
+    }
+
+
+
+
+
+    private suspend fun linesForSignIn(t: LoginTarget, saved: List<StoredLine>, extras: List<String>): List<StoredLine> {
+        val mainId = t.stored?.serverId?.takeIf { it.isNotBlank() } ?: probeLine(session, t.server)?.info?.id?.takeIf { it.isNotBlank() } ?: return saved
+        val found = ArrayList<StoredLine>()
+        for (extra in extras) {
+            val url = addressPlan(extra)?.urls.orEmpty()
+            val probe = url.firstNotNullOfOrNull { probeLine(session, it) } ?: continue
+            if (probe.info.id != mainId) continue
+            lineFromBaseUrl(probe.address.baseUrl, nextLineName(saved + found))?.let { found += it }
+        }
+        val main = addressFromBaseUrl(t.resolved?.baseUrl ?: t.server)
+        return mergedLines(main, saved, found)
     }
 
 
@@ -560,10 +700,24 @@ class LoginModel(
     }
 
     private fun cancel() {
+        stopQuick()
         job?.cancel()
         job = null
         probing = false
         busy = false
         entering = null
     }
+}
+
+
+
+
+internal suspend fun keepFormerAddress(session: SessionManager, before: List<StoredServer>) {
+    val id = session.session.value?.serverId ?: return
+    val old = before.firstOrNull { it.id == id } ?: return
+    val now = session.store.getServer(id) ?: return
+    if (lineKey(old.address.baseUrl) == lineKey(now.address.baseUrl)) return
+    val have = session.lines.load(id)
+    val former = StoredLine(addressFromBaseUrl(old.address.baseUrl), nextLineName(have))
+    session.lines.save(id, mergedLines(addressFromBaseUrl(now.address.baseUrl), listOf(former), have))
 }

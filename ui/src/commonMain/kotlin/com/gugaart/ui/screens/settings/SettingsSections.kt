@@ -5,6 +5,18 @@ import com.gugaart.ui.presswork.unfoldIn
 import androidx.compose.animation.AnimatedVisibility
 import com.gugaart.ui.data.GugaSettingsStore
 import com.gugaart.ui.data.GugaPrefs
+import androidx.compose.ui.text.style.TextOverflow
+import com.gugaart.ui.screens.home.CoverDeck
+import com.gugaart.ui.data.rememberLoad
+import com.gugaart.ui.data.publicLibraries
+import com.gugaart.ui.data.loadLibraryViews
+import com.gugaart.ui.data.moved
+import com.gugaart.ui.data.toggled
+import com.gugaart.ui.data.orderedLibraries
+import com.gugaart.ui.data.LIBRARIES_NOTE
+import com.gugaart.ui.data.librariesOf
+import com.gugaart.ui.data.withLibraries
+import com.gugaart.ui.data.LibraryPref
 import com.gugaart.ui.screens.home.HomeRows
 import com.gugaart.ui.update.updater
 import com.gugaart.ui.components.ConfirmSheet
@@ -41,7 +53,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import com.gugaart.ui.components.ActionWord
 import com.gugaart.ui.components.CheckWord
 import com.gugaart.ui.components.InfoRow
@@ -86,7 +97,6 @@ import com.gugugaga.app.settings.GLASS_STRENGTH_MAX
 import com.gugugaga.app.settings.GLASS_STRENGTH_MIN
 import com.gugugaga.app.settings.LangOption
 import com.gugugaga.app.settings.PerfPref
-import com.gugugaga.app.settings.RATE_CHOICES
 import com.gugugaga.app.settings.SEEK_STEP_CHOICES_SEC
 import com.gugugaga.app.settings.bitrateLabel
 import com.gugugaga.app.settings.codesFromKeys
@@ -164,6 +174,7 @@ internal fun AppearanceSection(pick: String?) {
 
     SettingGroup("首页", "HOME")
     HomeRowsSetting(prefs, store, pick == "homeRows")
+    LibrariesSetting(pick == "libraries")
     SettingRow("封面自动轮播", tag = "set-coverAutoFlip") {
         OnOff(prefs.coverAutoFlip, { on -> store.update { it.copy(coverAutoFlip = on) } })
     }
@@ -205,6 +216,48 @@ private fun HomeRowsSetting(prefs: GugaPrefs, store: GugaSettingsStore, startOpe
         Rule()
     }
     SettingRow("恢复默认栏目") { ActionWord("恢复默认", { store.update { it.copy(homeRowOrder = null, homeHidden = emptySet()) } }) }
+}
+
+
+@Composable
+private fun LibrariesSetting(startOpen: Boolean) {
+    val session by LocalGraph.current.session.session.collectAsState()
+    val client = session?.client ?: return
+    val type = Guga.type
+    val store = rememberGugaStore()
+    val prefs by store.prefs.collectAsState()
+    val pref = prefs.librariesOf(client)
+    var open by remember { mutableStateOf(startOpen) }
+    SettingRow("媒体库", note = LIBRARIES_NOTE, tag = "set-libraries", onClick = { open = !open }) {
+        ValueChevron(if (pref.hidden.isEmpty()) "全部显示" else "隐藏 ${pref.hidden.size} 个", open)
+    }
+    if (!open) return
+    val load = rememberLoad("settings-libraries") { c -> c.publicLibraries(loadLibraryViews(c)) }
+    val list = load.value
+    if (list == null) {
+        val error = load.error
+        SettingRow("媒体库", note = error ?: "正在加载…") { if (error != null) ActionWord("重试", load::retry) }
+        return
+    }
+    val rows = orderedLibraries(list, pref) { it.id }
+    val ids = rows.map { it.id }
+    fun save(next: LibraryPref) {
+        if (next == pref) return
+        store.update { it.withLibraries(client, next) }
+
+        CoverDeck.requestNew()
+    }
+    rows.forEachIndexed { i, lib ->
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 20.dp).testTag("library-row-${lib.id}"), verticalAlignment = Alignment.CenterVertically) {
+            BasicText((i + 1).toString(), Modifier.width(30.dp), style = Guga.numeral(type.row, Guga.colors.spot), maxLines = 1)
+            BasicText(lib.name, Modifier.weight(1f), style = Guga.song(type.row * 0.96f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            OnOff(lib.id !in pref.hidden, { save(pref.toggled(lib.id, ids)) })
+            Spacer(Modifier.width(12.dp))
+            MoveKeys(i > 0, i < rows.lastIndex, { save(pref.moved(lib.id, -1, ids)) }, { save(pref.moved(lib.id, 1, ids)) })
+        }
+        Rule()
+    }
+    if (!pref.empty) SettingRow("恢复默认媒体库") { ActionWord("恢复默认", { save(LibraryPref()) }) }
 }
 
 
@@ -263,6 +316,11 @@ internal fun PlaybackSection() {
     }
 
     SettingGroup("快进与倍速", "SEEK & SPEED")
+    SettingRow("快进 / 快退按钮", tag = "set-seekKeys") { OnOff(gp.seekKeys, { on -> gugaStore.update { it.copy(seekKeys = on) } }) }
+    SettingRow("上一集 / 下一集按钮", tag = "set-stepKeys") { OnOff(gp.stepKeys, { on -> gugaStore.update { it.copy(stepKeys = on) } }) }
+    if (g.deps.uiMode == UiMode.Phone && !g.deps.platformLabel.startsWith("iOS ")) {
+        SettingRow("自动小窗", note = "播放时回到桌面，缩为小窗继续播放", tag = "set-pipAuto") { OnOff(gp.pipAuto, { on -> gugaStore.update { it.copy(pipAuto = on) } }) }
+    }
     SettingRow("快进 / 快退步长", tag = "set-seekStep") {
         Stepper(
             "${p.seekStepSec} 秒",
@@ -272,13 +330,23 @@ internal fun PlaybackSection() {
             canPlus = p.seekStepSec < SEEK_STEP_CHOICES_SEC.last(),
         )
     }
+    SettingRow("快退步长", tag = "set-backStep") {
+        val steps = listOf(0) + SEEK_STEP_CHOICES_SEC
+        fun step(by: Int) = gugaStore.update { it.copy(backStepSec = stepInt(steps, gp.backStepSec, by)) }
+        Stepper(com.gugaart.ui.player.backStepText(gp.backStepSec), { step(-1) }, { step(1) }, canMinus = gp.backStepSec > steps.first(), canPlus = gp.backStepSec < steps.last())
+    }
+    SettingRow("续播回退", note = "暂停超过 1 分钟后继续播放时，先退回几秒", tag = "set-pauseBack") {
+        val steps = com.gugaart.ui.player.PAUSE_BACK_CHOICES
+        fun step(by: Int) = gugaStore.update { it.copy(pauseBackSec = stepInt(steps, gp.pauseBackSec, by)) }
+        Stepper(com.gugaart.ui.player.pauseBackText(gp.pauseBackSec), { step(-1) }, { step(1) }, canMinus = gp.pauseBackSec > steps.first(), canPlus = gp.pauseBackSec < steps.last())
+    }
     SettingRow("默认倍速", tag = "set-defaultRate") {
         Stepper(
             scaleText(p.defaultRate),
-            { put("defaultRate", num(stepDouble(RATE_CHOICES, p.defaultRate, -1))) },
-            { put("defaultRate", num(stepDouble(RATE_CHOICES, p.defaultRate, 1))) },
-            canMinus = p.defaultRate > RATE_CHOICES.first(),
-            canPlus = p.defaultRate < RATE_CHOICES.last(),
+            { put("defaultRate", num(stepDouble(com.gugaart.ui.player.RATES, p.defaultRate, -1))) },
+            { put("defaultRate", num(stepDouble(com.gugaart.ui.player.RATES, p.defaultRate, 1))) },
+            canMinus = p.defaultRate > com.gugaart.ui.player.RATES.first(),
+            canPlus = p.defaultRate < com.gugaart.ui.player.RATES.last(),
         )
     }
 }
@@ -388,14 +456,15 @@ internal fun NetworkSection(pick: String?) {
 
     SettingGroup("缓存", "CACHE")
 
-    val cacheMiB = com.gugugaga.app.player.PlaybackSettings.of(settings).cacheMiB ?: 0
+
+    val cacheMiB = com.gugaart.ui.player.playbackCacheInUse(com.gugugaga.app.player.PlaybackSettings.of(settings).cacheMiB)
     PickRow(
         "播放缓存",
         com.gugugaga.app.player.playbackCacheLabel(cacheMiB),
-        com.gugugaga.app.player.PLAYBACK_CACHE_CHOICES.map { PickOption(it, com.gugugaga.app.player.playbackCacheLabel(it)) },
+        com.gugaart.ui.player.playbackCacheChoices().map { PickOption(it, com.gugugaga.app.player.playbackCacheLabel(it)) },
         listOf(cacheMiB),
         { play(com.gugugaga.app.player.PLAYBACK_CACHE_KEY, JsonPrimitive(it)) },
-        note = if (android && !ios) "下次播放时生效" else null,
+        note = if (android && !ios) "重启应用后生效" else null,
         tag = "set-cacheMiB",
         startOpen = pick == "cache",
     )
@@ -407,7 +476,7 @@ internal fun NetworkSection(pick: String?) {
         com.gugugaga.app.player.PLAYBACK_PREBUFFER_CHOICES.map { PickOption(it, com.gugugaga.app.player.playbackPrebufferLabel(it)) },
         listOf(prebufferSec),
         { play(com.gugugaga.app.player.PLAYBACK_PREBUFFER_KEY, JsonPrimitive(it)) },
-        note = if (android && !ios) "下次播放时生效" else null,
+        note = if (android && !ios) "重启应用后生效" else null,
         tag = "set-prebufferSec",
         startOpen = pick == "prebuffer",
     )
@@ -454,9 +523,12 @@ internal fun NetworkSection(pick: String?) {
     SettingRow("搜索历史", note = if (historyCount > 0) "$historyCount 个关键词" else "暂无记录", tag = "cache-search") {
         ActionWord("清空", { history.clear(); historyCount = 0 }, enabled = historyCount > 0)
     }
+    val ideasStore = rememberGugaStore()
+    val ideas by ideasStore.prefs.collectAsState()
+    SettingRow("搜索推荐", note = "搜索页显示推荐的词", tag = "set-searchIdeas") { OnOff(ideas.searchIdeas, { on -> ideasStore.update { it.copy(searchIdeas = on) } }) }
 
 
-    if (com.gugaart.ui.download.rememberDownloads() != null) {
+    if (Guga.uiMode == UiMode.Phone && com.gugaart.ui.download.rememberDownloads() != null) {
         val store = rememberGugaStore()
         val prefs by store.prefs.collectAsState()
         SettingGroup("下载", "DOWNLOADS")
@@ -1005,7 +1077,7 @@ internal fun SystemSection(open: String? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 16.dp).testTag("about-head"), verticalAlignment = Alignment.CenterVertically) {
         if (LocalGugaPrefs.current.showMascot) Byline(52.dp, live = false)
         Column(Modifier.padding(start = 14.dp)) {
-            BasicText("咕咕嘎嘎", style = Guga.song(type.section, FontWeight.Black, letterSpacing = 0.3.em), maxLines = 1)
+            BasicText("gugaart", style = Guga.song(type.section, FontWeight.Black), maxLines = 1)
             BasicText("${g.deps.appVersion} · ${if (g.updater.enabled) g.updater.channelLabel else "第三方 Emby 客户端"}", Modifier.padding(top = 3.dp), style = Guga.note(type.caption, colors.dim), maxLines = 1)
         }
     }

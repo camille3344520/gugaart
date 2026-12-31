@@ -103,7 +103,8 @@ fun DesktopSet(set: Title, today: Today) {
             nameOverride = set.name,
             under = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.8f))) {
-                    if (first != null) DButton(if (first.progress > 0f || d.members.firstOrNull()?.id != first.id) "续看《${first.name}》" else "从第一部播放", { graph.open(first.id) }, Modifier.widthIn(max = Guga.rem(44f)), small = false, tag = "d-cta")
+                    if (first != null) DButton(if (first.progress > 0f || d.members.firstOrNull()?.id != first.id) "续看《${first.name}》" else "连续播放", { com.gugaart.ui.data.playSet(graph, set, d.members, shuffle = false) }, Modifier.widthIn(max = Guga.rem(44f)), small = false, tag = "d-cta")
+                    if (d.members.size > 1) DAction("随机播放", { com.gugaart.ui.data.playSet(graph, set, d.members, shuffle = true) }, tag = "d-shuffle")
                     DAction("收藏", toggleFav, tag = "d-fav")
                     SealSlot(fav, size = Guga.rem(3.6f))
                 }

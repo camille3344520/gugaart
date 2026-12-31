@@ -140,8 +140,17 @@ fun trackName(s: MediaStream): TrackName {
         "外挂".takeIf { s.type == "Subtitle" && s.isExternal == true },
         FORCED.takeIf { s.isForced == true },
         IMPAIRED.takeIf { s.isHearingImpaired == true },
+
+        s.bitRate?.takeIf { s.type == "Audio" }?.let(::bitRateName),
     )
     return TrackName(joinTrackParts(parts), tags)
+}
+
+
+fun bitRateName(bitsPerSecond: Long): String? = when {
+    bitsPerSecond <= 0 -> null
+    bitsPerSecond < 1_000_000 -> "${(bitsPerSecond + 500) / 1000} kbps"
+    else -> "${(bitsPerSecond + 50_000) / 1_000_000}.${(bitsPerSecond + 50_000) / 100_000 % 10} Mbps"
 }
 
 private const val DEFAULT = "默认"

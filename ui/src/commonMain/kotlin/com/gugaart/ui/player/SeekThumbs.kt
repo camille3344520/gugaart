@@ -169,12 +169,19 @@ class SeekThumbs internal constructor(private val scope: CoroutineScope, private
 }
 
 
+
+
+
+internal fun seekThumbFetcher(shell: (suspend (String) -> ByteArray?)?, plain: suspend (String) -> ByteArray?): suspend (String) -> ByteArray? =
+    if (shell == null) plain else { url -> shell(url) ?: plain(url) }
+
+
 @Composable
 fun rememberSeekThumbs(): SeekThumbs {
     val g = LocalGraph.current
     val scope = rememberCoroutineScope()
     return remember(g) {
-        val fetcher = SeekThumbs.fetchOverride ?: g.deps.fetchImageBytes ?: com.gugugaga.app.data.HttpFetcher()::fetch
+        val fetcher = SeekThumbs.fetchOverride ?: seekThumbFetcher(g.deps.fetchImageBytes, com.gugugaga.app.data.HttpFetcher()::fetch)
         SeekThumbs(scope, fetcher) { bytes -> decodeImage(bytes) }
     }
 }

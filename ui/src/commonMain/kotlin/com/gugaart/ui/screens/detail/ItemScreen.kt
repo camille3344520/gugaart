@@ -1,5 +1,6 @@
 package com.gugaart.ui.screens.detail
 
+import com.gugaart.ui.player.rememberFilmEnd
 import com.gugaart.ui.presswork.unfoldOut
 import com.gugaart.ui.presswork.unfoldIn
 import com.gugaart.ui.presswork.meltingRail
@@ -104,7 +105,11 @@ fun ItemScreen(id: String, day: Int) {
         t.kind == Kind.Series -> SeriesScreen(t.id, day, preview)
         t.kind == Kind.Episode -> EpisodeScreen(if (com.gugaart.ui.data.rememberSpoilerGuard()) t.spoilerSafe() else t, day)
         t.kind == Kind.Person -> PersonScreen(t.id)
-        t.kind == Kind.Movie -> MoviePhone(t, day, full = item.value != null)
+        t.kind == Kind.Movie -> Box(Modifier.fillMaxSize()) {
+            MoviePhone(t, day, full = item.value != null)
+
+            com.gugaart.ui.components.OfflineWord(item, Modifier.align(Alignment.TopCenter).padding(top = Guga.dimens.statusBar + 14.dp), boxed = true)
+        }
         t.kind == Kind.BoxSet -> com.gugaart.ui.screens.sets.SetScreen(t, day)
         else -> DetailShell(t.name, { graph.nav.backOrHome() }) { com.gugaart.ui.components.StateView("state-coming", "摆稿纸", "无法显示", "暂不支持此类型的内容") }
     }
@@ -126,7 +131,10 @@ fun SeriesScreen(id: String, day: Int, preview: Title? = null) {
     com.gugaart.ui.screens.CatchUpWhenMarked(head)
     val h = head.value ?: preview?.takeIf { head.error == null }?.let { remember(it) { SeriesHead(it, emptyList(), null) } }
     when {
-        h != null -> SeriesPhone(h, day, full = head.value != null)
+        h != null -> Box(Modifier.fillMaxSize()) {
+            SeriesPhone(h, day, full = head.value != null)
+            com.gugaart.ui.components.OfflineWord(head, Modifier.align(Alignment.TopCenter).padding(top = Guga.dimens.statusBar + 14.dp), boxed = true)
+        }
         head.error != null -> DetailShell("", { graph.nav.backOrHome() }) { ErrorView(head.error!!, head::retry) }
         else -> Opening({ graph.nav.backOrHome() }) { if (head.showSkeleton) LoadingView() }
     }
@@ -392,6 +400,8 @@ fun MoviePhone(movie: Title, day: Int, full: Boolean = true) {
 
     val line = with(LocalDensity.current) { type.leadLine.toDp() }
 
+    val endsAt = rememberFilmEnd(movie.runtimeSec, movie.positionSec, movie.progress)
+
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).paperStock().testTag("movie-phone")) {
             FullBleed(
@@ -432,6 +442,7 @@ fun MoviePhone(movie: Title, day: Int, full: Boolean = true) {
                     progress = movie.progress,
                     trailing = if (movie.progress > 0f) Rules.remaining(movie.progress, movie.runtimeSec) ?: Rules.progressLabel(movie.progress, movie.runtimeSec, true) else specLine(source),
                 )
+                endsAt?.let { BasicText("现在播放，$it", Modifier.padding(top = 8.dp).typeset(2), style = Guga.song(type.caption, color = colors.dim), maxLines = 1) }
                 ActionsRow(
                     "标记已看",
                     played,

@@ -1,5 +1,10 @@
 package com.gugaart.ui.tvbox
 
+import com.gugaart.ui.lock.listedSubs
+import com.gugaart.ui.screens.settings.rememberGugaStore
+import com.gugaart.ui.data.Privacy
+import com.gugaart.ui.lock.PrivateCopy
+import com.gugaart.ui.lock.PrivateSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -11,9 +16,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -60,19 +67,23 @@ import com.gugugaga.ds.physics.rememberPressState
 
 
 fun stateNote(id: String): String = when (val st = TvBoxHub.states[id]) {
-    null -> "未加载"
+    null -> if (TvBoxHub.subs.any { it.id == id && it.liveOnly }) "直播" else "未加载"
     TvBoxState.Loading -> "正在加载"
     is TvBoxState.Ready -> {
         val all = st.config.sites.size
         val run = TvBoxHub.runnable(st.config).size
-        if (run == all) "$all 个站点" else "$all 个站点 · 可用 $run 个"
+        when {
+            all == 0 && st.config.lives.isNotEmpty() -> "直播"
+            run == all -> "$all 个站点"
+            else -> "$all 个站点 · 可用 $run 个"
+        }
     }
     is TvBoxState.Depot -> "多仓订阅 · ${st.entries.size} 个"
     is TvBoxState.Failed -> "加载失败"
 }
 
 @Composable
-fun TvBoxMenuSection(onDone: () -> Unit) {
+fun TvBoxMenuSection(onDone: () -> Unit, modifier: Modifier = Modifier) {
     if (!com.gugaart.tvbox.TvBoxFeature.enabled) return
     val colors = Guga.colors
     val graph = LocalGraph.current
@@ -99,33 +110,45 @@ fun TvBoxMenuSection(onDone: () -> Unit) {
         adding = false
         open(sub.id)
     }
-    Column(Modifier.fillMaxWidth().padding(vertical = Guga.rem(1f)).testTag("tvbox-menu")) {
+    Column(modifier.fillMaxWidth().padding(vertical = Guga.rem(1f)).testTag("tvbox-menu")) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Guga.rem(1.6f), vertical = Guga.rem(0.6f)), verticalAlignment = Alignment.CenterVertically) {
             BasicText("TVBox 订阅", style = Guga.song(rsp(1.6f), FontWeight.Black, letterSpacing = 0.06.em), maxLines = 1)
             BasicText("TVBOX", Modifier.padding(start = Guga.rem(1f)), style = Guga.numeral(rsp(1f), colors.spot, letterSpacing = 0.2.em), maxLines = 1)
             Spacer(Modifier.weight(1f))
             if (!adding) DeskChip("添加订阅", { adding = true }, tag = "tvbox-add")
         }
-        for (sub in TvBoxHub.subs) {
-            val using = sub.id == TvBoxHub.activeId
-            when (sub.id) {
-                renaming -> SubRename(sub) { renaming = null }
-                removing -> SubRemove(sub, TvBoxManageCopy.removeNotes(using, emby = session != null), onCancel = { removing = null }) {
-                    removing = null
-                    removeTvBox(sub.id, graph.nav, nav)
 
-                    if (using && session == null) onDone()
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).testTag("tvbox-subs")) {
+            for (sub in TvBoxHub.subs.listedSubs()) {
+                val using = sub.id == TvBoxHub.activeId
+                when (sub.id) {
+                    renaming -> SubRename(sub) { renaming = null }
+                    removing -> SubRemove(sub, TvBoxManageCopy.removeNotes(using, emby = session != null), onCancel = { removing = null }) {
+                        removing = null
+                        removeTvBox(sub.id, graph.nav, nav)
+
+                        if (using && session == null) onDone()
+                    }
+                    else -> SubRow(
+                        sub, using, onOpen = { open(sub.id) }, onRename = { removing = null; renaming = sub.id }, onRemove = { renaming = null; removing = sub.id },
+
+                        onDepot = if (sub.pick == null) null else ({
+                            onDone()
+                            TvBoxDesktopDepot.open(sub.id)
+                        }),
+                    )
                 }
-                else -> SubRow(sub, using, onOpen = { open(sub.id) }, onRename = { removing = null; renaming = sub.id }, onRemove = { renaming = null; removing = sub.id })
             }
         }
+
         if (adding) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = Guga.rem(1.6f), vertical = Guga.rem(0.8f)),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Guga.rem(1f)),
             ) {
-                SubField(url, "订阅地址", "tvbox-url-field", Modifier.weight(1f), onChange = { url = it; problem = null }, onEnter = ::submit)
+                SubField(url, "订阅、直播列表或采集站地址", "tvbox-url-field",
+ Modifier.weight(1f), onChange = { url = it; problem = null }, onEnter = ::submit)
                 DeskChip("添加", { submit() }, solid = true, tag = "tvbox-add-go")
                 if (TvBoxHub.subs.isNotEmpty()) DeskChip("取消", { adding = false; url = ""; problem = null }, tag = "tvbox-add-cancel")
             }
@@ -143,7 +166,7 @@ fun TvBoxMenuSection(onDone: () -> Unit) {
 
 
 @Composable
-private fun SubField(value: String, hint: String, tag: String, modifier: Modifier, onChange: (String) -> Unit, onEnter: () -> Unit) {
+internal fun SubField(value: String, hint: String, tag: String, modifier: Modifier, onChange: (String) -> Unit, onEnter: () -> Unit) {
     val colors = Guga.colors
     val field = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
@@ -208,15 +231,19 @@ private fun SubRemove(sub: TvBoxSub, notes: List<String>, onCancel: () -> Unit, 
 }
 
 @Composable
-private fun SubRow(sub: TvBoxSub, current: Boolean, onOpen: () -> Unit, onRename: () -> Unit, onRemove: () -> Unit) {
+private fun SubRow(sub: TvBoxSub, current: Boolean, onOpen: () -> Unit, onRename: () -> Unit, onRemove: () -> Unit, onDepot: (() -> Unit)?) {
     val colors = Guga.colors
     val press = rememberPressState()
     val hover = rememberHover()
+
+    var focused by remember { mutableStateOf(false) }
+    val acting = hover.over || focused
     Row(
         Modifier
             .fillMaxWidth()
             .hover(hover)
-            .then(if (hover.over) Modifier.background(colors.ink.copy(alpha = 0.05f)) else Modifier)
+            .onFocusChanged { focused = it.hasFocus }
+            .then(if (acting) Modifier.background(colors.ink.copy(alpha = 0.05f)) else Modifier)
             .deskFocusRing(press, inside = true)
             .pressable(press, label = sub.name, onClick = onOpen)
             .padding(horizontal = Guga.rem(1.6f), vertical = Guga.rem(1f))
@@ -228,11 +255,20 @@ private fun SubRow(sub: TvBoxSub, current: Boolean, onOpen: () -> Unit, onRename
             BasicText(sub.name, style = Guga.song(rsp(1.5f), if (current) FontWeight.Black else FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             BasicText(stateNote(sub.id), Modifier.padding(top = Guga.rem(0.2f)), style = Guga.note(rsp(1.1f), colors.faint), maxLines = 1)
         }
-        if (hover.over) {
+        if (acting) {
+            if (onDepot != null) {
+                val depot = rememberPressState()
+                BasicText(TvBoxManageCopy.DEPOT, Modifier.deskFocusRing(depot).pressable(depot, label = "更换仓库：${sub.name}", onClick = onDepot).padding(Guga.rem(0.4f)).testTag("tvbox-sub-depot"), style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.dim), maxLines = 1)
+            }
             val name = rememberPressState()
-            BasicText(TvBoxManageCopy.RENAME, Modifier.pressable(name, label = "重命名订阅 ${sub.name}", onClick = onRename).padding(Guga.rem(0.4f)).testTag("tvbox-sub-rename"), style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.dim), maxLines = 1)
+            BasicText(TvBoxManageCopy.RENAME, Modifier.padding(start = if (onDepot != null) Guga.rem(1.2f) else 0.dp).deskFocusRing(name).pressable(name, label = "重命名订阅 ${sub.name}", onClick = onRename).padding(Guga.rem(0.4f)).testTag("tvbox-sub-rename"), style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.dim), maxLines = 1)
+            val secret = rememberPressState()
+            val prefs by rememberGugaStore().prefs.collectAsState()
+            val privateLabel = if (Privacy.privateSub(sub.id)) PrivateCopy.SHOW else PrivateCopy.HIDE
+            val toggle = { PrivateSource.toggle(Privacy.privateSub(sub.id), prefs.appLock) { Privacy.setSub(sub.id, it) } }
+            BasicText(privateLabel, Modifier.padding(start = Guga.rem(1.2f)).deskFocusRing(secret).pressable(secret, label = "$privateLabel：${sub.name}", onClick = toggle).padding(Guga.rem(0.4f)).testTag("tvbox-sub-private"), style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.dim), maxLines = 1)
             val del = rememberPressState()
-            BasicText(TvBoxManageCopy.REMOVE_OK, Modifier.padding(start = Guga.rem(1.2f)).pressable(del, label = "移除订阅 ${sub.name}", onClick = onRemove).padding(Guga.rem(0.4f)).testTag("tvbox-sub-remove"), style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.seal), maxLines = 1)
+            BasicText(TvBoxManageCopy.REMOVE_OK, Modifier.padding(start = Guga.rem(1.2f)).deskFocusRing(del).pressable(del, label = "移除订阅 ${sub.name}", onClick = onRemove).padding(Guga.rem(0.4f)).testTag("tvbox-sub-remove"), style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.seal), maxLines = 1)
         }
     }
 }

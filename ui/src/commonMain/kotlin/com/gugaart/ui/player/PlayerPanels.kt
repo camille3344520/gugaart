@@ -1,5 +1,8 @@
 package com.gugaart.ui.player
 
+import com.gugugaga.core.EngineId
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,7 +37,14 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.roundToInt
 
 
-val RATES = listOf(0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0)
+val RATES = listOf(0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0)
+
+
+fun rateIndex(rate: Double): Int = RATES.indices.minBy { kotlin.math.abs(RATES[it] - rate) }
+
+
+fun nextRate(current: Double, dir: Int): Double =
+    (if (dir > 0) RATES.firstOrNull { it > current + 0.01 } else RATES.lastOrNull { it < current - 0.01 }) ?: if (dir > 0) RATES.last() else RATES.first()
 
 
 val BITRATES = listOf(0.0, 20.0, 10.0, 6.0, 3.0)
@@ -63,6 +73,7 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
                 list()
             }
         }
+        PlayerPanel.Channels -> LiveChannelPanel(play, snap.itemId)
         PlayerPanel.Sub -> Column(Modifier.fillMaxSize().panelScroll().testTag("panel-sub")) {
             PanelHeader(panel)
 
@@ -86,6 +97,11 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
                 }
             }
 
+            if (snap.subtitles.isNotEmpty() && !com.gugaart.ui.tvbox.TvBoxLives.isChannel(snap.itemId)) PanelLink("回听 10 秒") {
+                close()
+                play.listenAgain()
+            }
+
             if (snap.subtitleIndex != null) SubtitleTimingRow(snap.subtitleDelayMs, play::stepSubtitleTiming) { play.setSubtitleTiming(0) }
 
             val simplifyClient = g.session.session.value?.client
@@ -107,6 +123,7 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
             tj?.failed?.let { BasicText(it, Modifier.padding(top = 4.dp), style = Guga.song(Guga.player.note, color = colors.faint)) }
 
             SubtitleQuickRows()
+            SubtitleFineRows(play, snap)
 
             val fileHost = com.gugaart.ui.data.LocalFontImport.current
             fileHost?.pickSubtitle?.let { pickSub ->
@@ -151,7 +168,13 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
         }
         PlayerPanel.Speed -> Column(Modifier.fillMaxSize().panelScroll().testTag("panel-speed")) {
             PanelHeader(panel)
-            for (r in RATES) PanelOption(rateLabel(r), kotlin.math.abs(snap.rate - r) < 0.01, { controller.setRate(r) }, note = "正常".takeIf { r == 1.0 })
+
+            val two = Guga.uiMode == com.gugugaga.ds.theme.UiMode.Phone
+
+            val option: @Composable (Double) -> Unit = { r -> PanelOption(rateLabel(r), kotlin.math.abs(snap.rate - r) < 0.01, { controller.setRate(r) }, note = "正常".takeIf { r == 1.0 && !two }) }
+            if (two) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (half in RATES.chunked((RATES.size + 1) / 2)) Column(Modifier.weight(1f)) { for (r in half) option(r) }
+            } else for (r in RATES) option(r)
 
             PanelSection("定时关闭")
             val left = rememberSleepLeft(play, snap)
@@ -160,6 +183,8 @@ internal fun PanelBody(panel: PlayerPanel, play: PlaySession, snap: PlayerSnapsh
                 val note = if (c == on && c is com.gugugaga.app.player.SleepChoice.Minutes) left?.let { "剩余 $it" } else null
                 PanelOption(com.gugaart.ui.data.upstreamText(com.gugugaga.app.player.sleepChoiceLabel(c)), c == on, { controller.setSleepTimer(c) }, note = note)
             }
+
+            HandMarkRows(play, snap)
         }
         PlayerPanel.Quality -> Column(Modifier.fillMaxSize().panelScroll().testTag("panel-quality")) {
 
@@ -351,6 +376,51 @@ fun SubtitleQuickRows() {
         { choices.getOrNull((at + 1) % choices.size)?.pick?.invoke() },
         cycle = true,
     )
+}
+
+
+data class SubFineRows(val position: Boolean, val outline: Boolean, val brightness: Boolean)
+
+fun subFineRows(engine: EngineId?, hdr: Boolean): SubFineRows =
+    SubFineRows(engine == EngineId.Mpv || engine == EngineId.Exoplayer, engine == EngineId.Mpv, hdr && engine != null)
+
+
+internal fun isHdrPicture(snap: PlayerSnapshot): Boolean {
+    val streams = (snap.versions.firstOrNull { it.id == snap.sourceId } ?: snap.versions.firstOrNull())?.mediaStreams
+    return hdrKind(streams?.let { com.gugugaga.core.defaultVideoStream(it) }) != null
+}
+
+
+fun subMarginMaxPercent(style: com.gugaart.ui.data.SubStylePrefs, engine: EngineId?): Int =
+    ((if (engine == EngineId.Mpv) minOf(com.gugaart.ui.data.SUB_MARGIN_MAX, 0.5 * style.scale) else com.gugaart.ui.data.SUB_MARGIN_MAX) * 100).toInt()
+
+
+fun subMarginPercent(style: com.gugaart.ui.data.SubStylePrefs, engine: EngineId?): Int =
+    ((style.effectiveMarginY ?: if (engine == EngineId.Mpv) 0.05 else 0.08) * 100).roundToInt().coerceIn(0, subMarginMaxPercent(style, engine))
+
+@Composable
+private fun SubtitleFineRows(play: PlaySession, snap: PlayerSnapshot) {
+    val store = com.gugaart.ui.screens.settings.rememberGugaStore()
+    val prefs by store.prefs.collectAsState()
+    val engine by play.controller.engineFlow.collectAsState()
+    val s = prefs.subStyle
+    val rows = subFineRows(engine?.id, isHdrPicture(snap))
+    fun set(f: (com.gugaart.ui.data.SubStylePrefs) -> com.gugaart.ui.data.SubStylePrefs) = store.update { it.copy(subStyle = f(it.subStyle)) }
+    if (rows.position) {
+        val at = subMarginPercent(s, engine?.id)
+        fun move(d: Int) = set { it.copy(marginY = (at + d).coerceIn(0, subMarginMaxPercent(it, engine?.id)) / 100.0) }
+        PanelStepper("位置", "$at%", { move(-1) }, { move(1) })
+    }
+    if (rows.outline) {
+        val all = com.gugaart.ui.data.SubOutline.entries
+        fun turn(d: Int) = set { it.copy(outline = all[(all.indexOf(it.outline) + d + all.size) % all.size]) }
+        PanelStepper("描边", s.outline.label, { turn(-1) }, { turn(1) }, cycle = true)
+    }
+    if (rows.brightness) {
+        val all = com.gugaart.ui.data.SUB_HDR_LEVELS
+        fun turn(d: Int) = set { it.copy(hdrDim = all[(all.indexOf(it.hdrDim).coerceAtLeast(0) + d).coerceIn(0, all.lastIndex)]) }
+        PanelStepper("调暗", com.gugaart.ui.data.subHdrText(s.hdrDim), { turn(-1) }, { turn(1) })
+    }
 }
 
 

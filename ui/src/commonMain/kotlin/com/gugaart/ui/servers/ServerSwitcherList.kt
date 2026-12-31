@@ -1,5 +1,15 @@
 package com.gugaart.ui.servers
 
+import com.gugaart.ui.lock.PrivateGate
+import com.gugaart.ui.lock.listedServers
+import com.gugaart.ui.lock.listedSubs
+import com.gugaart.ui.screens.settings.rememberGugaStore
+import com.gugaart.ui.data.Privacy
+import com.gugaart.ui.lock.PrivateCopy
+import com.gugaart.ui.lock.PrivateSource
+import com.gugugaga.core.assembleUrl
+import com.gugaart.ui.qr.QrImage
+import com.gugaart.ui.qr.QrCode
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -61,6 +71,8 @@ import com.gugaart.ui.theme.Guga
 import com.gugugaga.app.AppGraph
 import com.gugugaga.app.nav.Route
 import com.gugugaga.app.ui.LocalGraph
+import com.gugugaga.core.KtorTransport
+import com.gugugaga.core.platformHttpClient
 import com.gugugaga.app.ui.LocalOptionalGraph
 import com.gugugaga.ds.icons.GuguIcon
 import com.gugugaga.ds.icons.Icon
@@ -200,7 +212,7 @@ fun currentOtherServersPrefs(switcher: ServerSwitcher = currentServerSwitcher())
     LocalOtherServersPrefs.current ?: rememberOtherServersPrefs(switcher)
 
 
-enum class ManageStage { Menu, Rename, Delete }
+enum class ManageStage { Menu, Rename, Delete, Lines, AddCode }
 
 
 
@@ -219,6 +231,17 @@ class ServerListState(val switcher: ServerSwitcher, private val graph: AppGraph?
     var draft by mutableStateOf("")
 
 
+    val lines: ServerLinesState? = graph?.let { g ->
+        ServerLinesState(g.session, g.deps.transport ?: KtorTransport(platformHttpClient()), scope)
+    }
+
+
+    suspend fun addLink(e: ServerEntry): String {
+        val lines = graph?.session?.lines?.load(e.serverId).orEmpty()
+        return serverAddLink(listOf(e.address) + lines.map { assembleUrl(it.address) }, serverTitle(e), e.userName)
+    }
+
+
     var onClose: () -> Unit = {}
 
 
@@ -234,7 +257,17 @@ class ServerListState(val switcher: ServerSwitcher, private val graph: AppGraph?
 
 
     fun visible(entries: List<ServerEntry>): List<ServerEntry> =
-        if (entries.size > SEARCH_FROM && query.isNotBlank()) switcher.search(query) else entries
+        (if (entries.size > SEARCH_FROM && query.isNotBlank()) switcher.search(query) else entries).listedServers()
+
+
+    fun someHidden(entries: List<ServerEntry>): Boolean =
+        entries.listedServers().size != entries.size || com.gugaart.ui.tvbox.TvBoxHub.subs.let { it.listedSubs().size != it.size }
+
+
+    fun togglePrivate(e: ServerEntry, lockOn: Boolean) {
+        closeManage()
+        PrivateSource.toggle(Privacy.privateServer(e.serverId), lockOn) { Privacy.setServer(e.serverId, it) }
+    }
 
 
     fun pick(e: ServerEntry) {
@@ -297,6 +330,7 @@ class ServerListState(val switcher: ServerSwitcher, private val graph: AppGraph?
         managing = e.key
         stage = ManageStage.Menu
         draft = e.note.orEmpty()
+        lines?.open(e.serverId)
     }
 
     fun closeManage() {
@@ -449,6 +483,13 @@ fun ServerSwitcherList(state: ServerListState, look: ServerListLook, modifier: M
                 Rule()
             }
         }
+
+        if (state.lines != null && state.someHidden(entries)) {
+            val prefs by rememberGugaStore().prefs.collectAsState()
+            Box(Modifier.padding(horizontal = side)) {
+                ManageRow(GuguIcon.Lock, PrivateCopy.SHOW_HIDDEN, spec, look, tag = "server-show-private") { PrivateGate.ask(prefs.appLock) }
+            }
+        }
         AddRow(state, look, spec)
     }
 }
@@ -504,6 +545,22 @@ private fun ServerRow(state: ServerListState, e: ServerEntry, index: Int, look: 
 
 
 @Composable
+internal fun AddCode(state: ServerListState, e: ServerEntry, side: Dp, text: TextUnit) {
+    val colors = Guga.colors
+    var link by remember(e.key) { mutableStateOf<String?>(null) }
+    LaunchedEffect(e.key) { link = state.addLink(e) }
+    val code = link
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag("server-add-code")) {
+        if (code != null) {
+            if (runCatching { QrCode.encode(code) }.isSuccess) QrImage(code, Modifier.size(side))
+            else BasicText("地址过长，无法生成添加码", style = Guga.song(text, color = colors.seal), maxLines = 2)
+        }
+        BasicText("用手机相机扫描，可添加此服务器。不含密码。", Modifier.padding(top = 10.dp), style = Guga.song(text, color = colors.dim), maxLines = 3)
+    }
+}
+
+
+@Composable
 private fun ManageStrip(state: ServerListState, e: ServerEntry, look: ServerListLook, spec: ServerLookSpec) {
     val colors = Guga.colors
     val desktop = look == ServerListLook.Desktop
@@ -522,7 +579,18 @@ private fun ManageStrip(state: ServerListState, e: ServerEntry, look: ServerList
                     state.draft = e.note.orEmpty()
                     state.stage = ManageStage.Rename
                 }
+                state.lines?.let { l ->
+                    ManageRow(GuguIcon.Globe, "线路", spec, look, hint = lineCountText(l.count), tag = "server-manage-lines") {
+                        l.open(e.serverId)
+                        state.stage = ManageStage.Lines
+                    }
+                }
+                ManageRow(GuguIcon.MonitorSmartphone, "生成添加码", spec, look, tag = "server-manage-code") { state.stage = ManageStage.AddCode }
                 ManageRow(GuguIcon.LogIn, "使用其他账号登录", spec, look, tag = "server-manage-login") { state.loginOther(e) }
+                if (state.lines != null) {
+                    val prefs by rememberGugaStore().prefs.collectAsState()
+                    ManageRow(GuguIcon.Lock, if (Privacy.privateServer(e.serverId)) PrivateCopy.SHOW else PrivateCopy.HIDE, spec, look, tag = "server-manage-private") { state.togglePrivate(e, prefs.appLock) }
+                }
                 ManageRow(GuguIcon.Trash, "移除此服务器", spec, look, enabled = !e.isCurrent, danger = true, hint = if (e.isCurrent) ServerSwitchCopy.CURRENT_CANNOT_DELETE else null, tag = "server-manage-delete") {
                     state.stage = ManageStage.Delete
                 }
@@ -532,6 +600,11 @@ private fun ManageStrip(state: ServerListState, e: ServerEntry, look: ServerList
                 InputLine(state.draft, { state.draft = it }, e.name, Modifier.padding(top = spec.rowPad * 0.4f), tag = "server-note-input")
                 ManageButtons(look, "保存", { state.saveNote(e) }, danger = false) { state.closeManage() }
             }
+            ManageStage.AddCode -> {
+                AddCode(state, e, if (desktop) Guga.rem(18f) else 200.dp, spec.sub)
+                ManageRow(GuguIcon.ChevronLeft, "返回", spec, look, tag = "server-code-back") { state.stage = ManageStage.Menu }
+            }
+            ManageStage.Lines -> state.lines?.let { ServerLinesPanel(it, spec, look) { state.stage = ManageStage.Menu } }
             ManageStage.Delete -> {
                 BasicText(ServerSwitchCopy.deleteTitle(), Modifier.padding(top = spec.rowPad * 0.6f), style = Guga.song(spec.title * 0.94f, FontWeight.Black), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 ManageButtons(look, "移除", { state.delete(e) }, danger = true) { state.closeManage() }
@@ -541,7 +614,7 @@ private fun ManageStrip(state: ServerListState, e: ServerEntry, look: ServerList
 }
 
 @Composable
-private fun ManageRow(icon: GuguIcon, text: String, spec: ServerLookSpec, look: ServerListLook, enabled: Boolean = true, danger: Boolean = false, hint: String? = null, tag: String, onClick: () -> Unit) {
+internal fun ManageRow(icon: GuguIcon, text: String, spec: ServerLookSpec, look: ServerListLook, enabled: Boolean = true, danger: Boolean = false, hint: String? = null, tag: String, onClick: () -> Unit) {
     val colors = Guga.colors
     val press = rememberPressState()
     val hover = rememberHover()
@@ -572,7 +645,7 @@ private fun ManageRow(icon: GuguIcon, text: String, spec: ServerLookSpec, look: 
 
 
 @Composable
-private fun ManageButtons(look: ServerListLook, confirm: String, onConfirm: () -> Unit, danger: Boolean, onCancel: () -> Unit) {
+internal fun ManageButtons(look: ServerListLook, confirm: String, onConfirm: () -> Unit, danger: Boolean, onCancel: () -> Unit) {
     val colors = Guga.colors
     if (look == ServerListLook.Desktop) {
         Row(Modifier.fillMaxWidth().padding(top = Guga.rem(1.2f)), horizontalArrangement = Arrangement.spacedBy(Guga.rem(1f), Alignment.End)) {

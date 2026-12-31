@@ -1,5 +1,6 @@
 package com.gugaart.ui.tv
 
+import com.gugaart.ui.screens.play
 import com.gugaart.ui.screens.canHideFromResume
 import com.gugaart.ui.screens.hideFromResume
 import androidx.compose.foundation.background
@@ -162,14 +163,18 @@ object TvLongPressMenu {
         var from by remember(t) { mutableStateOf<String?>(null) }
 
         val secret = if (only != null) null else com.gugaart.ui.lock.rememberPrivateMenu(t)
+
+        val album = remember(t) { if (only != null) null else com.gugaart.ui.data.RemoteBrowse.contentClient(g)?.let { com.gugaart.ui.data.Albums.itemOf(it, t) } }
+        var page by remember(t) { mutableStateOf(0) }
         LaunchedEffect(secret?.asking != null) { if (secret?.asking != null) stage = "private" else if (stage == "private") stage = "menu" }
 
         LaunchedEffect(t, stage) {
             if (stage != "menu") from = stage else if (from == null) return@LaunchedEffect
             val key = when {
                 stage == "del" -> "$TV_MENU_ZONE/del-cancel"
+                stage == "album" -> "$TV_MENU_ZONE/" + if (com.gugaart.ui.data.Albums.all().isEmpty()) "album-new" else "album-0"
                 stage == "private" -> "$TV_MENU_ZONE/private-here"
-                else -> if (from == "del") "$TV_MENU_ZONE/delete" else "$TV_MENU_ZONE/private"
+                else -> if (from == "del") "$TV_MENU_ZONE/delete" else if (from == "album") "$TV_MENU_ZONE/album" else "$TV_MENU_ZONE/private"
             }
             repeat(30) {
                 if (g.focus.request(key)) return@LaunchedEffect
@@ -179,13 +184,15 @@ object TvLongPressMenu {
         val own = remember(t) { only }
         val manage = own == null && ItemManage.canManage() && t.kind != Kind.Person
         TvModal()
-        TvBack { if (stage == "private") secret?.back() else if (stage == "del" && !busy) stage = "menu" else if (!busy) close() }
+        TvBack { if (stage == "private") secret?.back() else if (stage == "del" && !busy || stage == "album") stage = "menu" else if (!busy) close() }
         val favId = if (t.kind == Kind.Episode) t.seriesId ?: t.id else t.id
         val fav = chrome.isFavorite(favId, t.favorite && t.kind != Kind.Episode)
         val played = chrome.isPlayed(t.id, t.played)
         val playable = t.kind == Kind.Movie || t.kind == Kind.Episode
         val actions = own ?: buildList {
             if (playable) add(TvMenuAction("play", if (t.kind == Kind.Episode) "播放本集" else "播放", GuguIcon.Play) { tv.playCard(g, t) })
+            if (playable && t.progress > 0f) add(TvMenuAction("restart", "从头播放", GuguIcon.RotateCcw) { g.play(t.id, 0L) })
+            if (t.kind == Kind.Series) add(TvMenuAction("shuffle", "随机播放", GuguIcon.Shuffle) { com.gugaart.ui.data.shuffleSeries(g, t) })
             add(TvMenuAction("detail", if (t.kind == Kind.Episode) "查看剧集" else "查看详情", GuguIcon.Info) { g.open(if (t.kind == Kind.Episode) t.seriesId ?: t.id else t.id) })
 
             if (playable) add(TvMenuAction("subs", "搜索字幕…", GuguIcon.Captions) {
@@ -199,6 +206,7 @@ object TvLongPressMenu {
                 if (playable && t.progress > 0f && !played && g.canHideFromResume()) add(TvMenuAction("hide-resume", "从继续观看移除", GuguIcon.X) { g.hideFromResume(chrome, t.id) })
             }
             if (secret != null) add(TvMenuAction("private", secret.label, GuguIcon.Lock, closes = false) { secret.press { onSkipRestore(); close(); g.scope.launch { delay(120); tvRescueFocus(g, tv) } } })
+            if (album != null) add(TvMenuAction("album", com.gugaart.ui.screens.albums.AlbumCopy.ADD, GuguIcon.FolderOpen, stay = true, closes = false) { status = null; page = 0; stage = "album" })
             addAll(more)
             if (manage) {
                 add(TvMenuAction("refresh", "刷新元数据", GuguIcon.RefreshCw, closes = false) {
@@ -213,7 +221,8 @@ object TvLongPressMenu {
             }
         }.let { menu ->
             val done = { onSkipRestore(); close(); g.scope.launch { delay(120); tvRescueFocus(g, tv) }; Unit }
-            if (stage == "private" && secret != null) listOf(
+            if (stage == "album" && album != null) albumActions(album, page, { page = it }, { status = it }, { stage = "menu" })
+            else if (stage == "private" && secret != null) listOf(
                 TvMenuAction("private-here", com.gugaart.ui.lock.PrivateCopy.HERE, GuguIcon.Lock, closes = false) { secret.hide(false, done) },
                 TvMenuAction("private-all", com.gugaart.ui.lock.PrivateCopy.EVERYWHERE, GuguIcon.Lock, closes = false) { secret.hide(true, done) },
                 TvMenuAction("private-back", "取消", GuguIcon.X, closes = false) { secret.back() },
@@ -276,7 +285,7 @@ object TvLongPressMenu {
                             drawRect(colors.seal, size = Size(TvMenuSpec.EDGE.toPx(), size.height))
 
                             val a = 12.dp.toPx()
-                            drawPath(Path().apply { moveTo(0f, 60.dp.toPx()); lineTo(-a, 60.dp.toPx() + a); lineTo(0f, 60.dp.toPx() + 2 * a); close() }, colors.seal)
+                            if (h != null) drawPath(Path().apply { moveTo(0f, 60.dp.toPx()); lineTo(-a, 60.dp.toPx() + a); lineTo(0f, 60.dp.toPx() + 2 * a); close() }, colors.seal)
                         }
                         .tvTrap(TV_MENU_ZONE) { target != null }
                         .padding(start = 26.dp + TvMenuSpec.EDGE, end = 26.dp, top = 24.dp, bottom = 14.dp)
@@ -293,6 +302,7 @@ object TvLongPressMenu {
                     )
                     Box(Modifier.padding(top = 14.dp, bottom = 4.dp).fillMaxWidth().height(2.dp).background(colors.onInk))
                     if (stage == "private") BasicText(com.gugaart.ui.lock.PrivateCopy.ASK, Modifier.padding(top = 12.dp, bottom = 20.dp), style = Guga.song(27.sp, FontWeight.Black, colors.onInk), maxLines = 1)
+                    if (stage == "album") BasicText("加入专辑", Modifier.padding(top = 12.dp, bottom = 10.dp), style = Guga.song(27.sp, FontWeight.Black, colors.onInk), maxLines = 1)
                     if (stage == "del") {
                         BasicText("确定删除？", Modifier.padding(top = 12.dp), style = Guga.song(27.sp, FontWeight.Black, TvMenuSpec.LABEL), maxLines = 1)
                         BasicText("将从服务器删除媒体文件，且无法恢复", Modifier.padding(top = 6.dp, bottom = 10.dp).testTag("tv-menu-del-note"), style = Guga.song(22.sp, color = colors.onInk.copy(alpha = 0.8f)), maxLines = 2)
@@ -328,6 +338,34 @@ object TvLongPressMenu {
                 }
             }
         }
+    }
+}
+
+
+private const val ALBUM_PAGE = 6
+
+private fun albumActions(item: com.gugaart.ui.data.AlbumItem, page: Int, turn: (Int) -> Unit, say: (String?) -> Unit, back: () -> Unit): List<TvMenuAction> {
+    val albums = com.gugaart.ui.data.Albums.all()
+    val pages = ((albums.size + ALBUM_PAGE - 1) / ALBUM_PAGE).coerceAtLeast(1)
+    val at = page % pages
+    return buildList {
+        albums.drop(at * ALBUM_PAGE).take(ALBUM_PAGE).forEachIndexed { i, a ->
+            val inside = a.has(item)
+            add(TvMenuAction("album-$i", a.name, if (inside) GuguIcon.Check else GuguIcon.Plus, stay = true, closes = false) {
+                say(null)
+                if (inside) com.gugaart.ui.data.Albums.remove(a.id, item.key)
+                else if (!com.gugaart.ui.data.Albums.add(a.id, item)) say(com.gugaart.ui.screens.albums.AlbumCopy.FULL)
+            })
+        }
+        if (pages > 1) add(TvMenuAction("album-more", "更多专辑（${at + 1} / $pages）", GuguIcon.ChevronDown, stay = true, closes = false) { turn(at + 1) })
+        add(TvMenuAction("album-new", com.gugaart.ui.screens.albums.AlbumCopy.NEW, GuguIcon.FolderOpen, stay = true, closes = false) {
+            val made = com.gugaart.ui.data.Albums.create("")
+            if (made == null) say(com.gugaart.ui.screens.albums.AlbumCopy.TOO_MANY) else {
+                com.gugaart.ui.data.Albums.add(made.id, item)
+                say("已加入「${made.name}」")
+            }
+        })
+        add(TvMenuAction("album-back", "完成", GuguIcon.X, stay = true, closes = false) { back() })
     }
 }
 

@@ -109,6 +109,8 @@ object TvBoxPanCenter {
     fun pageUrl(lanHost: String?): String? = lanHost?.takeIf { it.isNotBlank() }?.let { "http://$it:$lastPort/proxy?do=pan&action=config" }
 
     private suspend fun call(http: TvBoxHttp, query: String): JsonObject? {
+
+        if (TvBoxSpiders.host == null) return null
         for (p in listOf(lastPort) + ports.filter { it != lastPort }) {
             val r = try {
                 http.get("${base(p)}&$query", emptyMap())

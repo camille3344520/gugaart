@@ -137,7 +137,9 @@ private fun PhoneNoSite(sub: TvBoxSub, config: TvBoxConfig) {
 
     PhonePage(sub.phoneName ?: "订阅", if (searchOnly || needsSpider) "" else "0 个站点") {
         when {
-            searchOnly -> PhoneNotice("tvbox-search-only", "举笔", "此订阅当前仅支持搜索", "在「站点」页开启爬虫后可浏览站点；网盘搜索可直接使用", action = "搜索", onAction = { g.nav.navigate(Route.Search()) }, other = "切换订阅", onOther = ServerSheet::show)
+            config.sites.isEmpty() && config.lives.isNotEmpty() -> PhoneNotice("tvbox-live-only", "举笔", LIVE_ONLY, null, action = OPEN_LIVE, onAction = { TvBoxPhoneNav.goLive() }, other = "切换订阅", onOther = ServerSheet::show)
+            searchOnly -> PhoneNotice(
+"tvbox-search-only", "举笔", "此订阅当前仅支持搜索", "在「站点」页开启爬虫后可浏览站点；网盘搜索可直接使用", action = "搜索", onAction = { g.nav.navigate(Route.Search()) }, other = "切换订阅", onOther = ServerSheet::show)
             needsSpider -> PhoneNotice("tvbox-need-spider", "摆稿纸", "此订阅需开启爬虫", null, action = "开启爬虫", onAction = { com.gugaart.tvbox.TvBoxSpiders.setEnabled(true) }, other = "切换订阅", onOther = ServerSheet::show)
             else -> PhoneNotice("tvbox-no-site", "摊手", "此订阅没有可用站点", null, action = "切换订阅", onAction = ServerSheet::show)
         }

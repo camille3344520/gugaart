@@ -6,6 +6,7 @@
 
 
 
+
 package com.gugaart.desktop.upstream
 
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -383,7 +384,7 @@ class DesktopPlayerPlatform(
     }
 
 
-    override val externalPlayers: ExternalPlayers = externalPlayersImpl
+    override val externalPlayers: ExternalPlayers = com.gugaart.desktop.win.QuotelessExternalPlayers(externalPlayersImpl)
 
     override fun createEngine(id: EngineId): PlayerEngine? = when (id) {
         EngineId.Mpv -> NativeEngine(MpvBackend(mpv, passthrough))
@@ -494,12 +495,12 @@ class MpvScreenshots(
 
 
         internal fun target(home: String, nowMs: Long, exists: (java.io.File) -> Boolean = { it.exists() }): Pair<java.io.File, String> {
-            val dir = java.io.File(picturesDir(home), "咕咕嘎嘎播放器")
+            val dir = java.io.File(picturesDir(home), "gugaart")
             val name = stamp(nowMs)
             var file = java.io.File(dir, "$name.jpg")
             var n = 2
             while (exists(file)) file = java.io.File(dir, "$name ($n).jpg").also { n++ }
-            return file to "图片\\咕咕嘎嘎播放器\\${file.name}"
+            return file to "图片\\gugaart\\${file.name}"
         }
 
 

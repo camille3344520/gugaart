@@ -41,6 +41,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 
 
+
 data class TvBoxLineKey(val source: String, val line: Int)
 
 
@@ -115,13 +116,14 @@ internal fun tvboxIsShare(url: String): Boolean = com.gugaart.tvbox.pan.PanLinks
 
 
 
+
 internal fun tvboxLineNumbers(eps: List<TvEpisode>): List<Int?> {
     val regular = eps.map { !EXTRA_EPISODE.containsMatchIn(it.name) && !tvboxIsShare(it.url) }
     val single = regular.count { it } == 1
     var k = 0
     return eps.mapIndexed { i, e ->
         if (!regular[i]) return@mapIndexed null
-        val n = if (single) tvboxEpisodeMarked(e.name) ?: 1 else tvboxEpisodeNumber(e.name, k)
+        val n = if (single) tvboxEpisodeMarked(e.name)?.let { tvboxWithPart(it, e.name) } ?: 1 else tvboxEpisodeKey(e.name, k)
         k++
         n
     }
@@ -139,11 +141,11 @@ private val FILE_TAIL = Regex("""\.(mp4|mkv|ts|avi|mov|flv|m2ts|webm|rmvb|wmv|mp
 internal fun tvboxFileTitle(raw: String): String =
     raw.replace(FILE_SIZE, " ").trim().replace(FILE_TAIL, "").trim(' ', '-', '_', '·', '|', '\u3000').ifEmpty { raw.trim() }.let(::datedEpisode)
 
-private val DATE_NAME = Regex("""^(20[0-9]{2})[-./年]?(0[1-9]|1[0-2])[-./月]?(0[1-9]|[12][0-9]|3[01])日?\s*期?$""")
+private val DATE_NAME = Regex("""^(20[0-9]{2})[-./年]?(0[1-9]|1[0-2])[-./月]?(0[1-9]|[12][0-9]|3[01])日?\s*期?\s*[（(]?\s*([上中下])?\s*[)）]?$""")
 
 
 private fun datedEpisode(name: String): String =
-    DATE_NAME.matchEntire(name)?.let { m -> "${m.groupValues[1]}-${m.groupValues[2]}-${m.groupValues[3]} 期" } ?: name
+    DATE_NAME.matchEntire(name)?.let { m -> "${m.groupValues[1]}-${m.groupValues[2]}-${m.groupValues[3]} 期 ${m.groupValues[4]}".trim() } ?: name
 
 private val EXTRA_NOISE = Regex("""[第集\s._\-·]""")
 private val LEADING_ZEROS = Regex("""(?<![0-9])0+(?=[0-9])""")
@@ -161,7 +163,8 @@ fun buildTvBoxEpisodeList(origins: List<TvBoxOrigin>, expected: Int? = null): Tv
     val lines = ArrayList<TvBoxLineChoice>()
     val names = ArrayList<String>()
     val votes = ArrayList<Int>()
-    val zeroLines = HashSet<TvBoxLineKey>()
+
+    val zeroLines = ArrayList<TvBoxLineKey>()
     var order = 0
     for (o in origins) {
         val d = o.detail
@@ -192,8 +195,8 @@ fun buildTvBoxEpisodeList(origins: List<TvBoxOrigin>, expected: Int? = null): Tv
                     }
                     n == null -> if (extraKeys.add(tvboxExtraKey(e.name))) extras += c
                     else -> {
-                        if (n == 0) zeroLines += TvBoxLineKey(sourceId, li)
-                        largestNumber = maxOf(largestNumber, n)
+                        if (tvboxPlainNumber(n) == 0) zeroLines += TvBoxLineKey(sourceId, li)
+                        largestNumber = maxOf(largestNumber, tvboxPlainNumber(n))
                         byNo.getOrPut(n) { ArrayList() } += c
                         names += e.name
                     }
@@ -218,43 +221,53 @@ fun buildTvBoxEpisodeList(origins: List<TvBoxOrigin>, expected: Int? = null): Tv
         }
     }
 
-    if (zeroLines.isNotEmpty() && byNo.keys.any { it > 0 }) {
-        for (c in byNo.remove(0).orEmpty()) {
+    if (zeroLines.isNotEmpty() && byNo.keys.any { tvboxPlainNumber(it) > 0 }) {
+        for (n in byNo.keys.filter { tvboxPlainNumber(it) == 0 }.sorted()) for (c in byNo.remove(n).orEmpty()) {
             if (extraKeys.add(tvboxExtraKey(c.name))) extras += c
         }
         for (i in lines.indices) {
             val line = lines[i]
-            if (line.key in zeroLines) lines[i] = line.copy(count = line.count - 1)
+            val zero = zeroLines.count { it == line.key }
+            if (zero > 0) lines[i] = line.copy(count = line.count - zero)
         }
     }
 
     val cap = expected?.takeIf { it > 0 } ?: tvboxVotedEpisodes(votes)?.let { it + 2 }
 
-    if (cap != null && byNo.keys.count { it in 1..cap } * 3 >= byNo.size) byNo.keys.filter { it > cap }.forEach { byNo.remove(it) }
-    val present = byNo.keys.sorted()
+    val counted = byNo.keys.mapTo(HashSet(), ::tvboxPlainNumber)
+    if (cap != null && counted.count { it in 1..cap } * 3 >= counted.size) byNo.keys.filter { tvboxPlainNumber(it) > cap }.forEach { byNo.remove(it) }
+    val present = byNo.keys.sortedBy(::tvboxOrder)
     if (present.isEmpty()) return TvBoxEpisodeList(emptyList(), extras.take(MAX_EXTRAS), lines, shares)
     val unit = when {
         names.count { it.contains('期') } * 2 > names.size -> "期"
         names.count { it.contains('话') || it.contains('話') } * 2 > names.size -> "话"
         else -> "集"
     }
-    val lo = if (present.first() <= 0) present.first() else 1
-    val hi = present.last()
 
-    val whole = hi <= MAX_EPISODE && hi - lo + 1 <= present.size * 2 + 2
+    val parts = present.groupBy(::tvboxPlainNumber)
+    val plain = parts.keys.toList()
+    val lo = if (plain.first() <= 0) plain.first() else 1
+    val hi = plain.last()
 
-    val from = if (whole) lo else present.first().takeIf { it > 1 && unit != "期" && hi <= MAX_EPISODE && hi - it + 1 <= present.size * 2 + 2 }
+    val whole = hi <= MAX_EPISODE && hi - lo + 1 <= plain.size * 2 + 2
+
+    val from = if (whole) lo else plain.first().takeIf { it > 1 && unit != "期" && hi <= MAX_EPISODE && hi - it + 1 <= plain.size * 2 + 2 }
     val dense = from != null
-    val numbers = if (from != null) (from..hi).toList() else present
+    val numbers = if (from != null) (from..hi).flatMap { parts[it] ?: listOf(it) } else present
     val episodes = numbers.map { n ->
         val cands = byNo[n].orEmpty().sortedBy { it.order }
-        val own = cands.firstOrNull()?.name.orEmpty()
+        val no = tvboxPlainNumber(n)
+
+        val marked = cands.firstOrNull { tvboxPartWritten(it.name, no) != null }
+        val part = tvboxPartOf(n).takeIf { it > 0 } ?: 0.takeIf { marked != null || parts[no].orEmpty().size > 1 }
+        val numbered = tvboxNumberLabel(n, unit, part)
+        val own = (marked ?: cands.firstOrNull())?.name.orEmpty()
 
         val shown = tvboxFileTitle(own)
         val label = if (whole || own.isEmpty() || SXE_NAME.containsMatchIn(shown) && !HAN.containsMatchIn(shown)) {
-            "第 $n $unit"
+            numbered
         } else {
-            shown.takeIf { t -> t.isNotEmpty() && !(dense && t.all { it.isDigit() }) } ?: "第 $n $unit"
+            shown.takeIf { t -> t.isNotEmpty() && !(dense && t.all { it.isDigit() }) } ?: numbered
         }
         TvBoxUnifiedEpisode(n, label, cands)
     }
@@ -277,7 +290,8 @@ internal fun tvboxNeedsNote(needs: Map<Int, SpiderPan?>): String? {
     val by = needs.entries.filter { it.value != null }.groupBy({ it.value!! }, { it.key })
     if (by.isEmpty()) return null
     return by.entries.joinToString("；") { (p, ns) ->
-        val list = ns.sorted()
+
+        val list = ns.sortedBy(::tvboxOrder).map { n -> tvboxNumberLabel(n).removePrefix("第 ").replace(" 集", "") }
         val shown = if (list.size > 6) list.take(6).joinToString("、") + " 等 ${list.size} 集" else list.joinToString("、") + " 集"
         "第 ${shown}需登录${p.label}"
     }
@@ -561,7 +575,7 @@ internal fun tvboxResumeEpisode(list: TvBoxEpisodeList, watch: TvBoxWatch?, d: T
     val w = watch ?: return null
     val n = TvBoxHistory.episodeNoOf(w, d) ?: return null
     if (w.done) {
-        list.playable.firstOrNull { it.number > n }?.let { return it }
+        list.playable.firstOrNull { tvboxOrder(it.number) > tvboxOrder(n) }?.let { return it }
         if (list.episodes.size <= 1) return null
     }
     return list.episode(n)?.takeIf { !it.missing }
@@ -598,7 +612,7 @@ internal fun pickTvBoxLine(g: com.gugugaga.app.AppGraph, work: TvBoxRef, c: TvBo
 
 internal fun tvboxStartsLate(list: TvBoxEpisodeList): Boolean {
     val first = list.playable.firstOrNull() ?: return false
-    return list.episodes.size > 1 && first.number in 2..MAX_EPISODE && !ISSUE_LABEL.containsMatchIn(first.label)
+    return list.episodes.size > 1 && tvboxPlainNumber(first.number) in 2..MAX_EPISODE && !ISSUE_LABEL.containsMatchIn(first.label)
 }
 
 

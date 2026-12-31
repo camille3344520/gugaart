@@ -427,6 +427,7 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
                 val tvboxIn = com.gugaart.tvbox.TvBoxFeature.enabled && com.gugaart.ui.tvbox.TvBoxHub.active != null
 
                 com.gugaart.ui.tvbox.TvBoxPhoneNav.goHome = { tab = PhoneTab.Home }
+                com.gugaart.ui.tvbox.TvBoxPhoneNav.goLive = { tab = PhoneTab.Discover }
                 val signedIn = session != null || tvboxIn
                 val inPlayer = playing && (session != null || (tvboxIn && com.gugaart.ui.tvbox.TvBoxRef.isTvBox((route as? Route.Play)?.id)))
                 val lastPage = remember { arrayOf<Route>(Route.Home) }
@@ -538,7 +539,7 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
                 if (mode == UiMode.Tv) TvLongPressMenu.Host()
                 if (mode == UiMode.Phone) com.gugaart.ui.screens.PhoneItemMenu.Host()
 
-                if (mode == UiMode.Phone) com.gugaart.ui.download.DownloadSheet.Host()
+                if (mode != UiMode.Tv) com.gugaart.ui.download.DownloadSheet.Host()
 
                 if (!playing && (session != null || com.gugaart.ui.tvbox.TvBoxHub.active != null) && mode == UiMode.Phone) com.gugaart.ui.servers.ServerSheet.Host()
 
@@ -567,9 +568,17 @@ fun GugaartFrame(backend: GlassBackend, today: Today, prefs: GugaPrefs = GugaPre
                     }
                 }
 
+                val incoming = com.gugaart.ui.servers.ServerImport.pending
+                LaunchedEffect(incoming, playing, session != null) {
+                    if (incoming == null) return@LaunchedEffect
+                    if (playing) com.gugaart.ui.components.AppTip.show("离开播放后打开添加服务器")
+                    else if (session != null && graph.nav.route !is Route.Servers) graph.nav.navigate(Route.Servers)
+                }
+
                 if (phone) SheetGhosts.Host()
 
                 com.gugaart.ui.lock.PrivateRoot(mode)
+                com.gugaart.ui.lock.PrivateSourceGate(tv = mode == UiMode.Tv, playing = playing)
                 com.gugaart.ui.lock.AppLockHost(tv = mode == UiMode.Tv)
             }
         }
@@ -612,8 +621,9 @@ private fun PhonePage(page: IssuePage, today: Today, tvboxIn: Boolean, emby: Boo
         is Route.History -> when (r.tab) {
             "favorites" -> if (tvboxIn) com.gugaart.ui.tvbox.TvBoxPhoneFavorites() else FavsScreen()
             com.gugaart.ui.lock.PRIVATE_TAB -> com.gugaart.ui.screens.me.PrivatePage()
+            com.gugaart.ui.screens.me.YEAR_TAB -> com.gugaart.ui.screens.me.WatchYearPage()
             com.gugaart.ui.download.DOWNLOADS_TAB -> com.gugaart.ui.download.DownloadsScreen()
-            else -> HistoryScreen()
+            else -> if (com.gugaart.ui.screens.albums.isAlbumsTab(r.tab)) com.gugaart.ui.screens.albums.AlbumsPage(r.tab.orEmpty()) else HistoryScreen()
         }
 
         is Route.Browse -> if (r.kind == com.gugugaga.app.nav.BrowseKind.Favorites) FavsScreen() else ComingPage(today, "此页面")

@@ -92,6 +92,8 @@ internal class CardSource(
     val server: () -> String? = { null },
 
     val secret: (PlayerSnapshot) -> Boolean = com.gugaart.ui.player.PrivatePlay::covers,
+
+    val fill: (PlayerSnapshot) -> PlayerSnapshot = { it },
 )
 
 
@@ -150,7 +152,7 @@ internal class MediaCardFeed(
             else if (!moving) leftover.value = card?.status.let { it != null && it != CardStatus.Paused }
             moving = snap.switching != null
             val secret = s.secret(snap)
-            val now = systemCardOf(snap, lock || secret, leftover.value) ?: return@collect
+            val now = systemCardOf(s.fill(snap), lock || secret, leftover.value) ?: return@collect
             if (now != card) {
                 card = now
                 host.show(now, art.takeIf { now.picture })
@@ -235,7 +237,7 @@ internal class WindowsNowPlaying(private val graph: AppGraph, frame: () -> java.
                 MediaKey.Previous -> p.prev()
             }
         }
-        feed.attach(CardSource(p.controller.snapshot, { snap -> mediaCardPictures(p, snap, graph.session.session.value?.client) }, onKey, { p.remote?.serverId }))
+        feed.attach(CardSource(p.controller.snapshot, { snap -> mediaCardPictures(p, snap, graph.session.session.value?.client) }, onKey, { p.remote?.serverId }, fill = p::withQueue))
     }
 
     private fun leave() {

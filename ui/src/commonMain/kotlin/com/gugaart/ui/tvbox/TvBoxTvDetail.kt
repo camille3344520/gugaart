@@ -103,6 +103,8 @@ fun TvBoxTvDetail(ref: TvBoxRef, today: Today) {
     var error by remember(ref.item) { mutableStateOf<String?>(null) }
     var attempt by remember(ref.item) { mutableIntStateOf(0) }
     var asked by remember(ref.item) { mutableIntStateOf(-1) }
+    var moveTo by remember(ref.item) { mutableStateOf<TvBoxRef?>(null) }
+    TvBoxMoveWhenOnTop(ref, moveTo)
     LaunchedEffect(ref.item, attempt, TvBoxHub.states[ref.sub]) {
         if (detail != null) return@LaunchedEffect
         if (TvBoxHub.config(ref.sub) == null) {
@@ -132,8 +134,9 @@ fun TvBoxTvDetail(ref: TvBoxRef, today: Today) {
                 }
                 used.routeId != ref.item.routeId -> {
                     TvBoxCardArt.note(used, TvBoxCardArt.of(ref))
-                    g.nav.replace(Route.Item(used.routeId))
+                    moveTo = used
                     null
+
                 }
                 else -> dd
             }

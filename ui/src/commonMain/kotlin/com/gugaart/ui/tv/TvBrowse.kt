@@ -46,6 +46,8 @@ import com.gugaart.ui.components.CoverImage
 import com.gugaart.ui.data.Framing
 import com.gugaart.ui.data.ItemManage
 import com.gugaart.ui.data.LibraryEntry
+import com.gugaart.ui.data.rememberLibraryPref
+import com.gugaart.ui.data.arranged
 import com.gugaart.ui.data.Load
 import com.gugaart.ui.data.Title
 import com.gugaart.ui.data.loadLibraries
@@ -62,6 +64,12 @@ import com.gugaart.ui.screens.wall.Decade
 import com.gugaart.ui.screens.wall.WallEnd
 import com.gugaart.ui.screens.wall.WallFilter
 import com.gugaart.ui.screens.wall.WallSort
+import com.gugaart.ui.screens.wall.wallSorts
+import com.gugaart.ui.screens.wall.toMore
+import com.gugaart.ui.screens.wall.rememberUhd
+import com.gugaart.ui.screens.wall.regionOptions
+import com.gugaart.ui.screens.wall.UHD_LABEL
+import com.gugaart.ui.data.WallPref
 import com.gugaart.ui.screens.wall.WatchState
 import com.gugaart.ui.screens.wall.genreOptions
 import com.gugaart.ui.screens.wall.loadWall
@@ -163,7 +171,8 @@ fun TvLibsScreen(today: Today) {
             TvLibs(views.mapIndexed { i, lib -> lib.copy(titles = n[i]) }, latest)
         }
     }
-    val data = load.value
+    val libraryPref = rememberLibraryPref()
+    val data = load.value?.let { it.copy(libraries = it.libraries.arranged(libraryPref)) }
     var at by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().testTag("tv-libs")) {
         TvPageHeader("片库", today = today, trailing = data?.let { d -> "${d.libraries.size} 个媒体库" + d.libraries.mapNotNull { it.titles }.takeIf { it.isNotEmpty() }?.let { " · ${it.sum()} 部" }.orEmpty() })
@@ -356,24 +365,29 @@ private fun TvWallScreen(lib: LibraryEntry, today: Today) {
 
     val settings = LocalGugaSettings.current
     val saved = settings?.prefs?.value?.wall?.get(lib.id)
+    val savedMore = settings?.prefs?.value?.wallMore?.get(lib.id)
     var sort by remember(lib.id) { mutableStateOf(saved?.toSort(WallSort.Added) ?: WallSort.Added) }
     var filter by remember(lib.id) {
         mutableStateOf(
             if (preset.wallGenres.isNotEmpty() || preset.wallDecades.isNotEmpty()) WallFilter(genres = preset.wallGenres, decades = Decade.entries.filter { it.label in preset.wallDecades }.toSet())
-            else saved?.toFilter() ?: WallFilter(),
+            else (saved ?: WallPref()).toFilter(savedMore),
         )
     }
     LaunchedEffect(filter, sort, lib.id) {
-        settings?.update { p -> p.copy(wall = p.wall + (lib.id to filter.toPref(sort))) }
+        settings?.update { p -> p.withWall(lib.id, filter.toPref(sort), filter.toMore()) }
     }
     var panel by remember { mutableStateOf(preset.state == "filter" || preset.wallPanel != null) }
     var from by remember { mutableStateOf<PressState?>(null) }
     val load = com.gugaart.ui.data.rememberLoadSteps("tv-wall", lib.id, sort, behind = ::wallBehind, freshen = ::wallFreshen, survivesDelete = true) { c, emit -> loadWall(c, lib, sort, onPage = emit) }
     val all = load.value?.first
     val total = load.value?.second
-    val shown = remember(all, filter) { all?.filter(filter::accepts) }
+    val uhd = rememberUhd(lib, panel || filter.uhd)
+
+    LaunchedEffect(uhd) { if (uhd != null && uhd.ids == null && filter.uhd) filter = filter.copy(uhd = false) }
+    val shown = remember(all, filter, uhd) { all?.filter { filter.accepts(it, uhd?.ids) } }
     val wallKey = remember(load.valueKeys, filter) { listOf(load.valueKeys, filter) }
     val genres = remember(all) { genreOptions(all.orEmpty(), 6) }
+    val regions = remember(all) { regionOptions(all.orEmpty(), 6) }
     val loading = preset.state == "loading" || (all == null && load.error == null)
 
     TvMenuKey {
@@ -428,7 +442,7 @@ private fun TvWallScreen(lib: LibraryEntry, today: Today) {
                 shown.isNullOrEmpty() -> Column(Modifier.padding(top = 200.dp).padding(end = if (panel) TvBrowseSpec.FILTER_W + 80.dp else 0.dp)) {
                     TvStateView(
                         "tv-wall-none", "摊手",
-                        "「${(listOf(sort.label) + filter.genres + filter.decades.map { it.label } + filter.states.map { it.label }).joinToString(" · ")}」无结果",
+                        "「${(listOf(sort.label) + filter.genres + filter.regions + listOfNotNull(UHD_LABEL.takeIf { filter.uhd }) + filter.decades.map { it.label } + filter.states.map { it.label }).joinToString(" · ")}」无结果",
                         MascotLines.pick("wall.none", hour = LocalHour.current, seed = today.day),
                         action = if (panel) null else "清除筛选", onAction = { filter = WallFilter() },
                     )
@@ -440,8 +454,9 @@ private fun TvWallScreen(lib: LibraryEntry, today: Today) {
             if (panel) {
                 TvModal()
                 FocusZoneScope("tv-filter") {
-                    Column(
-                        Modifier.align(Alignment.TopEnd).padding(end = TvSpec.RIGHT, top = 26.dp).width(TvBrowseSpec.FILTER_W)
+
+                    TvScrollColumn(
+                        Modifier.align(Alignment.TopEnd).padding(end = TvSpec.RIGHT, top = 26.dp, bottom = TvSpec.BOTTOM).width(TvBrowseSpec.FILTER_W)
                             .tvTrap("tv-filter") { panel }.testTag("tv-filter"),
                     ) {
                         Row(Modifier.height(TvKitSpec.SECTION_H), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -454,12 +469,23 @@ private fun TvWallScreen(lib: LibraryEntry, today: Today) {
                             BasicText(name, Modifier.padding(top = 16.dp, bottom = 10.dp), style = Guga.song(22.sp, FontWeight.SemiBold, colors.dim, letterSpacing = 0.2.em), maxLines = 1)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { chips() }
                         }
+                        if (com.gugaart.ui.data.canShuffleWall(lib.kind, filter.count > 0)) Box(Modifier.padding(top = 16.dp)) {
+                            TvChip("随机播放", false, { com.gugaart.ui.data.shuffleWall(g, lib, shown, filter.count > 0) }, key = "shuffle")
+                        }
                         group("排序") {
-                            for (s in WallSort.entries) TvChip(s.label, s == sort, { sort = s }, key = "sort-${s.name}", trailing = if (s == sort) (if (s.descending) "↓" else "↑") else null)
+                            for (s in wallSorts(lib.kind)) TvChip(s.label, s == sort, { sort = s }, key = "sort-${s.name}", trailing = if (s == sort) (if (s.descending) "↓" else "↑") else null)
                         }
                         if (genres.isNotEmpty()) group("题材") {
                             TvChip("全部", filter.genres.isEmpty(), { filter = filter.copy(genres = emptySet()) }, key = "genre-all")
                             for (x in genres) TvChip(x, x in filter.genres, { filter = filter.copy(genres = if (x in filter.genres) filter.genres - x else filter.genres + x) }, key = "genre-$x")
+                        }
+                        if (regions.isNotEmpty()) group("地区") {
+                            TvChip("全部", filter.regions.isEmpty(), { filter = filter.copy(regions = emptySet()) }, key = "region-all")
+                            for (x in regions) TvChip(x, x in filter.regions, { filter = filter.copy(regions = if (x in filter.regions) filter.regions - x else filter.regions + x) }, key = "region-$x")
+                        }
+                        if (uhd?.ids != null) group("画质") {
+                            TvChip("全部", !filter.uhd, { filter = filter.copy(uhd = false) }, key = "quality-all")
+                            TvChip(UHD_LABEL, filter.uhd, { filter = filter.copy(uhd = !filter.uhd) }, key = "quality-4k")
                         }
                         group("年代") {
                             TvChip("全部", filter.decades.isEmpty(), { filter = filter.copy(decades = emptySet()) }, key = "decade-all")

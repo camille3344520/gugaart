@@ -126,7 +126,8 @@ internal fun BoxScope.TvEpisodeGridStrip(grid: TvPanelGrid, state: TvBoxEpisodeG
     LaunchedEffect(state) {
 
         state.focus()
-        val next = grid.episodes.firstOrNull { !it.missing && it.number > (grid.current ?: Int.MAX_VALUE) }?.number ?: return@LaunchedEffect
+        val after = grid.current?.let { com.gugaart.ui.tvbox.tvboxOrder(it) } ?: Int.MAX_VALUE
+        val next = grid.episodes.firstOrNull { !it.missing && com.gugaart.ui.tvbox.tvboxOrder(it.number) > after }?.number ?: return@LaunchedEffect
         repeat(grid.episodes.size) { if (state.at != next) state.move(TvDir.Right) }
     }
 }

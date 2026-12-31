@@ -109,8 +109,11 @@ class ServerDirectory(
 
     override suspend fun switchTo(serverId: String, userId: String): SwitchResult {
         val e = entries.value.firstOrNull { it.serverId == serverId && it.userId == userId }
-        if (e != null && e.ping == PingState.Offline) return SwitchResult.Offline
+
+        val backups = session.lines.load(serverId).isNotEmpty()
+        if (e != null && e.ping == PingState.Offline && !backups) return SwitchResult.Offline
         return try {
+            if (backups) moveToReachableLine(session, lazyTransport, serverId)
             session.switchAccount(serverId, userId)
             recent.record(serverId, userId, clock())
             recentMap = recent.load()

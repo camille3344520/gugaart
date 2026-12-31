@@ -95,7 +95,7 @@ internal fun macDeps(
         ),
 
         reducedMotion = { reduceMotion },
-        productName = "咕咕嘎嘎",
+        productName = "gugaart",
 
         updateHost = updater?.let { com.gugaart.ui.update.GithubUpdate.wrap(it) },
         updateInstallProblem = null,
@@ -131,5 +131,5 @@ private fun runQuiet(cmd: List<String>): String? = runCatching {
 
 internal fun macSystemProperties(): Map<String, String> = mapOf(
     "apple.awt.application.appearance" to "NSAppearanceNameDarkAqua",
-    "apple.awt.application.name" to "咕咕嘎嘎",
+    "apple.awt.application.name" to "gugaart",
 )

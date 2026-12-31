@@ -80,7 +80,8 @@ internal fun OtherServersGroup(startOpen: Boolean = false) {
     SettingGroup(OtherServersCopy.GROUP, "SERVERS")
     SettingRow(OtherServersCopy.TOGGLE, note = OtherServersCopy.TOGGLE_NOTE, tag = "set-otherServers") { OnOff(prefs.enabled, { store.setEnabled(it) }) }
     if (servers.size < 2) return
-    val others = servers.filterNot { it.isCurrent }
+
+    val others = servers.filterNot { it.isCurrent || com.gugaart.ui.data.Privacy.privateServer(it.serverId) }
 
     var open by remember { mutableStateOf(startOpen || servers.size <= 6) }
     Column {

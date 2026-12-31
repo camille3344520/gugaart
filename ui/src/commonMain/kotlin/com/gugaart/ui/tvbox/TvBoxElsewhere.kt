@@ -1,5 +1,7 @@
 package com.gugaart.ui.tvbox
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
 import com.gugaart.tvbox.TvVodDetail
 import kotlinx.coroutines.CoroutineScope
@@ -185,3 +187,15 @@ internal fun tvboxElsewhereGroup(groups: List<TvBoxGroup>, year: Int?): TvBoxGro
 }
 
 internal fun TvVodDetail.hasEpisodes(): Boolean = lines.any { it.episodes.isNotEmpty() }
+
+
+
+
+
+@Composable
+internal fun TvBoxMoveWhenOnTop(ref: TvBoxRef, to: TvBoxRef?) {
+    if (to == null) return
+    val nav = com.gugugaga.app.ui.LocalGraph.current.nav
+    val mine = (nav.route as? com.gugugaga.app.nav.Route.Item)?.id?.let(TvBoxRef::parse)?.item == ref.item
+    LaunchedEffect(to, mine) { if (mine) nav.replace(com.gugugaga.app.nav.Route.Item(to.routeId)) }
+}

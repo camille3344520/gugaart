@@ -1,13 +1,13 @@
 {
-  "name": "咕嘎画报 · EMBY",
+  "name": "gugaart",
   "identifier": "com.gugugaga.art.altstore",
   "sourceURL": "https://raw.githubusercontent.com/camille3344520/gugaart/main/update/altstore/source.json",
   "apps": [
     {
-      "name": "咕咕嘎嘎",
+      "name": "gugaart",
       "bundleIdentifier": "com.gugugaga.art",
-      "developerName": "咕嘎画报 · EMBY",
-      "localizedDescription": "第三方 Emby 客户端，应用名为「咕咕嘎嘎」。内置 libmpv 播放内核，支持弹幕、在线字幕、多服务器和观影称号。",
+      "developerName": "gugaart",
+      "localizedDescription": "第三方 Emby 客户端，应用名为「gugaart」。内置 libmpv 播放内核，支持弹幕、在线字幕、多服务器和观影称号。",
       "iconURL": "https://raw.githubusercontent.com/camille3344520/gugaart/main/shell-ios/xcode/Gugaart/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
       "versions": [
         {

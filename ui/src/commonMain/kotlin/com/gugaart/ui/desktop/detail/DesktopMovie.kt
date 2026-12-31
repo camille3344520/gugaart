@@ -1,5 +1,6 @@
 package com.gugaart.ui.desktop.detail
 
+import com.gugaart.ui.player.rememberFilmEnd
 import com.gugaart.ui.wide.arrives
 import com.gugaart.ui.player.formatBadges
 import com.gugaart.ui.player.FormatBadgeRow
@@ -155,12 +156,14 @@ fun DesktopMovie(movie: Title, today: Today, ready: Boolean = true) {
     val stands = movie.art.backdrop == null && movie.art.poster != null
     val posterW = (content - gap * (cols.size - 1)) * (cols[0] / cols.sum())
 
+    val endsAt = rememberFilmEnd(movie.runtimeSec, movie.positionSec, movie.progress)
     val facts: @Composable (Modifier) -> Unit = { mod ->
         DFacts(mod) {
             DPeople("导演", movie.people.filter { it.type == "Director" }.take(3)) { graph.open(it.id) }
             DPeople("编剧", movie.people.filter { it.type == "Writer" }.take(2)) { graph.open(it.id) }
             DPeople("主演", movie.people.filter { it.type == "Actor" || it.type == null }.take(4)) { graph.open(it.id) }
             DFact("片长", movie.runtimeSec?.let { Rules.minutes(it) })
+            DFact("现在播放", endsAt)
             DFact("上映", cnDate(movie.premiere) ?: movie.year?.toString())
             DFact("出品", movie.studios.take(2).joinToString(" / "))
             DFact("类型", movie.genres.take(6).joinToString(" / "))
@@ -211,6 +214,10 @@ fun DesktopMovie(movie: Title, today: Today, ready: Boolean = true) {
                     DAction("收藏", toggleFav, tag = "d-fav")
                     SealSlot(fav, size = Guga.rem(3.6f))
                     DAction("已看", { graph.togglePlayed(chrome, movie.id, played) }, tag = "d-seen") { ProofTick(played, size = Guga.rem(1.4f)) }
+                    com.gugaart.ui.download.rememberDownloads()?.let { dl ->
+                        val row = dl.rowOf(movie.id)
+                        if (row != null || dl.allowed) DAction(com.gugaart.ui.download.downloadLabel(row), { com.gugaart.ui.download.downloadFromDesktop(dl, row, movie, source?.id) }, tag = "d-download") { Icon(GuguIcon.Download, colors.ink, Guga.rem(1.6f)) }
+                    }
                     var at by remember { mutableStateOf(Offset.Zero) }
                     DAction("更多", { DesktopContextMenu.open(movie, at) }, Modifier.onGloballyPositioned { at = it.positionInWindow() }, tag = "d-more") { Icon(GuguIcon.Ellipsis, colors.ink, Guga.rem(1.8f)) }
                 }

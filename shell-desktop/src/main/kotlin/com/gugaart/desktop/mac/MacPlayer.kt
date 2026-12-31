@@ -152,12 +152,12 @@ internal class MacScreenshots(
     companion object {
 
         internal fun target(home: String, nowMs: Long, exists: (File) -> Boolean = { it.exists() }): Pair<File, String> {
-            val dir = File(File(home, "Pictures"), "咕咕嘎嘎播放器")
+            val dir = File(File(home, "Pictures"), "gugaart")
             val name = stamp(nowMs)
             var file = File(dir, "$name.jpg")
             var n = 2
             while (exists(file)) file = File(dir, "$name ($n).jpg").also { n++ }
-            return file to "图片/咕咕嘎嘎播放器/${file.name}"
+            return file to "图片/gugaart/${file.name}"
         }
 
 

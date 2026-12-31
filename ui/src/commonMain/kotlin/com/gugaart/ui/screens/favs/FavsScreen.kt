@@ -151,6 +151,7 @@ fun FavsScreen() {
     TitlePage("收藏 · FAVORITES", "收藏", onBack = { graph.nav.backOrHome() }, barTitle = "收藏", action = GuguIcon.ArrowUpDown, actionLabel = "切换排序", onAction = { sort = nextFavSort(sort) }, scroll = scroll, tag = "favs-page") {
         TabsRow(FavTab.entries.map { t -> PageTab(t.id, t.label, favs?.of(t)?.size) }, tab.id, { picked = FavTab.of(it) }, trailing = favSortLabel(sort), onTrailing = { sort = nextFavSort(sort) })
         Column(Modifier.padding(horizontal = dimens.margin)) {
+            com.gugaart.ui.components.OfflineWord(load, Modifier.padding(top = 14.dp))
             when {
                 favs == null && load.error != null -> ErrorView(load.error!!, load::retry)
                 favs == null -> if (load.showSkeleton) {

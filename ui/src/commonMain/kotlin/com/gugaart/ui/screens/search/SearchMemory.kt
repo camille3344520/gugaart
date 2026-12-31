@@ -3,6 +3,7 @@ package com.gugaart.ui.screens.search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +72,12 @@ object SearchMemory {
         return t.length >= 2 && names.any { n -> n.trim().lowercase().let { it.length >= 2 && (t in it || it in t) } }
     }
 
+
+    fun remove(local: LocalStore, term: String) {
+        SearchHistoryStore(local).remove(term)
+        local.set(TIMES_KEY, JsonObject((times(local) - term).mapValues { JsonPrimitive(it.value) }).toString())
+    }
+
     fun clear(local: LocalStore) {
         SearchHistoryStore(local).clear()
         local.remove(TIMES_KEY)
@@ -128,6 +135,11 @@ class SearchRecents(private val local: LocalStore) {
         items = SearchMemory.load(local)
     }
 
+    fun remove(term: String) {
+        SearchMemory.remove(local, term)
+        items = SearchMemory.load(local)
+    }
+
     fun clear() {
         SearchMemory.clear(local)
         items = emptyList()
@@ -138,6 +150,13 @@ class SearchRecents(private val local: LocalStore) {
 fun rememberSearchRecents(): SearchRecents {
     val g = LocalGraph.current
     return remember(g, SearchMemory.forgotten) { SearchRecents(g.deps.local) }
+}
+
+
+@Composable
+fun rememberSearchIdeas(): Boolean {
+    val store = com.gugaart.ui.screens.settings.LocalGugaSettings.current ?: return true
+    return store.prefs.collectAsState().value.searchIdeas
 }
 
 

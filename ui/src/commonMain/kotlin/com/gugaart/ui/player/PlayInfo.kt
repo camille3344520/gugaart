@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.gugaart.ui.components.APP_NAME
 import com.gugaart.ui.components.Rule
 import com.gugaart.ui.data.namedAfterFile
 import com.gugaart.ui.data.trackName
@@ -71,7 +72,7 @@ internal fun copiedPlayInfo(snap: PlayerSnapshot, debug: PlayerDebug?, secret: B
     if (secret) return copiedPlayInfo(snap.copy(title = "", subtitle = ""), debug)
     val relay = snap.source?.takeIf { it.kind == "emby" }
         ?.let { it.copy(label = listOfNotNull(sourceWord(it.kind, TvBoxRef.parse(snap.itemId) != null), "加速器".takeIf { snap.accelerated }).joinToString(" · ")) }
-    return playInfoText(if (relay == null) snap else snap.copy(source = relay), debug).lines()
+    return playInfoText(if (relay == null) snap else snap.copy(source = relay), debug).replaceFirst("咕咕嘎嘎播放器", APP_NAME).lines()
         .joinToString("\n") { if (it.startsWith(SUBTITLE_LINE)) SUBTITLE_LINE + copiedSubtitle(snap) else it }
 }
 

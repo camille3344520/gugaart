@@ -147,13 +147,14 @@ internal fun tvboxSettledEpisode(no: Int?, name: String?): Pair<Int?, String?> {
     val ep = name?.trim()?.takeIf { it.isNotEmpty() } ?: return no to name
     if (no == null) return null to name
     val said = (JUST_NUMBER.matchEntire(ep) ?: RELEASE_EPISODE.find(ep))?.groupValues?.get(1)?.toIntOrNull()
-    if (said != null) return (if (said in 1900..2100) no else said) to name
+
+    if (said != null) return (if (said in 1900..2100 || said == tvboxPlainNumber(no)) no else tvboxWithPart(said, ep)) to name
     val film = RELEASE_NAME.containsMatchIn(ep) && !EPISODE_MARK.containsMatchIn(ep) && tvboxEpisodeNumber(ep, -1) == 0
     return if (film) 1 to null else no to name
 }
 
 
-internal fun tvboxSeenWords(w: TvBoxWatch): String = tvboxSeenEpisode(w)?.let { "已看至$it" } ?: when {
+internal fun tvboxSeenWords(w: TvBoxWatch): String = tvboxSeenEpisode(w)?.let { if (it[0].isDigit()) "已看至 $it" else "已看至$it" } ?: when {
     w.done -> "已看完"
     w.positionMs > RESUME_MIN_MS -> "已看至 ${Rules.clock(w.positionMs)}"
     else -> "最近打开"
@@ -296,7 +297,7 @@ object TvBoxHistory {
         val no = spot.no
         val w = if (no != null) {
 
-            val label = list.episode(no)?.label ?: old?.episodeName?.takeIf { old.no == no } ?: "第 $no 集"
+            val label = list.episode(no)?.label ?: old?.episodeName?.takeIf { old.no == no } ?: tvboxNumberLabel(no)
             TvBoxWatch(
                 item = itemId,
                 sub = ref.sub,
@@ -376,7 +377,7 @@ object TvBoxHistory {
 
 
     private fun nextOf(ref: TvBoxRef, d: TvVodDetail?, list: TvBoxEpisodeList): TvBoxRef? {
-        ref.no?.let { no -> return list.playable.firstOrNull { it.number > no }?.let { ref.item.episodeNo(it.number) } }
+        ref.no?.let { no -> return list.playable.firstOrNull { tvboxOrder(it.number) > tvboxOrder(no) }?.let { ref.item.episodeNo(it.number) } }
         val line = ref.line ?: 0
         val ep = ref.episode ?: 0
         val numbers = tvboxLineNumbers(d?.lines?.getOrNull(line)?.episodes ?: return null)

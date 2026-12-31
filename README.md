@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://guga.camille520.com"><img src="docs/screenshots/cover.jpg" width="100%" alt="咕嘎画报主页：开源的第三方 Emby 客户端，兼容 TVBox 订阅"></a>
+<a href="https://guga.camille520.com"><img src="docs/screenshots/cover.jpg" width="100%" alt="gugaart 主页：开源的第三方 Emby 客户端，兼容 TVBox 订阅"></a>
 
 **开源的第三方 Emby 客户端，兼容 TVBox 订阅**
 
@@ -48,7 +48,9 @@
 
 ### TVBox 订阅
 
-TVBox 版支持 TVBox 订阅，无需登录 Emby，提供安卓手机与安卓电视版本，可与普通版同时安装。线路列表显示所属网盘、秒播与中文字幕标记；线路失效时自动切换线路，全部失效时在其他站点查找同一影片的同一集继续播放。支持夸克、UC 与阿里云盘扫码登录播放；应用不内置任何订阅。
+TVBox 版支持 TVBox 订阅，无需登录 Emby，提供安卓手机、安卓电视与 Windows 版本，可与普通版同时安装。线路列表显示所属网盘、秒播与中文字幕标记；线路失效时自动切换线路，全部失效时在其他站点查找同一影片的同一集继续播放。支持夸克、UC 与阿里云盘扫码登录播放；应用不内置任何订阅。
+
+**Windows 版不能运行 JAR（`csp_`）爬虫站点**：这类站点只有安卓版能运行，JS 与 Python 爬虫站点各版本都不支持。Windows 版可以使用采集站（CMS）、远程站（T4）、盘搜、网盘与直播。主流订阅的站点大多是 JAR 爬虫，使用这类订阅时，Windows 版上可浏览的站点会很少或没有。
 
 <img src="docs/screenshots/tvbox.webp" width="100%" alt="TVBox 版：在线路列表中选择线路，线路失效后自动切换到下一条">
 
@@ -77,16 +79,18 @@ TVBox 版支持 TVBox 订阅，无需登录 Emby，提供安卓手机与安卓�
 
 | 类别 | 说明 |
 |---|---|
-| **片库** | 封面首页、继续观看、最近添加与分类栏目；海报墙支持筛选与排序 |
+| **片库** | 封面首页、继续观看、最近添加与分类栏目，媒体库可以调整顺序或隐藏；海报墙支持筛选、排序与随机播放 |
+| **服务器** | 支持 Emby 与 Jellyfin，Jellyfin 可使用「快速连接」登录；一台服务器可以添加多条备用线路，主地址无法连接时自动改用能连接的线路；整台服务器可以设为私密 |
 | **搜索** | 支持片名、单集、演员、年份与类型，支持拼音首字母；可同时搜索多台服务器 |
-| **播放** | 安卓端内置 ExoPlayer、VLC 与 mpv，播放失败时依次切换；Windows、macOS 与 iPhone 使用 mpv。支持跳过片头片尾、自动播放下一集、倍速与定时关闭 |
+| **播放** | 安卓端内置 ExoPlayer、VLC 与 mpv，播放失败时依次切换；Windows、macOS 与 iPhone 使用 mpv。支持跳过片头片尾（可手动标记）、自动播放下一集、合集连续播放、随机播放、0.25 至 4 倍速与定时关闭 |
 | **字幕** | 自动查找在线字幕，按影片记录字幕选择；可填写自备接口，将外文字幕实时翻译为中文 |
-| **弹幕** | 支持多个弹幕服务器与手动搜索，提供弹幕热度条与自定义字体；需填写弹幕服务器地址 |
-| **离线下载** | 安卓手机与 iPhone 可下载原画文件，支持断点续传；需服务器允许该账号下载 |
+| **弹幕** | 支持多个弹幕服务器、手动搜索与按视频网页链接加载，提供弹幕热度条与自定义字体；需填写弹幕服务器地址 |
+| **离线下载** | 安卓手机、iPhone、Windows 与 macOS 可下载原画文件和外挂字幕，支持暂停与断点续传；需服务器允许该账号下载 |
+| **专辑** | 将电影与剧集归入自己的专辑，保存在当前设备 |
 | **Trakt** | 使用配对码连接，自动记录观看历史，可同步到 Emby；支持追更与追更日历 |
 | **备份与恢复** | 设置与服务器地址可导出为文件或备份到 WebDAV，手机、电视与电脑通用；备份不包含登录令牌 |
-| **观影记录** | 观影时长统计，10 个等级称号与 48 个特别称号 |
-| **快捷键** | 桌面端：`Ctrl K`（macOS 为 `⌘K`）搜索、`F` 全屏、`V` 收藏、`W` 标记已看；在 Windows 上开启中文输入法时，单键快捷键仍然有效 |
+| **观影记录** | 观影时长统计、年度总结，10 个等级称号与 48 个特别称号 |
+| **快捷键** | 桌面端：`Ctrl K`（macOS 为 `⌘K`）搜索、`F` 全屏、`V` 收藏、`W` 标记已看、`B` 开关字幕、`R` 回听 10 秒；在 Windows 上开启中文输入法时，单键快捷键仍然有效 |
 
 ## 下载
 
@@ -99,6 +103,7 @@ TVBox 版支持 TVBox 订阅，无需登录 Emby，提供安卓手机与安卓�
 | 安卓手机 · TVBox 版 | `gugaart-<版本>-phone-tvbox.apk` | Android 12 及以上 |
 | 安卓电视 · TVBox 版 | `gugaart-<版本>-tv-tvbox.apk` | Android 9 及以上（ARM） |
 | Windows | `gugaart-<版本>-windows.msi` | Windows 10 / 11，64 位 |
+| Windows · TVBox 版 | `gugaart-<版本>-windows-tvbox.msi` | Windows 10 / 11，64 位 |
 | macOS | `gugaart-<版本>-macos.dmg` | macOS 27.2 及以上，Apple 芯片 |
 | iPhone（测试版） | `gugaart-<版本>-ios-unsigned.ipa` | iOS 15 及以上，**未签名**，需自行签名 |
 
@@ -106,7 +111,7 @@ TVBox 版支持 TVBox 订阅，无需登录 Emby，提供安卓手机与安卓�
 
 ## 安装
 
-安装后的应用名称为「咕咕嘎嘎」，TVBox 版为「咕咕嘎嘎 TVBox」。
+安装后的应用名称为「gugaart」，TVBox 版为「gugaart TVBox」。2.5 及以前的版本叫「咕咕嘎嘎」。
 
 <details>
 <summary><b>安卓手机</b></summary>
@@ -130,15 +135,15 @@ TVBox 版支持 TVBox 订阅，无需登录 Emby，提供安卓手机与安卓�
 <details>
 <summary><b>Windows</b></summary>
 
-- 运行 `…-windows.msi`。应用安装到当前用户目录，无需管理员权限；开始菜单中的名称为 `GugaArt`。
+- 运行 `…-windows.msi`（TVBox 版为 `…-windows-tvbox.msi`）。应用安装到当前用户目录，无需管理员权限；开始菜单中的名称为 `gugaart`（TVBox 版为 `gugaartTVBox`）。
 - 安装包未使用代码签名证书。首次运行时如果出现「Windows 已保护你的电脑」，选择「更多信息」→「仍要运行」。
 </details>
 
 <details>
 <summary><b>macOS</b></summary>
 
-- 打开 `…-macos.dmg`，将「咕咕嘎嘎」拖入「应用程序」文件夹。
-- 应用未经 Apple 公证，首次打开时会被系统阻止。选择「完成」后，在「系统设置 › 隐私与安全性」中找到「已阻止使用“咕咕嘎嘎”」，选择「仍要打开」并确认。也可在终端执行 `xattr -dr com.apple.quarantine /Applications/咕咕嘎嘎.app`。
+- 打开 `…-macos.dmg`，将「gugaart」拖入「应用程序」文件夹；从 2.5 及以前的版本更新时，再删除旧的「咕咕嘎嘎」，设置和登录信息会保留。
+- 应用未经 Apple 公证，首次打开时会被系统阻止。选择「完成」后，在「系统设置 › 隐私与安全性」中找到「已阻止使用“gugaart”」，选择「仍要打开」并确认。也可在终端执行 `xattr -dr com.apple.quarantine /Applications/咕咕嘎嘎.app`。
 - 更新时，应用下载并打开新的 `.dmg` 文件，随后自动退出。将新版本拖入「应用程序」文件夹完成替换，设置会保留。从 1.3.x 更新到 1.4.0 或更高版本需要重新登录一次。
 </details>
 
@@ -159,7 +164,8 @@ TVBox 版支持 TVBox 订阅，无需登录 Emby，提供安卓手机与安卓�
 ## 更新
 
 - 应用在启动时检查新版本，也可在「设置 › 系统」中手动检查。发现新版本时提供「下载并安装」「忽略此版本」「稍后」三个选项（macOS 为「下载安装包」），不会自动下载或安装。更新后保留登录信息与设置。
-- 安卓安装包使用同一证书签名，后续版本可直接覆盖安装。普通版与 TVBox 版分别更新。
+- 安卓安装包使用同一证书签名，后续版本可直接覆盖安装。
+- 安卓与 Windows 的普通版、TVBox 版分别更新。
 - iPhone 通过 AltStore 更新；手动安装时，更新提示中的「打开发布页」用于下载新的 `.ipa` 文件。
 - 更新清单带有签名，下载完成后校验 SHA-256，校验失败时不安装。检查与下载同时使用 GitHub 和国内备用线路，以签名有效的最新版本为准。
 
@@ -226,7 +232,7 @@ TVBox 版支持 TVBox 订阅，无需登录 Emby，提供安卓手机与安卓�
 |---|---|---|
 | 安卓手机 | `./gradlew :shell-android:assembleMobileStandardDebug` | TVBox 版将 `Standard` 改为 `Tvbox` |
 | 安卓电视 | `./gradlew :shell-android:assembleTvStandardDebug` | 同上 |
-| Windows | `./gradlew :shell-desktop:run -Pgugu.mpvDir=<目录>` | 目录中包含 `mpv.exe` |
+| Windows | `./gradlew :shell-desktop:run -Pgugu.mpvDir=<目录>` | 目录中包含 `mpv.exe`；TVBox 版加 `-Pgugaart.edition=tvbox` |
 | macOS | `./gradlew :shell-desktop:run -Pgugaart.android=false` | libmpv，可使用 `brew install mpv` 安装 |
 | iOS | 打开 `shell-ios/xcode/Gugaart.xcodeproj` | Xcode 与 Node.js 18 或更高版本；需先运行 `native/player-apple/tools/fetch-mpvkit.sh` |
 
@@ -246,7 +252,7 @@ TVBox 版支持 TVBox 订阅，无需登录 Emby，提供安卓手机与安卓�
 
 ## 许可证
 
-[GPL-3.0](LICENSE) © 咕嘎画报 · EMBY 的贡献者
+[GPL-3.0](LICENSE) © gugaart 的贡献者
 
 第三方内容的许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [NOTICE.md](shell-desktop/packaging/NOTICE.md)。应用名称、图标、吉祥物与图片不在 GPL 授权范围内；安卓版使用的 ML Kit 为闭源组件。
 

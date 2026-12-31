@@ -156,6 +156,7 @@ internal class MacNowPlaying(
         next: () -> Unit = { controller.playNext() },
         prev: () -> Unit = controller::playPrev,
         halted: Flow<Boolean> = flowOf(false),
+        fill: (PlayerSnapshot) -> PlayerSnapshot = { it },
     ) {
         if (attached === controller) return
         detach()
@@ -182,7 +183,7 @@ internal class MacNowPlaying(
             combine(controller.snapshot, controller.clock, halted) { s, c, h -> Triple(s, c, h) }.conflate().collect { (snap, clock, held) ->
 
                 val secret = com.gugaart.ui.player.PrivatePlay.covers(snap)
-                val state = NowPlayingInfo.stateOf(snap, clock)?.let { if (held) it.copy(paused = true) else it }
+                val state = NowPlayingInfo.stateOf(fill(snap), clock)?.let { if (held) it.copy(paused = true) else it }
                     ?.let { if (secret) it.copy(title = com.gugaart.ui.player.PRIVATE_VIDEO, subtitle = "") else it } ?: return@collect
 
                 val cover = if (secret) com.gugaart.ui.player.PRIVATE_VIDEO else state.itemId

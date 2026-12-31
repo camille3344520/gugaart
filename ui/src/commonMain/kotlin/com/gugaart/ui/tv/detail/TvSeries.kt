@@ -297,6 +297,7 @@ fun TvSeries(head: SeriesHead, today: Today) {
                                 series.studios.firstOrNull(),
                             ),
                             Modifier.typeset(0),
+                            critic = series.critic,
                         )
                         val lead = tvFirstSentence(series.overview)
                         if (lead.isNotEmpty()) {
@@ -587,7 +588,7 @@ fun TvSynopsisPage(title: Title, today: Today, playText: String, onClose: () -> 
         TvSectionTop(title, "简介全文", today)
         Column(Modifier.padding(start = TvSpec.LEFT, top = 170.dp).width(380.dp)) {
             Box(Modifier.width(280.dp).height(420.dp).border(1.dp, colors.line)) { CoverImage(title.art.poster, Modifier.fillMaxSize(), Framing(0.5f, 0.5f)) }
-            TvMeta(title.rating, emptyList(), Modifier.padding(top = 26.dp))
+            TvMeta(title.rating, emptyList(), Modifier.padding(top = 26.dp), critic = title.critic)
             val facts = listOfNotNull(
                 title.genres.take(6).joinToString(" · ").takeIf { it.isNotEmpty() }?.let { "题材" to it },
                 tvDay(title.premiere)?.let { "首播" to it },

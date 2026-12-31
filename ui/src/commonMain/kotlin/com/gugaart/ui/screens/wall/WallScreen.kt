@@ -65,6 +65,8 @@ import com.gugaart.ui.components.Rule
 import com.gugaart.ui.components.TextLink
 import com.gugaart.ui.components.railFirsts
 import com.gugaart.ui.data.LibraryEntry
+import com.gugaart.ui.data.rememberLibraryPref
+import com.gugaart.ui.data.arranged
 import com.gugaart.ui.data.Load
 import com.gugaart.ui.data.Title
 import com.gugaart.ui.data.rememberLoad
@@ -74,6 +76,7 @@ import com.gugaart.ui.desktop.indexLetter
 import com.gugaart.ui.desktop.sortedByLetter
 import com.gugaart.ui.data.libraryItemTypes
 import com.gugaart.ui.data.WallPref
+import com.gugaart.ui.data.WallMore
 import com.gugaart.ui.screens.settings.LocalGugaSettings
 import com.gugaart.ui.screens.LocalChrome
 import com.gugaart.ui.screens.LocalPreset
@@ -98,6 +101,21 @@ enum class WallSort(val label: String, val sortBy: String, val descending: Boole
     Name("片名", "SortName", false),
     Year("年份", "ProductionYear", true),
     Rating("评分", "CommunityRating", true),
+    Played("最近播放", "DatePlayed", true, brief = "播放"),
+    Runtime("片长", "Runtime", true),
+    Critic("影评人评分", "CriticRating", true, brief = "影评"),
+}
+
+
+fun wallSorts(kind: String?): List<WallSort> =
+    if (kind == "movies" || kind == "homevideos" || kind == "musicvideos") WallSort.entries else WallSort.entries - WallSort.Runtime
+
+
+fun sortHint(s: WallSort): String = when (s) {
+    WallSort.Name -> "A → Z"
+    WallSort.Rating, WallSort.Critic -> "从高到低"
+    WallSort.Runtime -> "从长到短"
+    else -> "从新到旧"
 }
 
 
@@ -126,11 +144,21 @@ enum class Decade(val label: String) {
 
 
 @Immutable
-data class WallFilter(val genres: Set<String> = emptySet(), val decades: Set<Decade> = emptySet(), val states: Set<WatchState> = emptySet()) {
+data class WallFilter(
+    val genres: Set<String> = emptySet(),
+    val decades: Set<Decade> = emptySet(),
+    val states: Set<WatchState> = emptySet(),
+    val regions: Set<String> = emptySet(),
 
-    val count: Int get() = genres.size + decades.size + states.size
+    val uhd: Boolean = false,
+) {
 
-    fun accepts(t: Title): Boolean {
+    val count: Int get() = genres.size + decades.size + states.size + regions.size + if (uhd) 1 else 0
+
+
+    fun accepts(t: Title, uhdIds: Set<String>? = null): Boolean {
+        if (regions.isNotEmpty() && t.regions.none { it in regions }) return false
+        if (uhd && uhdIds != null && t.id !in uhdIds) return false
         if (genres.isNotEmpty() && t.genres.none { it in genres }) return false
         if (decades.isNotEmpty() && Decade.of(t.year) !in decades) return false
         if (states.isNotEmpty()) {
@@ -155,7 +183,11 @@ fun WallFilter.toPref(sort: WallSort, minRating: Int? = null): WallPref = WallPr
     minRating = minRating,
 )
 
-fun WallPref.toFilter(): WallFilter = WallFilter(
+fun WallFilter.toMore(): WallMore = WallMore(regions, uhd)
+
+fun WallPref.toFilter(more: WallMore? = null): WallFilter = WallFilter(
+    regions = more?.regions.orEmpty(),
+    uhd = more?.uhd == true,
     genres = genres,
     decades = decades.mapNotNull { l -> Decade.entries.firstOrNull { it.label == l } }.toSet(),
 
@@ -169,7 +201,7 @@ fun genreOptions(titles: List<Title>, limit: Int = 8): List<String> =
     titles.flatMap { it.genres }.groupingBy { it }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).take(limit).map { it.key }
 
 
-private val WALL_FIELDS = ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio", "Genres", "DateCreated", "SortName", "ProductionYear", "CommunityRating"))
+private val WALL_FIELDS = ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio", "Genres", "DateCreated", "SortName", "ProductionYear", "CommunityRating", "ProductionLocations"))
 
 
 
@@ -244,16 +276,19 @@ fun WallScreen(libraryId: String?) {
 
     val libs = rememberLoadSteps("libraries", behind = { _, was -> was.any { it.titles != null } }, survivesDelete = true) { c, emit -> c.publicLibraries(loadLibraries(c) { emit(c.publicLibraries(it, libraryId)) }, libraryId) }
     var picked by rememberSaveable { mutableStateOf(libraryId ?: preset.wallLibrary) }
-    val library = libs.value?.let { list -> list.firstOrNull { it.id == picked } ?: list.firstOrNull() }
+
+    val listed = libs.value?.arranged(rememberLibraryPref(), keep = libraryId)
+    val library = listed?.let { list -> list.firstOrNull { it.id == picked } ?: list.firstOrNull() }
 
     val saved = settings?.prefs?.value?.wall?.get(library?.id)
+    val savedMore = settings?.prefs?.value?.wallMore?.get(library?.id)
     var sort by remember(library?.id) { mutableStateOf(saved?.toSort(WallSort.Added) ?: WallSort.Added) }
     var filter by remember(library?.id) {
-        mutableStateOf(if (preset.wallGenres.isNotEmpty() || preset.wallDecades.isNotEmpty()) initialFilter else saved?.toFilter() ?: WallFilter())
+        mutableStateOf(if (preset.wallGenres.isNotEmpty() || preset.wallDecades.isNotEmpty()) initialFilter else (saved ?: WallPref()).toFilter(savedMore))
     }
     LaunchedEffect(filter, sort, library?.id) {
         val id = library?.id ?: return@LaunchedEffect
-        settings?.update { p -> p.copy(wall = p.wall + (id to filter.toPref(sort))) }
+        settings?.update { p -> p.withWall(id, filter.toPref(sort), filter.toMore()) }
     }
 
     var panel by remember { mutableStateOf(initialPanel) }
@@ -268,7 +303,10 @@ fun WallScreen(libraryId: String?) {
     val lettered = remember(wall.valueKeys) { mutableStateOf(false) }
     val byLetter = sort == WallSort.Name && wall.valueKeys?.contains(WallSort.Name) == true && (wall.complete || lettered.value)
     androidx.compose.runtime.SideEffect { if (byLetter) lettered.value = true }
-    val shown = remember(all, filter, deletedCount, byLetter) { all?.filter { !com.gugaart.ui.data.ItemManage.isDeleted(it.id) && filter.accepts(it) }?.let { if (byLetter) sortedByLetter(it) else it } }
+    val uhd = rememberUhd(library, panel == "filter" || filter.uhd)
+
+    LaunchedEffect(uhd) { if (uhd != null && uhd.ids == null && filter.uhd) filter = filter.copy(uhd = false) }
+    val shown = remember(all, filter, deletedCount, byLetter, uhd) { all?.filter { !com.gugaart.ui.data.ItemManage.isDeleted(it.id) && filter.accepts(it, uhd?.ids) }?.let { if (byLetter) sortedByLetter(it) else it } }
     val list = rememberLazyListState()
     com.gugaart.ui.screens.ScrollsToTop { list.animateScrollToItem(0) }
 
@@ -313,7 +351,7 @@ fun WallScreen(libraryId: String?) {
                                 verticalAlignment = Alignment.Bottom,
                                 horizontalArrangement = Arrangement.spacedBy(20.dp),
                             ) {
-                                for (lib in libs.value.orEmpty()) {
+                                for (lib in listed.orEmpty()) {
                                     val on = lib.id == library?.id
                                     val press = rememberPressState()
                                     Row(
@@ -334,6 +372,7 @@ fun WallScreen(libraryId: String?) {
                             }
                             ToggleMark(GuguIcon.SlidersHorizontal, "筛选", filter.count.takeIf { it > 0 }?.toString(), filter.count > 0 || panel == "filter") { panel = if (panel == "filter") null else "filter" }
                             ToggleMark(GuguIcon.ArrowUpDown, "排序：${sort.label}", null, panel == "sort", word = sort.brief) { panel = if (panel == "sort") null else "sort" }
+                            if (library != null && com.gugaart.ui.data.canShuffleWall(library.kind, filter.count > 0)) ToggleMark(GuguIcon.Shuffle, "随机播放", null, false) { com.gugaart.ui.data.shuffleWall(graph, library, shown, filter.count > 0) }
                         }
                         Rule(strong = true)
                     }
@@ -348,6 +387,9 @@ fun WallScreen(libraryId: String?) {
                     AnimatedVisibility(panel == "filter", enter = unfoldIn(), exit = unfoldOut()) {
                         Column(Modifier.testTag("wall-filter")) {
                             FilterGroup("题材", genreOptions(all.orEmpty()), { it in filter.genres }) { g -> filter = filter.copy(genres = filter.genres.toggle(g)) }
+                            val regions = regionOptions(all.orEmpty())
+                            if (regions.isNotEmpty()) FilterGroup("地区", regions, { it in filter.regions }) { r -> filter = filter.copy(regions = filter.regions.toggle(r)) }
+                            if (uhd?.ids != null) FilterGroup("画质", listOf(UHD_LABEL), { filter.uhd }) { filter = filter.copy(uhd = !filter.uhd) }
                             FilterGroup("年代", Decade.entries.map { it.label }, { l -> filter.decades.any { it.label == l } }) { l ->
                                 filter = filter.copy(decades = filter.decades.toggle(Decade.entries.first { it.label == l }))
                             }
@@ -365,7 +407,7 @@ fun WallScreen(libraryId: String?) {
 
                     AnimatedVisibility(panel == "sort", enter = unfoldIn(), exit = unfoldOut()) {
                         Column(Modifier.testTag("wall-sort")) {
-                            for (s in WallSort.entries) {
+                            for (s in wallSorts(library?.kind)) {
                                 val press = rememberPressState()
                                 Row(
                                     Modifier.fillMaxWidth().heightIn(min = 48.dp).pressGraphics(press).pressable(press, label = s.label) { sort = s; panel = null },
@@ -375,7 +417,7 @@ fun WallScreen(libraryId: String?) {
                                     RadioMark(s == sort)
                                     BasicText(s.label, style = Guga.song(type.row, if (s == sort) FontWeight.Bold else FontWeight.Normal, if (s == sort) colors.ink else colors.dim))
                                     Spacer(Modifier.weight(1f))
-                                    BasicText(when (s) { WallSort.Name -> "A → Z"; WallSort.Rating -> "从高到低"; else -> "从新到旧" }, style = Guga.note(type.fine * 1.1f, colors.faint))
+                                    BasicText(sortHint(s), style = Guga.note(type.fine * 1.1f, colors.faint))
                                 }
                                 Rule()
                             }
@@ -383,6 +425,8 @@ fun WallScreen(libraryId: String?) {
                     }
                 }
             }
+
+            if (shown != null && wall.error != null) item("offline") { com.gugaart.ui.components.OfflineWord(wall, Modifier.padding(horizontal = Guga.dimens.margin, vertical = 10.dp)) }
             when {
                 wall.error != null && shown == null -> item("error") { ErrorView(wall.error!!, wall::retry) }
                 libs.value?.isEmpty() == true -> item("nolib") { EmptyLibraryView() }

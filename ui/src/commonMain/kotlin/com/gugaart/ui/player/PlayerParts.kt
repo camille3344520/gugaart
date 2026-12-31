@@ -70,6 +70,9 @@ enum class PlayerPanel(val id: String, val word: String, val english: String) {
     Eps("eps", "选集", "EPISODES"),
 
 
+    Channels("channels", "频道", "CHANNELS"),
+
+
     Chapters("chapters", "章节", "CHAPTERS"),
     Sub("sub", "字幕", "SUBTITLES"),
     Audio("audio", "音轨", "AUDIO"),
@@ -87,7 +90,8 @@ enum class PlayerPanel(val id: String, val word: String, val english: String) {
         val WORDS = listOf(Eps, Chapters, Sub, Audio, Speed, Quality, Core, Dm)
 
 
-        fun words(episodes: Boolean, chapters: Boolean): List<PlayerPanel> = WORDS.filter { if (it == Eps) episodes else it != Chapters || chapters && !episodes }
+
+        fun words(episodes: Boolean, chapters: Boolean, live: Boolean = false): List<PlayerPanel> = listOfNotNull(Channels.takeIf { live }) + WORDS.filter { if (live && (it == Speed || it == Dm)) false else if (it == Eps) episodes else it != Chapters || chapters && !episodes }
         fun of(id: String?): PlayerPanel? = entries.firstOrNull { it.id == id }
     }
 }

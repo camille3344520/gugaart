@@ -390,6 +390,19 @@ object DanmakuFinder {
     }
 
 
+    internal fun takeOver(itemId: String, note: String) {
+        forget(itemId)
+        shown += itemId
+        done += itemId
+        notes[itemId] = note
+    }
+
+
+    internal fun note(itemId: String, text: String?) {
+        if (text == null) notes.remove(itemId) else notes[itemId] = text
+    }
+
+
     fun standAside() {
         searching?.second?.cancel()
     }
@@ -460,6 +473,7 @@ object DanmakuFinder {
 
     private suspend fun after(d: PlayerDanmaku, itemId: String, within: Boolean): Boolean {
         val s = session ?: return false
+        if (DanmakuLinks.holds(itemId)) return false
         val phase = d.state.phase
 
         if (phase !in AFTER) return false

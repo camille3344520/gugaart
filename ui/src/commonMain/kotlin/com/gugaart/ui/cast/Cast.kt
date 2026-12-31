@@ -77,7 +77,7 @@ object Cast {
         }
         val url = client.jellyfinUrl(buildStaticStreamUrl(client.urlContext, c.currentItemId, source, useExtension = true))
 
-        val title = if (com.gugaart.ui.player.PrivatePlay.covers(snap)) com.gugaart.ui.player.PRIVATE_VIDEO else snap.item?.name ?: "咕咕嘎嘎"
+        val title = if (com.gugaart.ui.player.PrivatePlay.covers(snap)) com.gugaart.ui.player.PRIVATE_VIDEO else snap.item?.name ?: "gugaart"
         val startSec = (c.clock.value.positionMs / 1000).toLong().coerceAtLeast(0)
         c.pause()
         poller?.cancel()

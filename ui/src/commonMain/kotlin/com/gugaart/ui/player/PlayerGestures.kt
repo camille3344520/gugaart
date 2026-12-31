@@ -141,6 +141,8 @@ class GugaGestures(
     private val onLockedTouch: () -> Unit = {},
 
     private val edges: () -> SystemEdges = { SystemEdges.None },
+
+    private val backMs: () -> Double = stepMs,
 ) : SurfaceGestures {
     var hint: EdgeHint? by mutableStateOf(null)
         private set
@@ -329,11 +331,11 @@ class GugaGestures(
         }
         if (!canSeek()) return
         landStep()
-        aimAt(StepAim(controller.value.itemId, zone, 1, stepMs(), controller.positionMs(), duration()))
+        aimAt(StepAim(controller.value.itemId, zone, 1, if (zone == TapZone.Right) stepMs() else backMs(), controller.positionMs(), duration()))
     }
 
 
-    private fun canSeek(): Boolean = controller.value.let { it.phase == PlayPhase.Ready && !it.holding && !changingItem(it) }
+    private fun canSeek(): Boolean = controller.value.let { it.phase == PlayPhase.Ready && !it.holding && !changingItem(it) && !com.gugaart.ui.tvbox.TvBoxLives.isLive(it.itemId) }
 
 
 
@@ -446,10 +448,11 @@ class GugaGestures(
         begin()
         boosting = true
         holdKept = false
-        holdRate = LONG_PRESS_RATE
         rateBefore = controller.value.rate
-        controller.setRate(LONG_PRESS_RATE)
-        show(EdgeHint.Rate(LONG_PRESS_RATE), holdMs = 0)
+
+        holdRate = maxOf(LONG_PRESS_RATE, rateBefore)
+        controller.setRate(holdRate)
+        show(EdgeHint.Rate(holdRate), holdMs = 0)
     }
 
 

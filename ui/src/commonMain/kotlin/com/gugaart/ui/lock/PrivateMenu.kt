@@ -36,6 +36,16 @@ object PrivateCopy {
     const val HERE = "仅此服务器"
     const val EVERYWHERE = "所有服务器上的同一影片"
     const val HIDDEN = "已设为私密"
+    const val SHOWN = "已取消私密"
+
+
+    const val HIDDEN_SOURCE = "已设为私密，锁定后不在列表中显示"
+    const val SHOW_HIDDEN = "显示私密内容"
+    const val ENTER_PIN = "输入密码"
+    const val SOURCE_NOTE = "当前使用的服务器或订阅已设为私密"
+    const val OTHERS = "切换到其他"
+    const val NEEDS_LOGIN = "该服务器需要重新登录"
+    const val OFFLINE = "无法连接服务器"
 
 
     const val HIDDEN_SET = "已设为私密，合集中的影片仍会显示"

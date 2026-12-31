@@ -105,6 +105,8 @@ import com.gugaart.ui.data.Framing
 import com.gugaart.ui.data.ItemManage
 import com.gugaart.ui.data.Kind
 import com.gugaart.ui.data.LibraryEntry
+import com.gugaart.ui.data.rememberLibraryPref
+import com.gugaart.ui.data.arrangedLibraries
 import com.gugaart.ui.data.Load
 import com.gugaart.ui.data.Person
 import com.gugaart.ui.data.Pinyin
@@ -137,6 +139,12 @@ import com.gugaart.ui.screens.wall.KeepWallPlace
 import com.gugaart.ui.screens.wall.WallEnd
 import com.gugaart.ui.screens.wall.WallFilter
 import com.gugaart.ui.screens.wall.WallSort
+import com.gugaart.ui.screens.wall.wallSorts
+import com.gugaart.ui.screens.wall.toMore
+import com.gugaart.ui.screens.wall.rememberUhd
+import com.gugaart.ui.screens.wall.regionOptions
+import com.gugaart.ui.screens.wall.UHD_LABEL
+import com.gugaart.ui.data.WallPref
 import com.gugaart.ui.screens.wall.WatchState
 import com.gugaart.ui.screens.wall.genreOptions
 import com.gugaart.ui.screens.wall.loadWall
@@ -304,7 +312,8 @@ fun DesktopLibsScreen(today: Today) {
     LaunchedEffect(Unit) { chrome.spot = null }
 
     val load = com.gugaart.ui.data.rememberLoadSteps("lib-shelves", behind = { _, was -> was.any { it.library.titles != null } }) { c, emit -> loadLibShelves(c, emit) }
-    val shelves = load.value
+    val libraryPref = rememberLibraryPref()
+    val shelves = load.value?.let { list -> arrangedLibraries(list, libraryPref) { it.library.id } }
     DesktopPage(Modifier.testTag("desktop-libs")) {
         val total = shelves?.sumOf { it.library.titles ?: 0 } ?: 0
         DeskPageHead("片库") {
@@ -425,16 +434,17 @@ private fun DesktopWall(lib: LibraryEntry, today: Today) {
 
     val settings = LocalGugaSettings.current
     val saved = settings?.prefs?.value?.wall?.get(lib.id)
+    val savedMore = settings?.prefs?.value?.wallMore?.get(lib.id)
     var sort by remember(lib.id) { mutableStateOf(if (preset.state == "az") WallSort.Name else saved?.toSort(WallSort.Added) ?: WallSort.Added) }
     var filter by remember(lib.id) {
         mutableStateOf(
             if (preset.wallGenres.isNotEmpty() || preset.wallDecades.isNotEmpty()) WallFilter(genres = preset.wallGenres, decades = Decade.entries.filter { it.label in preset.wallDecades }.toSet())
-            else saved?.toFilter() ?: WallFilter(),
+            else (saved ?: WallPref()).toFilter(savedMore),
         )
     }
     var minRating by remember(lib.id) { mutableStateOf(saved?.minRating) }
     LaunchedEffect(filter, sort, minRating, lib.id) {
-        settings?.update { p -> p.copy(wall = p.wall + (lib.id to filter.toPref(sort, minRating))) }
+        settings?.update { p -> p.withWall(lib.id, filter.toPref(sort, minRating), filter.toMore()) }
     }
     var panel by remember { mutableStateOf(preset.state == "filter") }
     var sortOpen by remember { mutableStateOf(preset.state == "sort") }
@@ -445,8 +455,11 @@ private fun DesktopWall(lib: LibraryEntry, today: Today) {
     val conditions = filter.count + if (minRating != null) 1 else 0
 
     val deletedCount = ItemManage.deleted.size
-    val shown = remember(all, filter, minRating, sort, deletedCount) {
-        all?.filter { t -> !ItemManage.isDeleted(t.id) && filter.accepts(t) && (minRating == null || (t.rating?.toFloatOrNull() ?: 0f) >= minRating!!) }?.let { if (sort == WallSort.Name) sortedByLetter(it) else it }
+    val uhd = rememberUhd(lib, panel || filter.uhd)
+
+    LaunchedEffect(uhd) { if (uhd != null && uhd.ids == null && filter.uhd) filter = filter.copy(uhd = false) }
+    val shown = remember(all, filter, minRating, sort, deletedCount, uhd) {
+        all?.filter { t -> !ItemManage.isDeleted(t.id) && filter.accepts(t, uhd?.ids) && (minRating == null || (t.rating?.toFloatOrNull() ?: 0f) >= minRating!!) }?.let { if (sort == WallSort.Name) sortedByLetter(it) else it }
     }
     val list = rememberLazyListState()
     ReportLazyScroll(list)
@@ -525,15 +538,18 @@ private fun DesktopWall(lib: LibraryEntry, today: Today) {
     val tags: @Composable () -> Unit = {
         for (g in filter.genres) DeskChip(g, { filter = filter.copy(genres = filter.genres - g) }, solid = true, trailingIcon = GuguIcon.X, tag = "wall-tag")
         for (d in filter.decades) DeskChip(d.label, { filter = filter.copy(decades = filter.decades - d) }, solid = true, trailingIcon = GuguIcon.X, tag = "wall-tag")
+        for (r in filter.regions) DeskChip(r, { filter = filter.copy(regions = filter.regions - r) }, solid = true, trailingIcon = GuguIcon.X, tag = "wall-tag")
+        if (filter.uhd) DeskChip(UHD_LABEL, { filter = filter.copy(uhd = false) }, solid = true, trailingIcon = GuguIcon.X, tag = "wall-tag")
         minRating?.let { DeskChip("$it 分以上", { minRating = null }, solid = true, trailingIcon = GuguIcon.X, tag = "wall-tag") }
     }
     val tools: @Composable (Boolean) -> Unit = { open ->
         DeskChip("筛选", ::toggleFilter, strong = open || conditions > 0, icon = GuguIcon.SlidersHorizontal, note = conditions.takeIf { it > 0 }?.toString(), height = DeskBrowseSpec.TOOL, tag = "wall-filter-key")
         DeskChip(sort.label, { sortOpen = !sortOpen }, strong = sortOpen, icon = GuguIcon.ArrowUpDown, note = sortNote(sort), trailingIcon = GuguIcon.ChevronDown, height = DeskBrowseSpec.TOOL, tag = "wall-sort-key")
         ViewToggle(listView) { listView = it }
+        if (com.gugaart.ui.data.canShuffleWall(lib.kind, conditions > 0)) DeskChip("随机播放", { com.gugaart.ui.data.shuffleWall(graph, lib, shown, conditions > 0) }, icon = GuguIcon.Shuffle, height = DeskBrowseSpec.TOOL, tag = "wall-shuffle")
     }
     val filters: @Composable (Modifier, () -> Unit) -> Unit = { m, close ->
-        WallFilterSheet(all.orEmpty(), shown?.size ?: 0, filter, { filter = it }, minRating, { minRating = it }, close, m)
+        WallFilterSheet(all.orEmpty(), uhd?.ids != null, shown?.size ?: 0, filter, { filter = it }, minRating, { minRating = it }, close, m)
     }
 
     Box(Modifier.fillMaxSize().testTag("desktop-wall")) {
@@ -634,7 +650,7 @@ private fun DesktopWall(lib: LibraryEntry, today: Today) {
                     .padding(vertical = Guga.rem(0.6f))
                     .testTag("wall-sort"),
             ) {
-                for (s in WallSort.entries) SortRow(s, s == sort) {
+                for (s in wallSorts(lib.kind)) SortRow(s, s == sort) {
                     sort = s
                     sortOpen = false
                 }
@@ -709,7 +725,7 @@ private fun WallBar(on: Boolean, open: Boolean, name: String, count: Int?, onPan
 
 
 @Composable
-private fun WallFilterSheet(all: List<Title>, found: Int, filter: WallFilter, onFilter: (WallFilter) -> Unit, minRating: Int?, onRating: (Int?) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+private fun WallFilterSheet(all: List<Title>, uhdShown: Boolean, found: Int, filter: WallFilter, onFilter: (WallFilter) -> Unit, minRating: Int?, onRating: (Int?) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val colors = Guga.colors
     Column(modifier.testTag("wall-filter")) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
@@ -719,6 +735,9 @@ private fun WallFilterSheet(all: List<Title>, found: Int, filter: WallFilter, on
                 val d = Decade.entries.first { it.label == l }
                 onFilter(filter.copy(decades = if (d in filter.decades) filter.decades - d else filter.decades + d))
             }
+            val regions = regionOptions(all)
+            if (regions.isNotEmpty()) FilterGroup("地区", regions, Modifier.weight(1f), { it in filter.regions }) { r -> onFilter(filter.copy(regions = if (r in filter.regions) filter.regions - r else filter.regions + r)) }
+            if (uhdShown) FilterGroup("画质", listOf(UHD_LABEL), Modifier.weight(0.6f), { filter.uhd }) { onFilter(filter.copy(uhd = !filter.uhd)) }
             FilterGroup("评分", DeskBrowseSpec.RATINGS.map { "$it 分以上" }, Modifier.weight(1f), { it == minRating?.let { r -> "$r 分以上" } }) { l ->
                 val r = l.substringBefore(' ').toInt()
                 onRating(if (minRating == r) null else r)
@@ -727,7 +746,7 @@ private fun WallFilterSheet(all: List<Title>, found: Int, filter: WallFilter, on
         Row(Modifier.fillMaxWidth().padding(top = Guga.rem(2.2f), bottom = Guga.rem(2f)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.6f))) {
             BasicText("筛选结果 $found 部", style = Guga.song(rsp(1.3f), color = colors.dim), maxLines = 1)
             DeskLink("清除筛选", {
-                onFilter(filter.copy(genres = emptySet(), decades = emptySet()))
+                onFilter(filter.copy(genres = emptySet(), decades = emptySet(), regions = emptySet(), uhd = false))
                 onRating(null)
             })
             Spacer(Modifier.weight(1f))
@@ -762,13 +781,16 @@ private fun WallEndLine(wall: Load<*>, whenDone: Boolean = true) {
 
 private fun sortNote(s: WallSort): String = when (s) {
     WallSort.Added, WallSort.Year -> "新 → 旧"
+    WallSort.Played -> "近 → 远"
+    WallSort.Runtime -> "长 → 短"
+    WallSort.Critic -> "高 → 低"
     WallSort.Name -> "A → Z"
     WallSort.Rating -> "高 → 低"
 }
 
 
 @Composable
-private fun ReportLazyScroll(list: LazyListState) {
+internal fun ReportLazyScroll(list: LazyListState) {
     val nav = LocalWideNav.current
 
     val on = LocalOnTop.current
@@ -980,8 +1002,9 @@ fun DesktopSearchScreen(q: String?, today: Today) {
     val suggestions = snap.suggestions
 
     val recents = com.gugaart.ui.screens.search.rememberSearchRecents()
-    val cloud = remember(index.value, recents.items) {
-        com.gugaart.ui.screens.search.searchCloud(index.value?.titles.orEmpty(), seed = today.day, skip = recents.items.take(3).map { it.term }.toSet(), max = 14)
+    val ideas = com.gugaart.ui.screens.search.rememberSearchIdeas()
+    val cloud = remember(index.value, recents.items, ideas) {
+        if (!ideas) emptyList() else com.gugaart.ui.screens.search.searchCloud(index.value?.titles.orEmpty(), seed = today.day, skip = recents.items.take(3).map { it.term }.toSet(), max = 14)
     }
     fun openHit(id: String) {
         recents.add(query)
@@ -1094,7 +1117,7 @@ fun DesktopSearchScreen(q: String?, today: Today) {
         val waitingRemote = (index.value?.engine == null || peopleIndex.value.isNullOrEmpty()) && (remoteSettled != query || remote.refreshing)
         val searching = search.isSearching(query, index.value != null || peopleIndex.value != null || effectiveRemote != null)
         when {
-            query.isBlank() -> DesktopSearchIdle(index.value, peopleIndex.value.orEmpty(), recents.items, cloud, today.day, ::pick, recents::clear)
+            query.isBlank() -> DesktopSearchIdle(index.value, peopleIndex.value.orEmpty(), recents.items, cloud, today.day, ::pick, recents::clear, recents::remove)
             index.value == null && index.error != null -> ErrorView(index.error!!, index::retry)
             index.value == null -> if (index.showSkeleton) LoadingView(seed = today.day)
             titles.isEmpty() && episodes.isEmpty() && people.isEmpty() ->
@@ -1491,7 +1514,7 @@ private fun ChartRow(rank: Int, t: Title) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DesktopSearchIdle(index: com.gugaart.ui.screens.search.SearchIndex?, peopleIndex: List<com.gugaart.ui.data.Person>, recents: List<com.gugaart.ui.screens.search.RecentSearch>, cloud: List<com.gugaart.ui.screens.search.CloudWord>, seed: Int, onPick: (String) -> Unit, onClear: () -> Unit) {
+private fun DesktopSearchIdle(index: com.gugaart.ui.screens.search.SearchIndex?, peopleIndex: List<com.gugaart.ui.data.Person>, recents: List<com.gugaart.ui.screens.search.RecentSearch>, cloud: List<com.gugaart.ui.screens.search.CloudWord>, seed: Int, onPick: (String) -> Unit, onClear: () -> Unit, onRemove: (String) -> Unit) {
     val colors = Guga.colors
     val dimens = Guga.dimens
     val titles = index?.titles.orEmpty()
@@ -1521,6 +1544,15 @@ private fun DesktopSearchIdle(index: com.gugaart.ui.screens.search.SearchIndex?,
                     ) {
                         BasicText(r.term, Modifier.weight(1f), style = Guga.song(rsp(1.8f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (titles.isNotEmpty() && count != null) BasicText(if (count > 0) "$count 条" else "无结果", style = Guga.note(rsp(1.25f), colors.dim), maxLines = 1)
+
+                        Box(Modifier.padding(start = Guga.rem(1f)).size(Guga.rem(2.6f)), contentAlignment = Alignment.Center) {
+                            if (hover.over) {
+                                val cross = rememberPressState()
+                                Box(Modifier.fillMaxSize().pressable(cross, label = "删除", focusable = false) { onRemove(r.term) }.testTag("desktop-recent-remove-$i"), contentAlignment = Alignment.Center) {
+                                    Icon(GuguIcon.X, colors.dim, Guga.rem(1.5f))
+                                }
+                            }
+                        }
                     }
                 }
             }

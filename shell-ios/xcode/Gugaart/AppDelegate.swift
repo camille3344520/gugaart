@@ -23,6 +23,18 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = RootViewController()
         window.makeKeyAndVisible()
         self.window = window
+        open(connectionOptions.urlContexts)
+    }
+
+
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        open(URLContexts)
+    }
+
+    private func open(_ contexts: Set<UIOpenURLContext>) {
+        for context in contexts {
+            MainKt.openAddLink(url: context.url.absoluteString)
+        }
     }
 }
 

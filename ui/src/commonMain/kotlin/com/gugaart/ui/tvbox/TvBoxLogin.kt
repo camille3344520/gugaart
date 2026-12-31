@@ -1,5 +1,6 @@
 package com.gugaart.ui.tvbox
 
+import com.gugaart.ui.lock.listedSubs
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -44,6 +46,7 @@ import com.gugaart.ui.desktop.DeskChip
 import com.gugaart.ui.desktop.DeskPageHead
 import com.gugaart.ui.desktop.DesktopKeys
 import com.gugaart.ui.desktop.DesktopPage
+import com.gugaart.ui.desktop.PaperDialog
 import com.gugaart.ui.desktop.rsp
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.wide.LocalWideNav
@@ -89,7 +92,7 @@ fun TvBoxLoginEntry() {
     Column(Modifier.padding(top = Guga.rem(4.4f)).testTag("tvbox-login")) {
         BasicText("TVBOX · 无需媒体服务器", style = Guga.song(rsp(1.2f), FontWeight.SemiBold, colors.spot, letterSpacing = 0.24.em), maxLines = 1)
         Spacer(Modifier.height(Guga.rem(0.8f)))
-        for ((i, sub) in TvBoxHub.subs.withIndex()) {
+        for ((i, sub) in TvBoxHub.subs.listedSubs().withIndex()) {
             TvRow(com.gugaart.ui.data.Rules.episodeNo(i + 1), sub.name, stateNote(sub.id), onClick = { enterTvBox(sub.id, graph.nav, wide) })
         }
         if (adding) {
@@ -97,7 +100,7 @@ fun TvBoxLoginEntry() {
             LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
             Row(Modifier.padding(top = Guga.rem(1.2f)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(1f))) {
                 Box(Modifier.widthIn(max = Guga.rem(48f)).weight(1f).border(1.dp, colors.ink.copy(alpha = 0.5f)).padding(horizontal = Guga.rem(1.2f), vertical = Guga.rem(1f)), contentAlignment = Alignment.CenterStart) {
-                    if (url.isEmpty()) BasicText("订阅地址", style = Guga.song(rsp(1.4f), color = colors.faint), maxLines = 1)
+                    if (url.isEmpty()) BasicText("订阅、直播列表或采集站地址", style = Guga.song(rsp(1.4f), color = colors.faint), maxLines = 1)
                     BasicTextField(
                         url,
                         { url = it; problem = null },
@@ -134,10 +137,12 @@ fun TvBoxLoginEntry() {
 @Composable
 fun TvBoxDesktopMe(today: Today, favorites: Boolean = false) {
     var kept by remember(favorites) { mutableStateOf(favorites) }
+    var clearing by remember { mutableStateOf(false) }
     val colors = Guga.colors
     val dimens = Guga.dimens
     val graph = LocalGraph.current
     val signedIn = graph.session.session.collectAsState().value != null
+    Box(Modifier.fillMaxSize()) {
     DesktopPage(Modifier.testTag("tvbox-me")) {
         DeskPageHead("我的", "MINE")
         Row(Modifier.padding(horizontal = dimens.margin).padding(top = Guga.rem(2f)), horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.2f))) {
@@ -152,6 +157,10 @@ fun TvBoxDesktopMe(today: Today, favorites: Boolean = false) {
             TvTab("观看记录", !kept) { kept = false }
             TvTab("收藏", kept) { kept = true }
             BasicText("${if (kept) favs.size else seen.size} 部", style = Guga.note(rsp(1.2f), colors.faint))
+            if (!kept && seen.isNotEmpty()) {
+                Spacer(Modifier.weight(1f))
+                DeskChip("清空", { clearing = true }, tag = "tvbox-seen-clear")
+            }
         }
         if (kept) {
             if (favs.isEmpty()) {
@@ -161,7 +170,7 @@ fun TvBoxDesktopMe(today: Today, favorites: Boolean = false) {
                     Modifier.padding(horizontal = dimens.margin).padding(top = Guga.rem(1.6f)).testTag("tvbox-favorites"),
                     horizontalArrangement = Arrangement.spacedBy(dimens.gutter), verticalArrangement = Arrangement.spacedBy(Guga.rem(2.4f)),
                 ) {
-                    for (f in favs) TvPoster(f.name, f.pic, favoriteNote(f), Guga.rem(14f)) { openFavorite(graph, f) }
+                    for (f in favs) TvPoster(f.name, f.pic, favoriteNote(f), Guga.rem(14f), api = phoneSiteApi(TvBoxRef.parse(f.item))) { openFavorite(graph, f) }
                 }
             }
         } else if (seen.isEmpty()) {
@@ -169,11 +178,31 @@ fun TvBoxDesktopMe(today: Today, favorites: Boolean = false) {
         } else {
             FlowRow(Modifier.padding(horizontal = dimens.margin).padding(top = Guga.rem(1.6f)), horizontalArrangement = Arrangement.spacedBy(dimens.gutter), verticalArrangement = Arrangement.spacedBy(Guga.rem(2.4f))) {
                 for (w in seen.take(60)) {
-                    TvPoster(w.name, w.pic, tvboxSeenWords(w), Guga.rem(14f)) {
+                    TvPoster(w.name, w.pic, tvboxSeenWords(w), Guga.rem(14f), api = phoneSiteApi(TvBoxRef.parse(w.item)), onRemove = { TvBoxHistory.remove(w.item) }) {
+
                         w.route?.let { graph.nav.navigate(it) }
                     }
                 }
             }
+        }
+    }
+    if (clearing) ClearSeenDialog(onDismiss = { clearing = false }) {
+        clearing = false
+        TvBoxHistory.removeAll()
+    }
+    }
+}
+
+
+@Composable
+private fun ClearSeenDialog(onDismiss: () -> Unit, onClear: () -> Unit) {
+    DialogEscape(onDismiss)
+    PaperDialog("tvbox-desktop-seen-clear", onDismiss = onDismiss, width = 44f) {
+        DialogTitle("清空观看记录？")
+        val cancel = rememberDialogFocus()
+        DialogButtons {
+            DeskButton("取消", onDismiss, Modifier.focusRequester(cancel).testTag("tvbox-seen-clear-cancel"), icon = null, small = true, outline = true)
+            DeskButton("清空", onClear, Modifier.testTag("tvbox-seen-clear-go"), icon = null, small = true, danger = true)
         }
     }
 }

@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.gugaart.ui.player.listenAgain
 import com.gugaart.ui.player.BITRATES
 import com.gugaart.ui.player.PlaySession
 import com.gugaart.ui.player.PlayWait
@@ -99,6 +100,7 @@ fun stepIndex(i: Int, n: Int, dir: Int): Int = if (n <= 0) 0 else (i + dir).coer
 internal enum class TvPanelItem(val id: String, val word: String, val english: String) {
     Eps("eps", "选集", "EPISODES"),
     Line("line", "线路", "LINES"),
+    Guide("guide", "节目单", "GUIDE"),
     Sub("sub", "字幕", "SUBTITLES"),
     Audio("audio", "音轨", "AUDIO"),
     Speed("speed", "倍速", "SPEED"),
@@ -117,8 +119,10 @@ internal enum class TvPanelItem(val id: String, val word: String, val english: S
 
 
 
-internal fun tvPanelItems(tvbox: Boolean, episodes: Boolean, lines: Boolean, cores: Boolean): List<TvPanelItem> = TvPanelItem.entries.filter {
+internal fun tvPanelItems(tvbox: Boolean, episodes: Boolean, lines: Boolean, cores: Boolean, guide: Boolean = false, live: Boolean = false): List<TvPanelItem> = TvPanelItem.entries.filter {
     when (it) {
+        TvPanelItem.Speed, TvPanelItem.Dm -> !live
+        TvPanelItem.Guide -> guide
         TvPanelItem.Eps -> episodes
         TvPanelItem.Line -> lines
         TvPanelItem.Quality -> !tvbox
@@ -341,9 +345,10 @@ internal fun rememberTvPanelModel(
     val merged = unified?.list?.playable.orEmpty()
     val episodes = remember(merged, snap.episodes, eps?.episodes, snap.itemId) {
         when {
-            merged.isNotEmpty() -> merged.map { PanelEpisode(unified!!.work.episodeNo(it.number).routeId, it.number, it.label, null) }
+            merged.isNotEmpty() -> merged.map { PanelEpisode(unified!!.work.episodeNo(it.number).routeId, com.gugaart.ui.tvbox.tvboxPlainNumber(it.number), it.label, null) }
 
-            snap.episodes.isNotEmpty() -> snap.episodes.filter { it.locationType != "Virtual" || it.id == snap.itemId }.mapIndexed { i, e -> PanelEpisode(e.id, e.indexNumber ?: (i + 1).takeIf { tvbox }, e.name, e.parentIndexNumber) }
+
+            snap.episodes.isNotEmpty() && play.queueLine?.label(snap.itemId) == null -> snap.episodes.filter { it.locationType != "Virtual" || it.id == snap.itemId }.mapIndexed { i, e -> PanelEpisode(e.id, e.indexNumber ?: (i + 1).takeIf { tvbox }, e.name, e.parentIndexNumber) }
             else -> eps?.episodes.orEmpty().filter { !it.unaired }.map { PanelEpisode(it.id, it.episodeNo, it.name, null) }
         }
     }
@@ -385,6 +390,8 @@ internal fun rememberTvPanelModel(
     var timingDown by remember { mutableStateOf<kotlin.time.TimeSource.Monotonic.ValueTimeMark?>(null) }
     val boost = com.gugaart.ui.player.rememberAudioBoostRows(play)
 
+    val hand = com.gugaart.ui.player.rememberHandMarkEditor(play, snap)
+
 
 
     val shaderVisible = shaderEntryVisible(engine?.shaders != null, com.gugaart.ui.data.LocalFontImport.current != null)
@@ -415,11 +422,17 @@ internal fun rememberTvPanelModel(
         com.gugaart.ui.player.DanmakuPickerBoard.stateOverride == null
     fun setDanmaku(on: Boolean) = danmaku.updateRender("enabled" to JsonPrimitive(on))
 
+
+    val live = remember(snap.itemId) { com.gugaart.ui.tvbox.TvBoxLives.placeOf(snap.itemId)?.takeIf { com.gugaart.ui.tvbox.TvBoxLives.isLive(snap.itemId) } }
+    val guide = live?.let { p -> p.ref.site.removePrefix(com.gugaart.ui.tvbox.LIVE_SITE).toIntOrNull()?.let { com.gugaart.ui.tvbox.rememberTvGuide(p.ref.sub, it, p.name)?.takeIf { g -> g.channel == p.name } } }
+
     val shown = tvPanelItems(
         tvbox,
         episodes = eps != null || episodes.size > 1,
         lines = panelLines != null,
         cores = com.gugaart.ui.player.coreWordVisible(coreOpts),
+        guide = guide?.list?.isNotEmpty() == true,
+        live = live != null,
     )
     val needs = remember(merged, unified?.status) { merged.mapNotNull { e -> tvboxEpisodeNeeds(e, unified?.status)?.let { e.number to tvboxPanShort(it) } }.toMap() }
     val gridOf = remember(merged, needs, episodes, eps, snap.itemId, unified?.list) {
@@ -477,6 +490,7 @@ internal fun rememberTvPanelModel(
             }
             TvPanelItem.Audio -> trackRow(snap.audio.map { com.gugaart.ui.player.trackLabel(snap, it, "Audio") }, snap.audio.indexOfFirst { it.selected }.coerceAtLeast(0))
             TvPanelItem.Speed -> valueRow(RATES.map(::rateLabel), rateAt())
+            TvPanelItem.Guide -> TvPanelRow(guide?.now?.title ?: guide?.next?.title ?: "—")
             TvPanelItem.Quality -> TvPanelRow(if (snap.maxBitrateMbps > 0) "${snap.maxBitrateMbps.toInt()} Mbps" else "原画")
             TvPanelItem.Core -> TvPanelRow(com.gugaart.ui.player.engineShort(snap.engineId))
             TvPanelItem.Dm -> if (dmOff) TvPanelRow("未配置") else valueRow(listOf("关", "开"), if (render.enabled) 1 else 0, end = null)
@@ -494,7 +508,7 @@ internal fun rememberTvPanelModel(
                 }
                 TvPanelItem.Speed -> stepIndex(rateAt(), RATES.size, dir).let { i -> if (i != rateAt()) controller.setRate(RATES[i]) }
                 TvPanelItem.Dm -> if (!dmOff && render.enabled != (dir > 0)) setDanmaku(dir > 0)
-                TvPanelItem.Quality, TvPanelItem.Core -> Unit
+                TvPanelItem.Quality, TvPanelItem.Core, TvPanelItem.Guide -> Unit
             }
         }
 
@@ -537,10 +551,11 @@ internal fun rememberTvPanelModel(
             TvPanelItem.Quality -> qualityEntries().let { list -> TvPanelSheet(p.word, p.english, null, list, home = list.firstOrNull { it.selected }?.key) }
             TvPanelItem.Core -> coreEntries().let { list -> TvPanelSheet(p.word, p.english, null, list, home = list.firstOrNull { it.selected }?.key, info = true) }
             TvPanelItem.Dm -> TvPanelSheet(p.word, p.english, null, dmEntries())
+            TvPanelItem.Guide -> guideEntries().let { list -> TvPanelSheet(p.word, p.english, null, list, home = list.firstOrNull { it.selected }?.key) }
             TvPanelItem.Eps, TvPanelItem.Line -> TvPanelSheet(p.word, p.english, null, emptyList())
         }
 
-        private fun rateAt(): Int = RATES.indexOfFirst { kotlin.math.abs(it - snap.rate) < 0.01 }.coerceAtLeast(0)
+        private fun rateAt(): Int = com.gugaart.ui.player.rateIndex(snap.rate)
 
 
         private fun dial(key: String, title: String, values: List<String>, at: Int, note: String? = null, ok: (() -> Unit)? = null, apply: (Int) -> Unit) = TvPanelEntry(
@@ -569,6 +584,19 @@ internal fun rememberTvPanelModel(
                     store.update { it.copy(subStyle = it.subStyle.copy(scale = com.gugaart.ui.data.SUB_SCALES[i])) }
                 },
             )
+            val fine = com.gugaart.ui.player.subFineRows(engine?.id, com.gugaart.ui.player.isHdrPicture(snap))
+            if (fine.position) {
+                val max = com.gugaart.ui.player.subMarginMaxPercent(subStyle, engine?.id)
+                add(dial("pr-sub-position", "字幕位置", (0..max).map { "$it%" }, com.gugaart.ui.player.subMarginPercent(subStyle, engine?.id)) { i -> store.update { it.copy(subStyle = it.subStyle.copy(marginY = i / 100.0)) } })
+            }
+            if (fine.outline) {
+                val all = com.gugaart.ui.data.SubOutline.entries
+                add(dial("pr-sub-outline", "描边", all.map { it.label }, all.indexOf(subStyle.outline)) { i -> store.update { it.copy(subStyle = it.subStyle.copy(outline = all[i])) } })
+            }
+            if (fine.brightness) {
+                val all = com.gugaart.ui.data.SUB_HDR_LEVELS
+                add(dial("pr-sub-hdr", "HDR 调暗", all.map { com.gugaart.ui.data.subHdrText(it) }, all.indexOf(subStyle.hdrDim).coerceAtLeast(0)) { i -> store.update { it.copy(subStyle = it.subStyle.copy(hdrDim = all[i])) } })
+            }
             add(dial("pr-sub-font", "字体", subFonts.map { it.label }, subFonts.indexOfFirst { it.selected }.coerceAtLeast(0), subFonts.firstOrNull { it.selected }?.note) { i -> subFonts.getOrNull(i)?.pick?.invoke() })
             second?.let { r -> add(dial("pr-sub-second", "第二字幕", listOf("关") + r.names.map { it.plain }, r.at, r.below) { i -> r.pick(i) }) }
             if (snap.subtitleIndex != null) addAll(translateEntries())
@@ -579,6 +607,8 @@ internal fun rememberTvPanelModel(
                     TvPanelEntry("pr-sub-${t.index}", TvEntryKind.Choice, name.plain, note = name.below, selected = t.index == snap.subtitleIndex) { play.chooseSubtitle(t.index) },
                 )
             }
+
+            if (subs.isNotEmpty()) add(TvPanelEntry("pr-sub-again", TvEntryKind.Action, "回听 10 秒") { play.listenAgain() })
         }
 
 
@@ -610,11 +640,34 @@ internal fun rememberTvPanelModel(
             }
         }
 
+
+        private fun guideEntries(): List<TvPanelEntry> = guide?.list.orEmpty().filter { it.start < 24 * 60 }.mapIndexed { i, e ->
+            TvPanelEntry("pr-guide-$i", TvEntryKind.Choice, e.title, value = com.gugaart.tvbox.TvBoxEpg.clock(e.start), selected = e == guide?.now) {}
+        }
+
         private fun speedEntries(): List<TvPanelEntry> = buildList {
 
             val at = SLEEP_CHOICES.indexOf(snap.sleep?.choice ?: SleepChoice.Off).coerceAtLeast(0)
             add(dial("pr-sleep", "定时关闭", SLEEP_CHOICES.map { com.gugaart.ui.data.upstreamText(sleepChoiceLabel(it)) }, at, sleepLeft?.takeIf { snap.sleep?.deadlineMs != null }?.let { "剩余 $it" }) { i -> controller.setSleepTimer(SLEEP_CHOICES[i]) })
             for ((i, r) in RATES.withIndex()) add(TvPanelEntry("pr-rate-$i", TvEntryKind.Choice, rateLabel(r), selected = i == rateAt()) { controller.setRate(r) })
+            hand?.let { h -> addAll(markEntries(h)) }
+        }
+
+
+        private fun markEntries(h: com.gugaart.ui.player.HandMarkEditor): List<TvPanelEntry> = buildList {
+            fun now() = controller.clock.value.positionMs.toLong()
+            for ((part, title) in com.gugaart.ui.player.MARK_TITLES) {
+                val set = h.at(part)
+                add(
+                    TvPanelEntry(
+                        "pr-mark-${part.name}", TvEntryKind.Value, title,
+                        if (set == null) "记为当前位置" else com.gugaart.ui.player.markValueText(part, h.mark, set), less = set != null, more = set != null,
+                        ok = { h.set(part, now()) },
+                        step = { d -> if (set != null) h.set(part, set + d * 1000L, quiet = true) },
+                    ),
+                )
+            }
+            if (!h.mark.empty) add(TvPanelEntry("pr-mark-clear", TvEntryKind.Action, "清除片头片尾标记") { h.clear() })
         }
 
         private fun qualityEntries(): List<TvPanelEntry> = buildList {

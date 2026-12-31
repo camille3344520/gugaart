@@ -306,7 +306,7 @@ fun TvSearchScreen(q: String?, today: Today) {
             Column(Modifier.padding(start = TvSearchSpec.RIGHT_X, end = TvSpec.RIGHT, top = 26.dp).fillMaxSize().testTag("tv-search-results")) {
                 val best = hits.firstOrNull()?.takeIf { Pinyin.initials(it.title.name).equals(shownQuery, ignoreCase = true) || it.title.name.equals(shownQuery, ignoreCase = true) }
                 when {
-                    query.isBlank() -> TvSearchIdle(index.value, recents.items, today.day, backToKeys) { term ->
+                    query.isBlank() -> TvSearchIdle(index.value, recents.items, today.day, backToKeys, recents::remove) { term ->
                         val next = term.take(TvSearchSpec.MAX_WORDS)
                         query = next
                         search.flush(next)
@@ -471,7 +471,7 @@ private fun TvSearchRow(hit: TitleHit, modifier: Modifier, trailing: String? = n
 
 
 @Composable
-private fun TvSearchIdle(index: SearchIndex?, recents: List<com.gugaart.ui.screens.search.RecentSearch>, seed: Int, modifier: Modifier, onPick: (String) -> Unit) {
+private fun TvSearchIdle(index: SearchIndex?, recents: List<com.gugaart.ui.screens.search.RecentSearch>, seed: Int, modifier: Modifier, onRemove: (String) -> Unit, onPick: (String) -> Unit) {
     val colors = Guga.colors
     val hour = LocalHour.current
     val now = remember { com.gugaart.ui.screens.search.SearchMemory.nowMs() }
@@ -483,7 +483,17 @@ private fun TvSearchIdle(index: SearchIndex?, recents: List<com.gugaart.ui.scree
             TvSearchHeader("最近搜索", null)
             for ((i, r) in shown.withIndex()) {
                 val top = tops[r.term]
-                TvFocusable({ onPick(r.term) }, modifier.fillMaxWidth().height(TvSearchSpec.ROW_H * 0.62f), TvFocusKind.Row, key = "recent-$i", label = r.term) { focused ->
+
+                val menu = {
+                    TvLongPressMenu.openOnly(
+                        com.gugaart.ui.data.Title(id = "search-term", name = r.term, kind = com.gugaart.ui.data.Kind.Movie),
+                        listOf(
+                            TvMenuAction("play", "搜索", GuguIcon.Search, stay = true) { onPick(r.term) },
+                            TvMenuAction("forget", "删除这条记录", GuguIcon.Trash, stay = true) { onRemove(r.term) },
+                        ),
+                    )
+                }
+                TvFocusable({ onPick(r.term) }, modifier.fillMaxWidth().height(TvSearchSpec.ROW_H * 0.62f), TvFocusKind.Row, key = "recent-$i", label = r.term, onLongClick = menu) { focused ->
                     val ink = if (focused) colors.onInk else colors.ink
                     Row(
                         Modifier.fillMaxSize().drawBehind { if (!focused) drawLine(colors.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }.padding(horizontal = 26.dp),

@@ -1,5 +1,6 @@
 package com.gugaart.ui.tvbox
 
+import com.gugaart.ui.lock.listedSubs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -60,7 +61,42 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal const val LIVE_SITE = "live:"
 
 
+internal const val LIVE_ONLY = "此订阅只有直播"
+internal const val OPEN_LIVE = "打开直播"
+
+
 internal const val NEXT_LIVE_SOURCE = "切换到下一个直播源"
+
+
+internal class TvBoxLiveChoice(val sub: String, val index: Int, val name: String) {
+    val key: String get() = "$sub|$index"
+}
+
+
+
+
+internal fun tvboxLiveChoices(active: TvBoxSub, subs: List<TvBoxSub>, configOf: (String) -> TvBoxConfig?): List<TvBoxLiveChoice> {
+    fun of(id: String) = configOf(id)?.lives?.mapIndexed { i, l -> TvBoxLiveChoice(id, i, l.name) }
+    return of(active.id).orEmpty() +
+        subs.filter { it.liveOnly && it.id != active.id }.flatMap { of(it.id) ?: listOf(TvBoxLiveChoice(it.id, 0, it.name)) }
+}
+
+
+internal class TvBoxLivePick(val choices: List<TvBoxLiveChoice>, val from: String, val index: Int, val at: Int, val pick: (Int) -> Unit)
+
+
+@Composable
+internal fun rememberTvBoxLivePick(active: TvBoxSub): TvBoxLivePick {
+    val choices = tvboxLiveChoices(active, TvBoxHub.subs.listedSubs()) { TvBoxHub.config(it) }
+    var picked by rememberSaveable(active.id) { mutableStateOf("") }
+
+    val chosen = choices.firstOrNull { it.key == picked } ?: choices.firstOrNull().takeIf { TvBoxHub.config(active.id) != null }
+    val from = chosen?.sub ?: active.id
+    LaunchedEffect(from) { if (from != active.id) TvBoxHub.load(from) }
+    return TvBoxLivePick(choices, from, chosen?.index ?: 0, choices.indexOfFirst { it.key == chosen?.key }.coerceAtLeast(0)) { i ->
+        choices.getOrNull(i)?.let { picked = it.key }
+    }
+}
 
 
 internal fun nextLiveSource(index: Int, count: Int): Int? = if (count > 1) (index + 1) % count else null
@@ -68,6 +104,18 @@ internal fun nextLiveSource(index: Int, count: Int): Int? = if (count > 1) (inde
 object TvBoxLives {
 
     fun isChannel(itemId: String?): Boolean = itemId?.let(TvBoxRef::parse)?.site?.startsWith(LIVE_SITE) == true
+
+
+    fun isFilm(itemId: String?): Boolean {
+        val ref = itemId?.let(TvBoxRef::parse)?.takeIf { it.site.startsWith(LIVE_SITE) } ?: return false
+        val urls = channelOf(ref)?.urls.orEmpty()
+        return urls.isNotEmpty() && urls.all { com.gugaart.tvbox.TvBoxDirect.extensionOf(it) in FILM_EXTENSIONS }
+    }
+
+
+    fun isLive(itemId: String?): Boolean = isChannel(itemId) && !isFilm(itemId)
+
+    private val FILM_EXTENSIONS = setOf("mp4", "mkv", "avi", "mov", "m4v", "wmv", "webm", "rmvb", "mpg", "mpeg", "mp3")
 
     private val cache = HashMap<String, List<TvLiveGroup>>()
 
@@ -79,14 +127,24 @@ object TvBoxLives {
         cached(sub, index)?.let { return it }
         val config = TvBoxHub.config(sub) ?: throw fail("订阅尚未加载")
         val src = config.lives.getOrNull(index) ?: throw fail("直播源不存在")
+        src.channels?.let { cache[key(sub, index)] = it; return it }
         val headers = src.ua?.let { mapOf("User-Agent" to it) }.orEmpty()
         val r = TvBoxHub.http.get(src.url, headers)
         if (r.status !in 200..299) throw fail("无法访问直播源（${r.status}）")
-        val groups = TvBoxLiveParser.parse(decodeText(r.body, r.headers["content-type"]))
+        val text = decodeText(r.body, r.headers["content-type"])
+        val groups = TvBoxLiveParser.parse(text)
+        TvBoxLiveParser.guideAddress(text)?.let { guides[key(sub, index)] = it }
 
         if (groups.isNotEmpty()) cache[key(sub, index)] = groups
         return groups
     }
+
+
+    private val guides = HashMap<String, String>()
+
+    fun guideAddress(sub: String, index: Int): String? = TvBoxHub.config(sub)?.lives?.getOrNull(index)?.epg?.takeIf { it.isNotBlank() } ?: guides[key(sub, index)]
+
+    fun channel(sub: String, index: Int, name: String): TvLiveChannel? = cached(sub, index)?.firstNotNullOfOrNull { g -> g.channels.firstOrNull { it.name == name } }
 
 
     private val good = HashMap<String, Int>()
@@ -96,16 +154,43 @@ object TvBoxLives {
         private set
 
     fun opened(ref: TvBoxRef) {
+        val was = last
+        if (was != null && (was.sub != ref.sub || was.site != ref.site || was.vod != ref.vod)) previous = was
         last = ref
     }
 
 
+    private var previous: TvBoxRef? by mutableStateOf(null)
+
+
+    fun previousPlace(): Place? = previous?.let { placeOf(it.routeId) }
+
+
+    private var gaveUp: String? by mutableStateOf(null)
+
+
+    fun reconnects(itemId: String): Boolean = isLive(itemId) && placeOf(itemId) != null && gaveUp != TvBoxRef.parse(itemId)?.item?.routeId
+
+
+    fun retryAfterCut(channel: String): Boolean {
+        val again = cut(channel) < CUTS
+        gaveUp = if (again) null else channel
+        return again
+    }
+
+    private const val CUTS = 4
+
+
     internal fun clear() {
         cache.clear()
+        guides.clear()
+        TvBoxGuide.clear()
         good.clear()
         cuts.clear()
         cutOf = null
         last = null
+        previous = null
+        gaveUp = null
     }
 
 
@@ -125,10 +210,12 @@ object TvBoxLives {
 
 
 
-    suspend fun aliveLine(channel: String, urls: List<String>, asked: Int, headers: (String) -> Map<String, String>): Int {
+
+    suspend fun aliveLine(channel: String, urls: List<String>, asked: Int, playable: (String) -> Boolean = { true }, headers: (String) -> Map<String, String>): Int {
         if (urls.size < 2) return asked
         val first = startLine(channel, urls.size, asked)
-        val order = (listOf(first) + urls.indices.filter { it != first }).take(PROBES)
+        val order = (listOf(first) + urls.indices.filter { it != first }).filter { playable(urls[it]) }.take(PROBES)
+        if (order.isEmpty()) return asked
         val found = coroutineScope {
             val looks = order.map { i -> i to async { TvBoxProbe.check(urls[i], headers(urls[i])) } }
             val hit = looks.firstOrNull { (_, look) -> look.await() != TvBoxProbe.Verdict.Dead }?.first
@@ -136,7 +223,7 @@ object TvBoxLives {
             hit
         }
         if (found != null) good[channel] = found
-        return found ?: asked
+        return found ?: if (playable(urls[asked])) asked else order.first()
     }
 
 
@@ -226,20 +313,22 @@ object TvBoxLives {
 @Composable
 fun TvBoxDesktopLive(today: Today) {
     val sub = TvBoxHub.active ?: return
-    val config = TvBoxHub.config(sub.id)
+    val live = rememberTvBoxLivePick(sub)
+    val from = live.from
+    val index = live.index
+    val config = TvBoxHub.config(from)
     val colors = Guga.colors
     val dimens = Guga.dimens
     val graph = LocalGraph.current
-    var index by rememberSaveable(sub.id) { mutableIntStateOf(0) }
-    var groups by remember(sub.id, index) { mutableStateOf(TvBoxLives.cached(sub.id, index)) }
-    var error by remember(sub.id, index) { mutableStateOf<String?>(null) }
-    var attempt by remember(sub.id, index) { mutableIntStateOf(0) }
-    var group by rememberSaveable(sub.id, index) { mutableIntStateOf(0) }
-    LaunchedEffect(sub.id, index, attempt, config) {
+    var groups by remember(from, index) { mutableStateOf(TvBoxLives.cached(from, index)) }
+    var error by remember(from, index) { mutableStateOf<String?>(null) }
+    var attempt by remember(from, index) { mutableIntStateOf(0) }
+    var group by rememberSaveable(from, index) { mutableIntStateOf(0) }
+    LaunchedEffect(from, index, attempt, config) {
         if (config == null || groups != null || config.lives.isEmpty()) return@LaunchedEffect
         error = null
         groups = try {
-            withTimeoutOrNull(20_000) { TvBoxLives.load(sub.id, index) } ?: run { error = "直播源无响应"; null }
+            withTimeoutOrNull(20_000) { TvBoxLives.load(from, index) } ?: run { error = "直播源无响应"; null }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -249,25 +338,30 @@ fun TvBoxDesktopLive(today: Today) {
     }
     DesktopPage(Modifier.testTag("tvbox-live")) {
         val total = groups?.sumOf { it.channels.size }
-        DeskPageHead("直播", "LIVE", count = total?.toString(), unit = if (total != null) "个频道" else null, note = config?.lives?.getOrNull(index)?.name)
+        DeskPageHead("直播", "LIVE", count = total?.toString(), unit = if (total != null) "个频道" else null, note = live.choices.getOrNull(live.at)?.name)
+
         when {
-            config == null -> LoadingView(seed = today.day)
-            config.lives.isEmpty() -> StateView("tvbox-live-none", "摊手", "此订阅没有直播源", null)
+            live.choices.isEmpty() && config == null -> LoadingView(seed = today.day)
+            live.choices.isEmpty() -> StateView("tvbox-live-none", "摊手", "此订阅没有直播源", null)
             else -> {
-                if (config.lives.size > 1) {
+                if (live.choices.size > 1) {
                     LazyRow(Modifier.fillMaxWidth().padding(top = Guga.rem(2f)), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(Guga.rem(1f))) {
-                        items(config.lives.size) { i -> DeskChip(config.lives[i].name, { index = i }, solid = i == index, tag = "tvbox-live-source") }
+                        items(live.choices.size) { i -> DeskChip(live.choices[i].name, { live.pick(i) }, solid = i == live.at, tag = "tvbox-live-source") }
                     }
                 }
                 val gs = groups
-                val next = nextLiveSource(index, config.lives.size)
+                val next = nextLiveSource(live.at, live.choices.size)
                 val nextWord = NEXT_LIVE_SOURCE.takeIf { next != null }
+                val failed = TvBoxHub.states[from] as? TvBoxState.Failed
                 when {
+                    config == null && failed != null ->
+                        StateView("tvbox-live-error", "摊手", "订阅加载失败", failed.reason, action = "重试", onAction = { TvBoxHub.load(from, force = true) }, second = nextWord, onSecond = { next?.let(live.pick) })
+                    config == null -> LoadingView(seed = today.day)
                     gs == null && error != null ->
-                        StateView("tvbox-live-error", "摊手", "直播源加载失败", error, action = "重试", onAction = { attempt++ }, second = nextWord, onSecond = { next?.let { index = it } })
+                        StateView("tvbox-live-error", "摊手", "直播源加载失败", error, action = "重试", onAction = { attempt++ }, second = nextWord, onSecond = { next?.let(live.pick) })
                     gs == null -> LoadingView(seed = today.day)
 
-                    gs.isEmpty() -> StateView("tvbox-live-empty", "摊手", "直播源暂无频道", null, action = "重试", onAction = { groups = null; attempt++ }, second = nextWord, onSecond = { next?.let { index = it } })
+                    gs.isEmpty() -> StateView("tvbox-live-empty", "摊手", "直播源暂无频道", null, action = "重试", onAction = { groups = null; attempt++ }, second = nextWord, onSecond = { next?.let(live.pick) })
                     else -> {
                         val g = gs.getOrNull(group) ?: gs.first()
                         LazyRow(Modifier.fillMaxWidth().padding(top = Guga.rem(2.4f), bottom = Guga.rem(1.6f)), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(Guga.rem(2.2f))) {
@@ -276,7 +370,7 @@ fun TvBoxDesktopLive(today: Today) {
                         FlowRow(Modifier.padding(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(Guga.rem(1f)), verticalArrangement = Arrangement.spacedBy(Guga.rem(1f))) {
                             for (ch in g.channels) {
                                 DeskChip(ch.name, {
-                                    val ref = TvBoxRef(sub.id, LIVE_SITE + index, ch.name, line = 0, episode = 0)
+                                    val ref = TvBoxRef(from, LIVE_SITE + index, ch.name, line = 0, episode = 0)
                                     graph.nav.navigate(Route.Play(ref.routeId))
                                 }, note = ch.urls.size.takeIf { it > 1 }?.let { "$it 条线路" }, tag = "tvbox-channel")
                             }

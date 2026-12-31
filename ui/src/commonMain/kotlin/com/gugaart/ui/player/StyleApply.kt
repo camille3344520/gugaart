@@ -183,7 +183,7 @@ internal fun rememberSubtitleReach(play: PlaySession, snap: PlayerSnapshot): Sub
     val lift = if (engine?.id == EngineId.Vlc) 0.0 else PlayerSubtitleLift.of(play)
     val shape = rememberShownShape(play)
     return SubtitleReach.of(
-        subtitleReach(prefs.subStyle.position.marginY, lift, prefs.subStyle.scale, upright, mpv),
+        subtitleReach(prefs.subStyle.engineMargin(mpv), lift, prefs.subStyle.scale, upright, mpv),
         subtitlesInWindow(engine?.id, codec?.let { codecName(it) in PLAIN_SUBTITLES }, shape),
         if (box.width > 0 && box.height > 0) box.width.toDouble() / box.height else 0.0,
         pictureRatio(snap.videoSize, defaultVideoStream(snap.resolved?.mediaSource?.mediaStreams)), shape,
@@ -289,7 +289,7 @@ fun RememberSubtitleStyleApply(play: PlaySession) {
     val inPip = play.platform.pictureInPicture?.active == true
     val upright = if (mpv && !inPip) uprightSubtitleScale(box.width, box.height, subtitleCodec(snap, tracks)) else 1.0
     val style: SubtitleStyle = remember(prefs.subStyle, font, hdr, lift, mpv, upright) {
-        prefs.subStyle.toEngine(font, hdr).let {
+        prefs.subStyle.toEngine(font, hdr).copy(marginY = prefs.subStyle.engineMargin(mpv)).let {
             it.copy(scale = it.scale * upright, marginY = if (mpv) mpvMargin(it.marginY, lift, it.scale, upright) else liftedMargin(it.marginY, lift))
         }
     }

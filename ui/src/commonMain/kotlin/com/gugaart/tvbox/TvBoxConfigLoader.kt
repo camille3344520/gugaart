@@ -19,31 +19,41 @@ object TvBoxConfigLoader {
     private val BASE64_IMAGE_PREFIX = Regex("""[A-Za-z0-9]{8}\*\*""")
 
 
+    internal const val MAX_BYTES = 16 * 1024 * 1024
+
+
     suspend fun load(url: String, http: TvBoxHttp, onLoaded: ((body: ByteArray, decodeUrl: String) -> Unit)? = null): TvBoxLoad {
         val pkIdx = url.indexOf(";pk;")
         val fetchUrl = if (pkIdx >= 0) url.substring(0, pkIdx) else url
-        val resp = http.get(fetchUrl)
+
+        if (pkIdx < 0) TvBoxDirect.byPath(fetchUrl)?.let { return TvBoxLoad.Config(it) }
+        val resp = http.getAtMost(fetchUrl, emptyMap(), MAX_BYTES)
         if (resp.status !in 200..299) {
             throw IllegalStateException("HTTP ${resp.status} loading TVBox config: $fetchUrl")
         }
         val effectiveBase = resp.finalUrl.ifBlank { fetchUrl }
         val decodeUrl = if (pkIdx >= 0) effectiveBase + url.substring(pkIdx) else effectiveBase
-        return decodeInternal(resp.body, decodeUrl, resp.headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value)
+
+        return decodeInternal(resp.body, decodeUrl, resp.headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value, typed = fetchUrl)
             .also { onLoaded?.invoke(resp.body, decodeUrl) }
     }
 
-    fun decode(body: ByteArray, sourceUrl: String): TvBoxLoad =
-        decodeInternal(body, sourceUrl, contentType = null)
 
-    private fun decodeInternal(body: ByteArray, sourceUrl: String, contentType: String?): TvBoxLoad {
+    fun decode(body: ByteArray, sourceUrl: String, typed: String = sourceUrl): TvBoxLoad =
+        decodeInternal(body, sourceUrl, contentType = null, typed = typed)
+
+    private fun decodeInternal(body: ByteArray, sourceUrl: String, contentType: String?, typed: String): TvBoxLoad {
         val pkIdx = sourceUrl.indexOf(";pk;")
         val cleanUrl = if (pkIdx >= 0) sourceUrl.substring(0, pkIdx) else sourceUrl
         val pkKey = if (pkIdx >= 0) sourceUrl.substring(pkIdx + 4) else null
 
-        val root = decodeToJsonObject(body, pkKey, contentType)
-            ?: throw IllegalArgumentException("无法解析 TVBox 订阅配置: $cleanUrl")
 
-        return parseRoot(root, cleanUrl)
+        val root = decodeToJsonObject(body, pkKey, contentType)
+        if (root != null) {
+            return if (pkKey == null && TvBoxDirect.isCmsJson(root)) TvBoxLoad.Config(TvBoxDirect.cms(typed, type = 1)) else parseRoot(root, cleanUrl)
+        }
+        if (pkKey == null) TvBoxDirect.fromText(decodeText(body, contentType), typed)?.let { return TvBoxLoad.Config(it) }
+        throw IllegalArgumentException("无法解析 TVBox 订阅配置: $cleanUrl")
     }
 
     private fun decodeToJsonObject(body: ByteArray, pkKey: String?, contentType: String?): JsonObject? {
@@ -289,11 +299,14 @@ object TvBoxConfigLoader {
     private fun parseLives(arr: JsonArray?, baseUrl: String): List<TvBoxLiveSource> {
         if (arr == null) return emptyList()
         val out = ArrayList<TvBoxLiveSource>()
+
+        val inline = LinkedHashMap<String, LinkedHashMap<String, TvLiveChannel>>()
+        var inlineAt = -1
         for (el in arr) {
             val o = el as? JsonObject ?: continue
             val directUrl = o.str("url")
             if (directUrl != null) {
-                val resolved = resolveTvBoxRef(baseUrl, directUrl)
+                val resolved = redirectTarget(directUrl) ?: resolveTvBoxRef(baseUrl, directUrl)
                 val name = o.str("name") ?: o.str("group") ?: resolved
                 out.add(
                     TvBoxLiveSource(
@@ -310,12 +323,33 @@ object TvBoxConfigLoader {
                 for (chEl in channels) {
                     val ch = chEl as? JsonObject ?: continue
                     val chName = ch.str("name") ?: groupName
-                    val firstUrl = ch.strList("urls")?.firstOrNull()?.let { resolveTvBoxRef(baseUrl, it) } ?: continue
+                    val urls = ch.strList("urls").orEmpty()
+                    val first = urls.firstOrNull() ?: continue
+                    val redirect = redirectTarget(first)
+                    if (redirect == null && groupName != "redirect" && isStreamLine(first)) {
+                        val ua = ch.str("ua") ?: o.str("ua")
+                        val lines = urls.flatMap { it.split('#') }.map { it.substringBefore('$').trim() }.filter(TvBoxDirect::isStreamAddress)
+                        if (lines.isEmpty()) continue
+                        if (inlineAt < 0) inlineAt = out.size
+                        val group = inline.getOrPut(groupName) { LinkedHashMap() }
+                        val old = group[chName]
+                        val headers = LinkedHashMap(old?.headers.orEmpty())
+                        val clean = lines.map { raw ->
+                            val (url, own) = TvBoxLiveParser.splitLiveHeaders(raw)
+                            val all = LinkedHashMap<String, String>()
+                            if (!ua.isNullOrBlank()) all["User-Agent"] = ua
+                            all.putAll(own)
+                            if (all.isNotEmpty() && url !in headers) headers[url] = all
+                            url
+                        }
+                        group[chName] = TvLiveChannel(chName, (old?.urls.orEmpty() + clean).distinct(), logo = old?.logo ?: ch.str("logo"), tvgId = null, headers = headers)
+                        continue
+                    }
                     out.add(
                         TvBoxLiveSource(
-                            name = chName,
+                            name = if (redirect != null && groupName == "redirect") ch.str("name") ?: "默认" else chName,
                             type = ch.intVal("type") ?: 0,
-                            url = firstUrl,
+                            url = redirect ?: resolveTvBoxRef(baseUrl, first),
                             epg = ch.str("epg")?.let { resolveTvBoxRef(baseUrl, it) } ?: o.str("epg")?.let { resolveTvBoxRef(baseUrl, it) },
                             ua = ch.str("ua") ?: o.str("ua"),
                         )
@@ -323,6 +357,29 @@ object TvBoxConfigLoader {
                 }
             }
         }
+        if (inlineAt >= 0) {
+            val groups = inline.map { (name, channels) -> TvLiveGroup(name, channels.values.toList()) }
+            out.add(inlineAt, TvBoxLiveSource(TvBoxDirect.GROUP, 0, url = "", epg = null, ua = null, channels = groups))
+        }
         return out
+    }
+
+
+    private fun isStreamLine(url: String): Boolean {
+        val bare = TvBoxLiveParser.splitLiveHeaders(url.substringBefore('#').substringBefore('$')).first
+        if (!TvBoxDirect.isStreamAddress(bare)) return false
+        return !bare.startsWith("http", ignoreCase = true) || TvBoxDirect.extensionOf(bare).let { it == "m3u8" || it in STREAM_EXTENSIONS }
+    }
+
+    private val STREAM_EXTENSIONS = setOf("flv", "ts", "mp4", "mkv", "mpd", "mov", "avi", "webm", "mp3", "aac", "m4a")
+
+
+    internal fun redirectTarget(url: String): String? {
+        if (!url.startsWith("proxy://", ignoreCase = true)) return null
+        val params = url.substring("proxy://".length).substringAfter('?').split('&').associate { it.substringBefore('=') to it.substringAfter('=', "") }
+        if (params["do"] != "live") return null
+        val ext = decodeUrlComponent(params["ext"].orEmpty()).trim()
+        if (TvBoxDirect.isStreamAddress(ext)) return ext
+        return decodeBase64Lenient(ext)?.decodeToString()?.trim()?.takeIf(TvBoxDirect::isStreamAddress)
     }
 }

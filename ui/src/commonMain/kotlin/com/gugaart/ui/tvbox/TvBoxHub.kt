@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.gugaart.tvbox.TvBoxConfig
 import com.gugaart.tvbox.TvBoxConfigLoader
+import com.gugaart.tvbox.TvBoxDirect
 import com.gugaart.tvbox.TvBoxHttp
 import com.gugaart.tvbox.TvBoxLoad
 import com.gugaart.tvbox.TvBoxSite
@@ -54,7 +55,10 @@ import kotlin.concurrent.Volatile
 
 
 
-data class TvBoxSub(val id: String, val name: String, val url: String, val pick: String? = null) {
+
+
+
+data class TvBoxSub(val id: String, val name: String, val url: String, val pick: String? = null, val liveOnly: Boolean = false) {
 
     val configUrl: String get() = pick ?: url
 }
@@ -184,8 +188,26 @@ object TvBoxHub {
         val sub = TvBoxSub(id = newId(), name = name?.trim()?.takeIf { it.isNotEmpty() } ?: defaultName(clean), url = clean)
         subs = subs + sub
         saveSubs()
+        activeId?.takeIf { it != sub.id }?.let { addedOver[sub.id] = it }
         load(sub.id)
         return sub
+    }
+
+
+    private val addedOver = HashMap<String, String>()
+
+
+    internal fun noteLive(id: String, c: TvBoxConfig) {
+        val only = c.sites.isEmpty() && c.lives.isNotEmpty()
+        if (subs.any { it.id == id && it.liveOnly != only }) {
+            subs = subs.map { if (it.id == id) it.copy(liveOnly = only) else it }
+            saveSubs()
+        }
+        val back = addedOver.remove(id) ?: return
+        if (only && activeId == id && subs.any { it.id == back && !it.liveOnly }) {
+            setActive(back)
+            TvBoxActionState.showToast("已加入直播")
+        }
     }
 
     fun remove(id: String) {
@@ -234,6 +256,7 @@ object TvBoxHub {
     fun rename(id: String, name: String) {
         subs = subs.map { if (it.id == id) it.copy(name = name.trim().ifEmpty { it.name }) else it }
         saveSubs()
+        config(id)?.let { states[id] = TvBoxState.Ready((named(id, TvBoxLoad.Config(it)) as TvBoxLoad.Config).config) }
     }
 
 
@@ -341,7 +364,7 @@ object TvBoxHub {
                     if (told) TvBoxActionState.showToast("订阅刷新失败，已使用缓存")
                 }
                 fresh == null -> states[id] = failed
-                fresh is TvBoxLoad.Config && shown?.let { sameContent(it, fresh.config) } == true -> if (told) TvBoxActionState.showToast("订阅无更新")
+                fresh is TvBoxLoad.Config && shown?.let { sameContent(it, (named(id, fresh) as TvBoxLoad.Config).config) } == true -> if (told) TvBoxActionState.showToast("订阅无更新")
                 else -> {
                     show(id, url, fresh)
                     if (told) TvBoxActionState.showToast("订阅已更新")
@@ -358,18 +381,25 @@ object TvBoxHub {
     }
 
 
-    private fun show(id: String, url: String, r: TvBoxLoad) {
+    private fun show(id: String, url: String, loaded: TvBoxLoad) {
         val old = config(id)
-        when (r) {
+        when (val r = named(id, loaded)) {
             is TvBoxLoad.Config -> {
                 val now = r.config.sites.associateBy { it.key }
                 val sameBase = old != null && sameContent(old.copy(sites = emptyList(), lives = emptyList(), notice = null, wallpaper = null), r.config.copy(sites = emptyList(), lives = emptyList(), notice = null, wallpaper = null))
                 sources = sources.filter { (k, src) -> !k.startsWith("$id|") || (sameBase && now[k.removePrefix("$id|")] == src.site) }
                 readFrom = readFrom + (id to url)
                 states[id] = TvBoxState.Ready(r.config)
+                noteLive(id, r.config)
             }
             is TvBoxLoad.Depot -> states[id] = TvBoxState.Depot(r.entries)
         }
+    }
+
+
+    private fun named(id: String, r: TvBoxLoad): TvBoxLoad {
+        val name = subs.firstOrNull { it.id == id }?.name ?: return r
+        return if (r is TvBoxLoad.Config) TvBoxLoad.Config(TvBoxDirect.named(r.config, name)) else r
     }
 
 
@@ -411,7 +441,7 @@ object TvBoxHub {
             null
         } ?: return null
         return try {
-            TvBoxConfigLoader.decode(body, base)
+            TvBoxConfigLoader.decode(body, base, typed = url)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -488,6 +518,7 @@ object TvBoxHub {
                 put("name", s.name)
                 put("url", s.url)
                 s.pick?.let { put("pick", it) }
+                if (s.liveOnly) put("live", true)
                 left[s.id]?.let { urls -> put("left", buildJsonArray { urls.forEach { add(it) } }) }
             })
         }
@@ -514,7 +545,9 @@ object TvBoxHub {
                     name = o["name"]?.jsonPrimitive?.content ?: defaultName(url),
                     url = url,
                     pick = o["pick"]?.jsonPrimitive?.content,
+                    liveOnly = o["live"]?.jsonPrimitive?.content == "true",
                 )
+
             }
         }.getOrDefault(emptyList())
     }
@@ -549,7 +582,7 @@ object TvBoxHub {
         return read()
     }
 
-    private const val UNREADABLE = "无法解析此订阅"
+    private const val UNREADABLE = "无法识别此地址。可添加订阅配置、直播列表或采集站接口"
 
     private fun failText(e: Exception): String {
 

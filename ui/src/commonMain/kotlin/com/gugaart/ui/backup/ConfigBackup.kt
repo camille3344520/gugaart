@@ -1,5 +1,10 @@
 package com.gugaart.ui.backup
 
+import com.gugugaga.core.StoredLine
+import com.gugugaga.core.assembleUrl
+import com.gugugaga.core.lineFromBaseUrl
+import com.gugugaga.core.addressFromBaseUrl
+import com.gugaart.ui.servers.mergedLines
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.gugaart.ui.danmaku.DanmakuServers
 import com.gugaart.ui.data.GugaPrefs
@@ -41,11 +46,15 @@ const val BACKUP_VERSION = 1
 private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
 
 
-private fun serverEntry(s: StoredServer): JsonObject {
+private fun serverEntry(s: StoredServer, lines: List<StoredLine>): JsonObject {
     val raw = json.encodeToJsonElement(StoredServer.serializer(), s) as JsonObject
     val out = LinkedHashMap<String, JsonElement>()
     for ((k, v) in raw) if (k !in setOf("accounts", "headers", "activeUserId", "lastUsedAt")) out[k] = v
     out["userNames"] = buildJsonArray { s.accounts.map { it.userName }.distinct().forEach { add(JsonPrimitive(it)) } }
+
+    if (lines.isNotEmpty()) out["lines"] = buildJsonArray {
+        lines.forEach { l -> add(buildJsonObject { put("url", assembleUrl(l.address)); put("name", l.remark) }) }
+    }
     return JsonObject(out)
 }
 
@@ -58,6 +67,7 @@ fun backupJson(
     tmdbToken: String,
     createdAt: String,
     platform: String,
+    lines: Map<String, List<StoredLine>> = emptyMap(),
 ): String = buildJsonObject {
     put("app", "gugaart")
     put("kind", "config")
@@ -65,8 +75,9 @@ fun backupJson(
     put("createdAt", createdAt)
     put("platform", platform)
     put("settings", settings)
-    put("prefs", GugaPrefs.parseObject(prefs) ?: JsonObject(emptyMap()))
-    put("servers", JsonArray(servers.map(::serverEntry)))
+
+    put("prefs", JsonObject(GugaPrefs.parseObject(prefs).orEmpty() - setOf("libraries", "backStepSec", "pauseBackSec")))
+    put("servers", JsonArray(servers.map { serverEntry(it, lines[it.id].orEmpty()) }))
     put("danmakuServers", buildJsonArray { danmakuServers.forEach { add(JsonPrimitive(it)) } })
     put("tmdbToken", tmdbToken)
 }.toString()
@@ -80,11 +91,13 @@ class ParsedBackup(
     val tmdbToken: String?,
     val createdAt: String?,
     val platform: String?,
+
+    val lines: Map<String, List<StoredLine>> = emptyMap(),
 )
 
 
 enum class BackupError(val text: String) {
-    NotBackup("不是有效的咕咕嘎嘎备份文件"),
+    NotBackup("不是有效的 gugaart 备份文件"),
     TooNew("备份由较新版本创建，请先更新应用"),
     Unreadable("备份文件读取失败"),
 }
@@ -99,10 +112,16 @@ fun parseBackup(text: String): Result<ParsedBackup> {
     fun str(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull
     if (str("app") != "gugaart" || str("kind") != "config") return Result.failure(BackupException(BackupError.NotBackup))
     if (((o["version"] as? JsonPrimitive)?.intOrNull ?: 0) > BACKUP_VERSION) return Result.failure(BackupException(BackupError.TooNew))
+    val lines = LinkedHashMap<String, List<StoredLine>>()
     val servers = (o["servers"] as? JsonArray).orEmpty().mapNotNull { e ->
         val so = e as? JsonObject ?: return@mapNotNull null
         val names = (so["userNames"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-        val clean = JsonObject(so.filterKeys { it != "userNames" })
+        val clean = JsonObject(so.filterKeys { it != "userNames" && it != "lines" })
+        val backups = (so["lines"] as? JsonArray).orEmpty().mapNotNull { l ->
+            val lo = l as? JsonObject ?: return@mapNotNull null
+            lineFromBaseUrl((lo["url"] as? JsonPrimitive)?.contentOrNull.orEmpty(), (lo["name"] as? JsonPrimitive)?.contentOrNull.orEmpty())
+        }
+        (so["id"] as? JsonPrimitive)?.contentOrNull?.let { if (backups.isNotEmpty()) lines[it] = backups }
         try {
             json.decodeFromJsonElement(StoredServer.serializer(), clean).copy(accounts = emptyList(), headers = null, activeUserId = null) to names
         } catch (_: Exception) {
@@ -118,6 +137,7 @@ fun parseBackup(text: String): Result<ParsedBackup> {
             tmdbToken = str("tmdbToken"),
             createdAt = str("createdAt"),
             platform = str("platform"),
+            lines = lines,
         ),
     )
 }
@@ -147,6 +167,7 @@ suspend fun makeBackup(g: AppGraph, platform: String, createdAt: String): String
         tmdbToken = secrets.tmdbToken,
         createdAt = createdAt,
         platform = platform,
+        lines = g.session.saved().servers.associate { it.id to g.session.lines.load(it.id) },
     )
 }
 
@@ -156,7 +177,7 @@ suspend fun restoreBackup(g: AppGraph, prefsStore: GugaSettingsStore, backup: Pa
     for ((section, v) in backup.settings) if (v is JsonObject) g.settings.patch(section, v)
 
     if (backup.prefs.isNotEmpty()) prefsStore.update { cur ->
-        GugaPrefs.parse(backup.prefs.toString()).copy(appLock = cur.appLock, appLockAfterMin = cur.appLockAfterMin, appLockBio = cur.appLockBio)
+        GugaPrefs.parse(backup.prefs.toString()).copy(appLock = cur.appLock, appLockAfterMin = cur.appLockAfterMin, appLockBio = cur.appLockBio, libraries = cur.libraries, backStepSec = cur.backStepSec, pauseBackSec = cur.pauseBackSec)
     }
 
     DanmakuServers.bind(g.deps.secure, g.deps.debug.defaultSecrets?.danmakuApiUrl)
@@ -169,12 +190,20 @@ suspend fun restoreBackup(g: AppGraph, prefsStore: GugaSettingsStore, backup: Pa
     var added = 0
     var kept = 0
     for ((s, _) in backup.servers) {
-        if (existing.any { isSameAddress(it.address, s.address) }) {
+        val same = existing.firstOrNull { isSameAddress(it.address, s.address) }
+        val incoming = backup.lines[s.id].orEmpty()
+        if (same != null) {
             kept++
+
+            if (incoming.isNotEmpty()) {
+                val main = addressFromBaseUrl(same.address.baseUrl)
+                g.session.lines.save(same.id, mergedLines(main, g.session.lines.load(same.id), incoming))
+            }
             continue
         }
         val id = if (existing.any { it.id == s.id }) "${s.id}-restored" else s.id
         g.session.store.saveServer(s.copy(id = id))
+        if (incoming.isNotEmpty()) g.session.lines.save(id, incoming)
         added++
     }
     return RestoreSummary(backup.settings.size, added, kept, backup.danmakuServers.size, tmdb != null)

@@ -1,8 +1,6 @@
 package com.gugaart.ui.player
 
 import androidx.compose.runtime.Immutable
-import com.gugaart.ui.tvbox.LIVE_SITE
-import com.gugaart.ui.tvbox.TvBoxRef
 import com.gugugaga.app.player.ClockSnapshot
 import com.gugugaga.app.player.PlayPhase
 import com.gugugaga.app.player.PlayerSnapshot
@@ -26,7 +24,7 @@ data class PipAction(val key: PipKey, val glyph: PipGlyph, val label: String, va
 data class PipPlan(val actions: List<PipAction>, val autoEnter: Boolean)
 
 
-internal fun isLiveChannel(itemId: String): Boolean = TvBoxRef.parse(itemId)?.site?.startsWith(LIVE_SITE) == true
+internal fun isLiveChannel(itemId: String): Boolean = com.gugaart.ui.tvbox.TvBoxLives.isLive(itemId)
 
 
 
@@ -62,7 +60,7 @@ fun pipActions(snap: PlayerSnapshot, clock: ClockSnapshot, stepSec: Int, onward:
         )
     }
     return listOf(
-        PipAction(PipKey.Back, PipGlyph.Back, "快退 $stepSec 秒", running || ended),
+        PipAction(PipKey.Back, PipGlyph.Back, "快退 ${BackStep.of(stepSec)} 秒", running || ended),
         middle,
         PipAction(PipKey.Forward, PipGlyph.Forward, "快进 $stepSec 秒", running),
     )
@@ -81,7 +79,7 @@ fun PlaySession.pipPress(key: PipKey, stepSec: Int) {
         PipKey.Retry -> retry()
         PipKey.Prev -> prev()
         PipKey.Next -> next()
-        PipKey.Back -> seekBy(-stepSec * 1_000.0)
+        PipKey.Back -> seekBy(-BackStep.of(stepSec) * 1_000.0)
         PipKey.Forward -> seekBy(stepSec * 1_000.0)
     }
 }

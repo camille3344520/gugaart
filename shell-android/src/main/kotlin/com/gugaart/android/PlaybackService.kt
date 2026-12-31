@@ -152,7 +152,7 @@ class PlaybackService : Service() {
                 if (snap.itemId.isEmpty() || snap.title.isEmpty() || snap.phase == PlayPhase.Error) return@collect
                 val text = mediaCardText(snap.title, mediaCardLine(snap.item, snap.subtitle), locked = AppLock.enabled || com.gugaart.ui.player.PrivatePlay.covers(snap))
                 if (text.picture) fetchArt(s, snap)
-                val card = Card(snap.itemId, text, clock.durationMs.toLong(), halted || com.gugaart.ui.player.showsPaused(snap, clock), clock.rate.toFloat(), snap.next != null, snap.prev != null, art.takeIf { text.picture })
+                val card = Card(snap.itemId, text, clock.durationMs.toLong(), halted || com.gugaart.ui.player.showsPaused(snap, clock), clock.rate.toFloat(), p.withQueue(snap).next != null, p.withQueue(snap).prev != null, art.takeIf { text.picture })
                 val now = System.currentTimeMillis()
                 val expected = shownPos + if (shown?.paused == false) (now - shownAt) * (shown?.rate ?: 1f) else 0f
                 if (card == shown && abs(clock.positionMs - expected) < DRIFT_MS) return@collect

@@ -152,6 +152,7 @@ internal object TvOsdSpec {
 
 
     fun wordWidth(id: String): Dp = when (id) {
+        "guide" -> 260.dp
         "sub", "audio", "line" -> 210.dp
         "eps", "quality" -> 140.dp
         "speed", "dm" -> 120.dp
@@ -261,7 +262,7 @@ internal fun BoxScope.TvPlayerControls(
     val chapterLift = remember { mutableDoubleStateOf(TvOsdSpec.LIFT_SEEK) }
     LingeringLift(play, if (osd) (if (chapters.isEmpty()) TvOsdSpec.LIFT_CONTROLS else chapterLift.doubleValue) else if (seeks != null) strip.doubleValue else 0.0)
     Fading(osd, Modifier.matchParentSize()) {
-        TvLivePlayerTop(clock, snap, art, duration, speed, sleepLeft)
+        TvLivePlayerTop(clock, snap, art, duration, speed, sleepLeft, play.queueLine?.label(snap.itemId))
         if (chapters.isEmpty()) Scrim(TvOsdSpec.BOTTOM_SCRIM, 0.55f to 0.75f, 1f to 0.95f) else SeekScrim()
         TvGroup("bar", listOf("osd-bar"))
         TvFocusable(
@@ -271,7 +272,7 @@ internal fun BoxScope.TvPlayerControls(
             TvFocusKind.OnGlass, "osd-bar", label = "进度条", frame = false,
         ) { focused -> TvLiveTimeline(clock, duration, heat, snap, focused, sign = true, aimMs = pick.at?.let { chapters.getOrNull(it)?.startMs?.toDouble() }) }
         if (chapters.isNotEmpty()) TvChapterLine(play, snap, chapters, pick, clock, duration, quiet, { chapterLift.doubleValue = it }, bump)
-        TvOsdButtons(snap, controller, rows, fav = { controller.toggleFavorite(); bump() }, bump = bump)
+        TvOsdButtons(play, snap, controller, rows, fav = { controller.toggleFavorite(); bump() }, bump = bump)
     }
     Fading(seeks != null, Modifier.matchParentSize()) {
         if (seeks != null) TvSeekStrip(snap, duration, heat, seeks, thumbs.image(seeks.toMs)) { strip.doubleValue = it }
@@ -312,7 +313,7 @@ private fun Modifier.followPlayhead(frac: Float, live: Boolean = false): Modifie
 
 
 @Composable
-private fun isLive(snap: PlayerSnapshot): Boolean = remember(snap.itemId) { com.gugaart.ui.tvbox.TvBoxLives.isChannel(snap.itemId) }
+private fun isLive(snap: PlayerSnapshot): Boolean = remember(snap.itemId) { com.gugaart.ui.tvbox.TvBoxLives.isLive(snap.itemId) }
 
 
 
@@ -355,13 +356,13 @@ internal fun BoxScope.TvPreviewFrame(image: ImageBitmap, frac: Float, live: Bool
 
 
 @Composable
-private fun BoxScope.TvLivePlayerTop(clockFlow: StateFlow<ClockSnapshot>, snap: PlayerSnapshot, art: Art, duration: Double, speed: State<String?>, sleep: String?) {
+private fun BoxScope.TvLivePlayerTop(clockFlow: StateFlow<ClockSnapshot>, snap: PlayerSnapshot, art: Art, duration: Double, speed: State<String?>, sleep: String?, place: String?) {
     val clock by clockFlow.collectAsState()
-    TvPlayerTop(snap, art, clock.positionMs, duration, clock.rate, speed, sleep)
+    TvPlayerTop(snap, art, clock.positionMs, duration, clock.rate, speed, sleep, place)
 }
 
 @Composable
-private fun BoxScope.TvPlayerTop(snap: PlayerSnapshot, art: Art, position: Double, duration: Double, rate: Double, speed: State<String?>, sleep: String?) {
+private fun BoxScope.TvPlayerTop(snap: PlayerSnapshot, art: Art, position: Double, duration: Double, rate: Double, speed: State<String?>, sleep: String?, place: String?) {
     val colors = Guga.colors
     val preset = LocalPreset.current
 
@@ -375,7 +376,7 @@ private fun BoxScope.TvPlayerTop(snap: PlayerSnapshot, art: Art, position: Doubl
             val showLogo = snap.item?.seriesName != null || (art.logo != null && !preset.textTitles)
             if (showLogo) TitleLogo(snap.item?.seriesName ?: snap.title, art.logo, 230.dp, 72.dp, textOnly = preset.textTitles, baseSize = 40.sp)
             Column {
-                BasicText(episodeHeadline(snap.item?.indexNumber, snap.item?.name ?: snap.title), style = Guga.song(32.sp, FontWeight.Black), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(listOfNotNull(episodeHeadline(snap.item?.indexNumber, snap.item?.name ?: snap.title), place).joinToString("　"), style = Guga.song(32.sp, FontWeight.Black), maxLines = 1, overflow = TextOverflow.Ellipsis)
 
                 val tvboxLine = remember(snap.itemId, snap.resolved) { tvboxLineName(snap.itemId) }
                 val video = snap.resolved?.mediaSource?.mediaStreams?.firstOrNull { it.type == "Video" }
@@ -441,6 +442,15 @@ internal fun TvLiveTimeline(clockFlow: StateFlow<ClockSnapshot>, duration: Doubl
 @Composable
 private fun TvTimeline(position: Double, duration: Double, heat: FloatArray, snap: PlayerSnapshot, focused: Boolean, modifier: Modifier = Modifier, sign: Boolean = false, ghostMs: Double? = null, boxMs: Double = position) {
     val colors = Guga.colors
+
+    if (isLive(snap)) {
+        Box(modifier.height(TvOsdSpec.BAR_H).testTag(if (focused) "tv-timeline-focused" else "tv-timeline"), contentAlignment = Alignment.BottomStart) {
+            Box(Modifier.padding(bottom = TvOsdSpec.BAR_FOOT).height(TvOsdSpec.TIME_H).then(if (focused) Modifier.background(colors.ink) else Modifier).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                BasicText("直播", Modifier.testTag("tv-timeline-live"), style = Guga.song(28.sp, FontWeight.Black, if (focused) colors.onInk else colors.ink), maxLines = 1)
+            }
+        }
+        return
+    }
     val p = if (duration > 0) (position / duration).toFloat().coerceIn(0f, 1f) else 0f
     val size = timelineTextSize(maxOf(position, boxMs), duration)
     val ticks = remember(snap.markers.chapters, duration) { chapterTicks(realChapters(snap.markers.chapters, duration), duration) }
@@ -486,7 +496,7 @@ private fun TvTimeline(position: Double, duration: Double, heat: FloatArray, sna
             drawRect(colors.ink, Offset(hx, hy), Size(hw, hh))
         }
 
-        if (!isLive(snap)) Box(Modifier.padding(bottom = TvOsdSpec.BAR_FOOT).size(TvOsdSpec.TOTAL_W, TvOsdSpec.TIME_H).testTag("tv-timeline-total"), contentAlignment = Alignment.CenterEnd) {
+        Box(Modifier.padding(bottom = TvOsdSpec.BAR_FOOT).size(TvOsdSpec.TOTAL_W, TvOsdSpec.TIME_H).testTag("tv-timeline-total"), contentAlignment = Alignment.CenterEnd) {
             if (duration > 0) BasicText(Rules.clock(duration.toLong()), Modifier.testTag("tv-timeline-total-text"), style = Guga.numeral(size, colors.dim), maxLines = 1, softWrap = false)
         }
     }
@@ -500,7 +510,7 @@ internal class TvOsdRow(val id: String, val word: String, val value: String?, va
 
 
 @Composable
-private fun BoxScope.TvOsdButtons(snap: PlayerSnapshot, controller: PlayController, rows: List<TvOsdRow>, fav: () -> Unit, bump: () -> Unit) {
+private fun BoxScope.TvOsdButtons(play: PlaySession, snap: PlayerSnapshot, controller: PlayController, rows: List<TvOsdRow>, fav: () -> Unit, bump: () -> Unit) {
     val colors = Guga.colors
     val words = rows.filter { it.id != PlayerPanel.Core.id }
     val transport = listOfNotNull("osd-prev".takeIf { snap.prev != null }, "osd-play", "osd-next".takeIf { snap.next != null })
@@ -509,9 +519,9 @@ private fun BoxScope.TvOsdButtons(snap: PlayerSnapshot, controller: PlayControll
         Modifier.align(Alignment.BottomStart).padding(start = TvOsdSpec.EDGE, end = TvOsdSpec.EDGE, bottom = TvOsdSpec.KEYS_BOTTOM).fillMaxWidth().height(TvOsdSpec.KEY_H),
         horizontalArrangement = Arrangement.spacedBy(TvOsdSpec.KEY_GAP),
     ) {
-        if (snap.prev != null) TvOsdKey("osd-prev", GuguIcon.SkipBack, "上一集") { controller.playPrev() }
+        if (snap.prev != null) TvOsdKey("osd-prev", GuguIcon.SkipBack, "上一${com.gugaart.ui.player.stepWord(snap.item)}") { play.prev() }
         TvOsdKey("osd-play", if (snap.paused) GuguIcon.Play else GuguIcon.Pause, if (snap.paused) "继续" else "暂停", width = TvOsdSpec.PLAY_W, iconSize = 42.dp) { controller.userGesture(); controller.togglePlay(); bump() }
-        if (snap.next != null) TvOsdKey("osd-next", GuguIcon.SkipForward, "下一集") { controller.playNext() }
+        if (snap.next != null) TvOsdKey("osd-next", GuguIcon.SkipForward, "下一${com.gugaart.ui.player.stepWord(snap.item)}") { play.next() }
         Spacer(Modifier.weight(1f))
         for (r in words) TvOsdWord(r)
 

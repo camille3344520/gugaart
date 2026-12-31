@@ -184,7 +184,7 @@ fun UpdateExtra() {
 
 
 
-const val DMG_NOTE = "打开 .dmg，将「咕咕嘎嘎」拖入「应用程序」替换旧版本"
+const val DMG_NOTE = "打开 .dmg，将「gugaart」拖入「应用程序」替换旧版本。应用程序里如有「咕咕嘎嘎」，是改名前的旧版，可以删除"
 
 
 fun releasePage(version: String): String = "https://github.com/${com.gugaart.ui.update.GithubUpdate.REPO}/releases/tag/v$version"
@@ -222,7 +222,7 @@ fun ExtraSlip(view: ExtraView, permissionHint: Boolean, onUpdate: () -> Unit, on
                 val sub = when {
                     sideload -> listOfNotNull(SIDELOAD_HINT, view.meta.takeIf { it.isNotEmpty() }).joinToString("\n")
                     view.phase == ExtraPhase.Failed -> view.message
-                    permissionHint -> "请在系统设置中允许「咕咕嘎嘎」安装应用"
+                    permissionHint -> "请在系统设置中允许「gugaart」安装应用"
                     view.phase == ExtraPhase.Permission -> "需要允许安装更新"
                     view.forced && view.phase == ExtraPhase.Offer -> if (dmg) "当前版本已停止支持。$DMG_NOTE。" else "当前版本已停止支持。更新后保留登录和设置。"
                     dmg && (view.phase == ExtraPhase.Offer || view.phase == ExtraPhase.Ready) ->

@@ -1,9 +1,10 @@
 package com.gugaart.desktop
 
 import java.awt.Image
-import java.awt.RenderingHints
 import java.awt.Window
 import java.awt.image.BufferedImage
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import javax.imageio.ImageIO
 
 
@@ -12,16 +13,17 @@ import javax.imageio.ImageIO
 
 
 
-internal object AppIcon {
-    private val SIZES = listOf(16, 20, 24, 32, 40, 48, 64, 128, 256)
 
+internal object AppIcon {
 
     val source: BufferedImage? by lazy {
         runCatching { AppIcon::class.java.getResourceAsStream("/gugaart/icon-512.png")?.use { ImageIO.read(it) } }.getOrNull()
     }
 
 
-    val images: List<Image> by lazy { source?.let { src -> SIZES.map { s -> scaled(src, s) } } ?: emptyList() }
+    val images: List<Image> by lazy {
+        runCatching { AppIcon::class.java.getResourceAsStream("/gugaart/icon.ico")?.use { entries(it.readBytes()) } }.getOrNull() ?: emptyList()
+    }
 
     fun apply(vararg windows: Window) {
         val list = images
@@ -29,14 +31,9 @@ internal object AppIcon {
         for (w in windows) runCatching { w.iconImages = list }
     }
 
-    private fun scaled(src: BufferedImage, size: Int): BufferedImage {
-        val out = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
-        val g = out.createGraphics()
-        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
-        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-        g.drawImage(src, 0, 0, size, size, null)
-        g.dispose()
-        return out
+
+    private fun entries(ico: ByteArray): List<BufferedImage> {
+        val b = ByteBuffer.wrap(ico).order(ByteOrder.LITTLE_ENDIAN)
+        return List(b.getShort(4).toInt()) { i -> ImageIO.read(ico.inputStream(b.getInt(6 + 16 * i + 12), b.getInt(6 + 16 * i + 8))) }
     }
 }

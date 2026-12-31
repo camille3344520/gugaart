@@ -35,6 +35,7 @@ import com.gugaart.ui.subtitle.SubtitleSearchBoard
 import com.gugaart.ui.tv.TvLongPressMenu
 import com.gugaart.ui.screens.settings.rememberGugaStore
 import com.gugaart.ui.theme.Guga
+import com.gugaart.ui.tvbox.TvBoxHub
 import com.gugaart.ui.tvbox.TvBoxRef
 import com.gugugaga.app.nav.Route
 import com.gugugaga.app.ui.LocalGraph
@@ -55,9 +56,12 @@ import kotlinx.coroutines.delay
 @Composable
 fun PrivateGuard(id: String, player: Boolean = false, library: Boolean = false, content: @Composable () -> Unit) {
     val g = LocalGraph.current
-    val on = Privacy.any && !TvBoxRef.isTvBox(id)
     val session by g.session.session.collectAsState()
     val ref = remember(id) { RemoteRef.parse(id) }
+
+    val whole = if (TvBoxRef.isTvBox(id)) TvBoxHub.active?.let { Privacy.privateSub(it.id) } == true
+    else (ref?.serverId ?: session?.serverId)?.let { Privacy.privateServer(it) } == true
+    val on = whole || Privacy.any && !TvBoxRef.isTvBox(id)
     val pool = if (ref != null && on) OtherServers.poolFor(g) else null
 
     val remote by produceState<Pair<EmbyClient?, Boolean>>(pool?.clientNow(ref!!.serverId) to false, ref, pool) {
@@ -67,8 +71,8 @@ fun PrivateGuard(id: String, player: Boolean = false, library: Boolean = false, 
     val plain = ref?.itemId ?: id
     val stamp = Privacy.stamp()
     var tries by remember(id) { mutableIntStateOf(0) }
-    var secret by remember(id, client, stamp) {
-        mutableStateOf(if (!on) false else if (library) Privacy.hidesLibrary(client, plain) else Privacy.hides(client, plain, if (ref == null) g.queries.cachedItem(plain)?.seriesId else null))
+    var secret by remember(id, client, stamp, whole) {
+        mutableStateOf(if (!on) false else if (whole) true else if (library) Privacy.hidesLibrary(client, plain) else Privacy.hides(client, plain, if (ref == null) g.queries.cachedItem(plain)?.seriesId else null))
     }
     var error by remember(id, client, stamp) { mutableStateOf<String?>(null) }
     if (on && secret == null) LaunchedEffect(id, client, remote.second, stamp, tries) {
@@ -168,7 +172,7 @@ fun PrivateRoot(mode: UiMode) {
     val account = session?.let { "${it.serverId}/${it.userId}" }
     val last = remember { arrayOf(account) }
     LaunchedEffect(account) {
-        if (last[0] != account) PrivateGate.close()
+        if (last[0] != account && !PrivateSource.inUse(session?.serverId)) PrivateGate.close()
         last[0] = account
     }
     PrivateGate.Watch(LocalIdleClock.current)

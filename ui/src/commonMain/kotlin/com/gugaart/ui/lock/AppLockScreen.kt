@@ -197,7 +197,8 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
             return
         }
         scope.launch {
-            if (b.authenticate("解锁咕咕嘎嘎")) {
+            if (b.authenticate("解锁 gugaart")) {
+                PrivateSource.openedWithApp(g.deps.secure, g.session.session.value?.serverId, null)
                 AppLock.unlockedByBiometric()
                 AppLock.saveTries(g.deps.secure)
             }
@@ -213,7 +214,10 @@ private fun LockPad(task: LockTask, tv: Boolean, bioOn: Boolean) {
             try {
                 when (task) {
                     LockTask.Unlock -> when (val r = withContext(Dispatchers.Default) { AppLock.check(secure, pin) }) {
-                        PinResult.Ok -> AppLock.done()
+                        PinResult.Ok -> {
+                            PrivateSource.openedWithApp(secure, g.session.session.value?.serverId, pin)
+                            AppLock.done()
+                        }
                         is PinResult.Wrong -> msg = "密码错误 · 还可尝试 ${r.left} 次"
                         is PinResult.Cooling -> cooling = r.seconds
                     }

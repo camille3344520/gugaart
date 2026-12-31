@@ -89,6 +89,10 @@ data class TvBoxLiveSource(
     val url: String,
     val epg: String?,
     val ua: String?,
+
+    val channels: List<TvLiveGroup>? = null,
+
+    val direct: Boolean = false,
 )
 
 data class TvBoxHeaderRule(

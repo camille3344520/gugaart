@@ -105,6 +105,8 @@ val EXTRA_ENTRIES: List<ExtraEntry> = listOf(
     ExtraEntry(Privacy.KEY, "私密内容的选择"),
 
     ExtraEntry(com.gugaart.ui.servers.StoredJellyfinHosts.KEY, "Jellyfin 服务器的识别结果"),
+    ExtraEntry(com.gugaart.ui.player.HandMarkMemory.KEY, "手动标记的片头片尾"),
+    ExtraEntry(Albums.KEY, "我的专辑"),
 )
 
 

@@ -17,7 +17,7 @@ import kotlin.concurrent.Volatile
 
 
 
-data class PhoneForm(val address: String, val username: String, val password: String)
+data class PhoneForm(val address: String, val username: String, val password: String, val paste: String = "")
 
 
 data class PhonePage(val serverName: String?)
@@ -162,7 +162,7 @@ object PhoneFormPage {
         decode(k) to decode(v)
     }
 
-    fun form(fields: Map<String, String>): PhoneForm = PhoneForm(fields["addr"].orEmpty().trim(), fields["user"].orEmpty().trim(), fields["pass"].orEmpty())
+    fun form(fields: Map<String, String>): PhoneForm = PhoneForm(fields["addr"].orEmpty().trim(), fields["user"].orEmpty().trim(), fields["pass"].orEmpty(), fields["paste"].orEmpty())
 
     private fun decode(s: String): String {
         val out = ArrayList<Byte>(s.length)
@@ -194,9 +194,10 @@ object PhoneFormPage {
             note?.let { append("<p class=err>${esc(it)}</p>") }
             append("<form method=post autocomplete=off>")
             if (page.serverName == null) {
-                append("<label>服务器地址<input name=addr inputmode=url autocapitalize=off spellcheck=false placeholder=\"例如 192.168.1.5:8096\" value=\"${esc(last?.address.orEmpty())}\" required></label>")
+                append("<label>粘贴一段文字（地址、账号、密码会自动识别）<textarea name=paste rows=3 autocapitalize=off spellcheck=false></textarea></label>")
+                append("<label>服务器地址<input name=addr inputmode=url autocapitalize=off spellcheck=false placeholder=\"例如 192.168.1.5:8096\" value=\"${esc(last?.address.orEmpty())}\"></label>")
             }
-            append("<label>用户名<input name=user autocapitalize=off spellcheck=false value=\"${esc(last?.username.orEmpty())}\" required></label>")
+            append("<label>用户名<input name=user autocapitalize=off spellcheck=false value=\"${esc(last?.username.orEmpty())}\"${if (page.serverName != null) " required" else ""}></label>")
             append("<label>密码<input name=pass type=password></label>")
             append("<button>登录电视</button></form>")
             append(TIP)
@@ -232,7 +233,7 @@ object PhoneFormPage {
 
     private fun document(title: String, body: String): String = """<!doctype html><html lang=zh-CN><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
 <style>body{margin:0;background:#100e0b;color:#efe6d4;font:17px/1.5 -apple-system,system-ui,sans-serif;padding:28px 22px}h1{font-size:24px;margin:0 0 18px;letter-spacing:.08em}
-label{display:block;margin:14px 0;font-size:14px;color:#efe6d4a3}input{display:block;box-sizing:border-box;width:100%;margin-top:6px;padding:12px;font-size:18px;background:#1c1914;color:#efe6d4;border:1px solid #efe6d44d;border-radius:0}
+label{display:block;margin:14px 0;font-size:14px;color:#efe6d4a3}input,textarea{display:block;box-sizing:border-box;width:100%;margin-top:6px;padding:12px;font-size:18px;background:#1c1914;color:#efe6d4;border:1px solid #efe6d44d;border-radius:0}
 button{margin-top:18px;width:100%;padding:14px;font-size:18px;font-weight:700;background:#efe6d4;color:#141109;border:0}.err{color:#d8432a;font-weight:700}.ok{font-size:20px}.srv,.tip{color:#efe6d4a3;font-size:14px}</style>
 </head><body><h1>${esc(title)}</h1>$body</body></html>"""
 }

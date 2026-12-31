@@ -93,12 +93,14 @@ fun GugaPlayerScreen(route: Route.Play) {
         }
         onDispose { un() }
     }
-    val snapForEps by play.controller.snapshot.collectAsState()
+    val snapForEps by androidx.compose.runtime.key(play) { play.controller.snapshot.collectAsState() }
     val episodes = rememberPlayerEpisodes(snapForEps)
 
     RememberSubtitleStyleApply(play)
     RememberAudioBoostApply(play)
     RememberAudioOnlyApply(play)
+
+    HandCreditsApply(play)
 
     androidx.compose.runtime.LaunchedEffect(snapForEps.itemId) { com.gugaart.ui.subtitle.SubtitleTranslate.stopUnless(snapForEps.itemId) }
     androidx.compose.runtime.DisposableEffect(play) { onDispose { com.gugaart.ui.subtitle.SubtitleTranslate.stop() } }

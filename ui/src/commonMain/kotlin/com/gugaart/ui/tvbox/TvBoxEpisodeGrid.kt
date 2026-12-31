@@ -97,6 +97,8 @@ private val ONLY_NUMBER = Regex("""(?:第|(?:s\d+)?ep?\.?)?\s*(\d+)\s*([集话�
 
 
 internal fun tvEpisodesNamed(episodes: List<TvBoxUnifiedEpisode>): Boolean = episodes.any { e ->
+
+    if (tvboxPartOf(e.number) > 0) return@any true
     val m = ONLY_NUMBER.matchEntire(e.label.trim()) ?: return@any true
     val digits = m.groupValues[1]
 
@@ -126,7 +128,7 @@ internal fun tvSegmentText(first: TvBoxUnifiedEpisode, last: TvBoxUnifiedEpisode
         val a = dateOf(first.label)
         val b = dateOf(last.label)
         if (a != null && b != null) return when {
-            first.number == last.number -> "${a.year}.${a.month}.${a.day}"
+            tvboxPlainNumber(first.number) == tvboxPlainNumber(last.number) -> "${a.year}.${a.month}.${a.day}"
 
             a.year > b.year -> "${a.month}.${a.day}–${b.month}.${b.day}"
             a.year < b.year -> "${a.year}.${a.month}–${(b.year % 100).toString().padStart(2, '0')}.${b.month}"
@@ -134,8 +136,13 @@ internal fun tvSegmentText(first: TvBoxUnifiedEpisode, last: TvBoxUnifiedEpisode
             else -> "${a.year}.${a.month}.${a.day}–${b.day}"
         }
     }
-    fun written(e: TvBoxUnifiedEpisode) = if (named) DIGITS.findAll(e.label).firstOrNull { it.value.toIntOrNull() == e.number }?.value ?: "${e.number}" else "${e.number}"
-    return if (first.number == last.number) written(first) else "${written(first)}–${written(last)}"
+    fun written(e: TvBoxUnifiedEpisode): String {
+        val n = tvboxPlainNumber(e.number)
+        return if (named) DIGITS.findAll(e.label).firstOrNull { it.value.toIntOrNull() == n }?.value ?: "$n" else "$n"
+    }
+    val from = written(first)
+    val to = written(last)
+    return if (from == to) from else "$from–$to"
 }
 
 private val DIGITS = Regex("""\d+""")
@@ -195,10 +202,11 @@ internal class TvBoxEpisodeGridState(start: Int? = null) {
 
     private fun nearest(number: Int?): Int {
         if (number == null || episodes.isEmpty()) return -1
-        val i = episodes.indexOfFirst { it.number >= number }
+        val at = tvboxOrder(number)
+        val i = episodes.indexOfFirst { tvboxOrder(it.number) >= at }
         return when {
             i < 0 -> episodes.lastIndex
-            i > 0 && number - episodes[i - 1].number <= episodes[i].number - number -> i - 1
+            i > 0 && at - tvboxOrder(episodes[i - 1].number) <= tvboxOrder(episodes[i].number) - at -> i - 1
             else -> i
         }
     }

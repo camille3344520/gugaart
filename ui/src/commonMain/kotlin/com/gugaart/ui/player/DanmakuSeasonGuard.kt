@@ -92,6 +92,8 @@ object DanmakuSeasonGuard {
 
     suspend fun check(d: PlayerDanmaku, itemId: String?): Boolean {
 
+        if (DanmakuLinks.holds(itemId)) return false
+
         if (itemId != null && DanmakuFinder.after(d, itemId)) return true
         val st = d.state
         if (itemId == null || st.phase != DanmakuPhase.Ready || userChose == itemId || itemId in corrected) return false

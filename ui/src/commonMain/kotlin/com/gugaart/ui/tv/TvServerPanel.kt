@@ -1,5 +1,11 @@
 package com.gugaart.ui.tv
 
+import com.gugaart.ui.lock.PrivateGate
+import com.gugaart.ui.lock.listedServers
+import com.gugaart.ui.lock.listedSubs
+import com.gugaart.ui.screens.settings.rememberGugaStore
+import com.gugaart.ui.data.Privacy
+import com.gugaart.ui.lock.PrivateCopy
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -180,12 +186,18 @@ object TvServerPanel {
 
         val managing = state.managing
         val stage = state.stage
+        var fromLines by remember { mutableStateOf(false) }
         LaunchedEffect(managing, stage) {
             if (!isOpen) return@LaunchedEffect
             if (managing != null) subs.reset()
             val want = when {
                 managing == null -> rows.indexOfFirst { it.key == lastManaged }.takeIf { it >= 0 }?.let { "$TV_SERVERS_ZONE/srv-$it" } ?: return@LaunchedEffect
-                stage == ManageStage.Menu -> "$TV_SERVERS_ZONE/mng-rename"
+
+                stage == ManageStage.Lines -> {
+                    fromLines = true
+                    return@LaunchedEffect
+                }
+                stage == ManageStage.Menu -> "$TV_SERVERS_ZONE/" + (if (fromLines) "mng-lines" else "mng-rename").also { fromLines = false }
                 stage == ManageStage.Rename -> "$TV_SERVERS_ZONE/mng-note"
                 else -> "$TV_SERVERS_ZONE/mng-cancel"
             }
@@ -201,6 +213,7 @@ object TvServerPanel {
             TvBack {
                 when {
                     editing != null -> editing = null
+                    state.managing != null && state.stage == ManageStage.Lines -> tvLinesBack(state)
                     state.managing != null -> state.closeManage()
                     else -> close()
                 }
@@ -228,7 +241,7 @@ object TvServerPanel {
                         .padding(start = TvServerSpec.PAD, end = TvSpec.RIGHT, top = TvServerSpec.TOP, bottom = TvSpec.BOTTOM)
                         .testTag("tv-server-panel"),
                 ) {
-                    TvSecHead("服务器", "SERVERS", trailing = if (entries.isEmpty()) null else "${entries.size} 台")
+                    TvSecHead("服务器", "SERVERS", trailing = if (entries.isEmpty()) null else "${entries.listedServers().size} 台")
                     Spacer(Modifier.height(18.dp))
                     if (entries.size > SEARCH_FROM) {
                         TvLineField("search", "搜索", state.query, ServerSwitchCopy.SEARCH_HINT, editing == "search", { editing = if (editing == "search") null else "search" }, { state.query = it }) { editing = null }
@@ -238,7 +251,11 @@ object TvServerPanel {
                         val ported = com.gugaart.ui.servers.hostsNeedingPort(entries)
                         rows.forEachIndexed { i, e ->
                             TvServerRow("srv-$i", e, state, spec, com.gugaart.ui.servers.serverHost(e.address) in ported)
-                            if (state.managing == e.key) TvManage(e, state, editing == "mng-note", { editing = if (editing == "mng-note") null else "mng-note" }) { editing = null }
+                            if (state.managing == e.key) TvManage(e, state, editing, { editing = it })
+                        }
+                        if (state.lines != null && state.someHidden(entries)) {
+                            val prefs by rememberGugaStore().prefs.collectAsState()
+                            TvManageRow("show-private", GuguIcon.Lock, PrivateCopy.SHOW_HIDDEN) { PrivateGate.ask(prefs.appLock) }
                         }
 
                         TvAddRow {
@@ -259,7 +276,7 @@ object TvServerPanel {
 
     private fun openingRow(current: Int, count: Int): String {
         val hub = com.gugaart.ui.tvbox.TvBoxHub
-        val sub = hub.active?.let { a -> hub.subs.indexOfFirst { it.id == a.id } } ?: -1
+        val sub = hub.active?.let { a -> hub.subs.listedSubs().indexOfFirst { it.id == a.id } } ?: -1
         return when {
             sub >= 0 -> "tvbox-sub-$sub"
             count > 0 -> "srv-${current.coerceAtLeast(0)}"
@@ -303,7 +320,7 @@ private fun TvServerRow(key: String, e: ServerEntry, state: ServerListState, spe
 
 
 @Composable
-private fun TvManage(e: ServerEntry, state: ServerListState, editing: Boolean, onEdit: () -> Unit, onDoneEditing: () -> Unit) {
+private fun TvManage(e: ServerEntry, state: ServerListState, editing: String?, onEditing: (String?) -> Unit) {
     val colors = Guga.colors
     Column(
         Modifier
@@ -319,19 +336,35 @@ private fun TvManage(e: ServerEntry, state: ServerListState, editing: Boolean, o
                     state.draft = e.note.orEmpty()
                     state.stage = ManageStage.Rename
                 }
+                state.lines?.let { l ->
+                    TvManageRow("mng-lines", GuguIcon.Globe, "线路", note = com.gugaart.ui.servers.lineCountText(l.count)) {
+                        l.open(e.serverId)
+                        state.stage = ManageStage.Lines
+                    }
+                }
+                TvManageRow("mng-code", GuguIcon.MonitorSmartphone, "生成添加码") { state.stage = ManageStage.AddCode }
                 TvManageRow("mng-login", GuguIcon.LogIn, "使用其他账号登录") { state.loginOther(e) }
+                if (state.lines != null) {
+                    val prefs by rememberGugaStore().prefs.collectAsState()
+                    TvManageRow("mng-private", GuguIcon.Lock, if (Privacy.privateServer(e.serverId)) PrivateCopy.SHOW else PrivateCopy.HIDE) { state.togglePrivate(e, prefs.appLock) }
+                }
                 TvManageRow("mng-delete", GuguIcon.Trash, "移除此服务器", danger = true, enabled = !e.isCurrent, hint = if (e.isCurrent) ServerSwitchCopy.CURRENT_CANNOT_DELETE else null) {
                     if (!e.isCurrent) state.stage = ManageStage.Delete
                 }
             }
             ManageStage.Rename -> {
-                TvLineField("mng-note", "备注", state.draft, e.name, editing, onEdit, { state.draft = it }) {
-                    onDoneEditing()
+                TvLineField("mng-note", "备注", state.draft, e.name, editing == "mng-note", { onEditing(if (editing == "mng-note") null else "mng-note") }, { state.draft = it }) {
+                    onEditing(null)
                     state.saveNote(e)
                 }
                 TvManageRow("mng-save", GuguIcon.Check, "保存") { state.saveNote(e) }
                 TvManageRow("mng-cancel", GuguIcon.X, "取消") { state.closeManage() }
             }
+            ManageStage.AddCode -> {
+                com.gugaart.ui.servers.AddCode(state, e, 300.dp, 21.sp)
+                TvManageRow("mng-cancel", GuguIcon.ChevronLeft, "返回") { state.stage = ManageStage.Menu }
+            }
+            ManageStage.Lines -> state.lines?.let { TvServerLines(it, editing, onEditing) { state.stage = ManageStage.Menu } }
             ManageStage.Delete -> {
                 BasicText(ServerSwitchCopy.deleteTitle(), Modifier.padding(top = 4.dp), style = Guga.song(26.sp, FontWeight.Black), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 TvManageRow("mng-cancel", GuguIcon.X, "取消") { state.closeManage() }

@@ -99,7 +99,7 @@ internal fun iosDeps(player: com.gugugaga.app.player.PlayerPlatform?): PlatformD
             FileBlobCache("$caches/danmaku-comments", maxEntries = Int.MAX_VALUE, maxBytes = com.gugugaga.danmaku.match.COMMENT_CACHE_MAX_BYTES),
         ),
         reducedMotion = { UIAccessibilityIsReduceMotionEnabled() },
-        productName = "咕咕嘎嘎",
+        productName = "gugaart",
         updateHost = IosUpdateHost(),
         updateConfig = iosUpdateConfig(),
 

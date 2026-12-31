@@ -119,7 +119,7 @@ fun waitedItem(snap: PlayerSnapshot): BaseItemDto? {
 
 private fun itemWord(snap: PlayerSnapshot): String? {
     val it = waitedItem(snap)
-    return it?.indexNumber?.let { n -> "第 $n 集" } ?: it?.name?.takeIf { n -> n.isNotBlank() } ?: snap.title.takeIf { t -> t.isNotBlank() && snap.switching == null }
+    return it?.indexNumber?.let { n -> episodeWord(n, it.name) } ?: it?.name?.takeIf { n -> n.isNotBlank() } ?: snap.title.takeIf { t -> t.isNotBlank() && snap.switching == null }
 }
 
 

@@ -9,17 +9,39 @@ private val BARE_EPISODE = Regex("""^(?:第\s*)?0*(\d{1,4})\s*[集话話期]?$|^
 private val DATED_EPISODE = Regex("""^20\d{2}-\d{2}-\d{2} 期$""")
 
 
+private val DATE_HEAD = Regex("""^(20\d{2})[-./年]?(0[1-9]|1[0-2])[-./月]?(0[1-9]|[12]\d|3[01])(?!\d)""")
+
+
+private fun dateWord(index: Int, name: String?): String? {
+    val own = name?.trim() ?: return null
+    if (DATED_EPISODE.matches(own)) return own
+    val (y, m, d) = DATE_HEAD.find(own)?.destructured ?: return null
+    if (m.toInt() * 100 + d.toInt() != index) return null
+    return "$y-$m-$d 期" + com.gugaart.ui.tvbox.tvboxPartWritten(own, index)?.let { " ${"上中下"[it]}" }.orEmpty()
+}
+
+
+internal fun episodeRowNumber(index: Int?, name: String, at: Int): String? =
+    if (index != null && dateWord(index, name) != null) null else com.gugaart.ui.data.Rules.episodeNo(index ?: at)
+
+
+private val PARTED_EPISODE = Regex("""^第 (\d{1,4}) [集话期] [上中下]$""")
+
+private fun parted(index: Int, name: String): Boolean = PARTED_EPISODE.matchEntire(name.trim())?.groupValues?.get(1)?.toIntOrNull() == index
+
+
 
 
 
 fun episodeHeadline(index: Int?, name: String): String {
-    if (index == null || DATED_EPISODE.matches(name.trim())) return name
+    if (index == null || dateWord(index, name) != null || parted(index, name)) return name
     return if (bareNumber(name) == index || name.isBlank()) episodeWord(index, name) else "第 $index 集　$name"
 }
 
 
 fun episodeWord(index: Int, name: String?): String {
-    if (name != null && DATED_EPISODE.matches(name.trim())) return name.trim()
+    dateWord(index, name)?.let { return it }
+    if (name != null && parted(index, name)) return name.trim()
     val unit = name?.trim()?.takeIf { bareNumber(it) == index }?.last()
     return "第 $index " + when (unit) {
         '期' -> "期"
@@ -42,7 +64,8 @@ internal fun episodeLines(index: Int?, name: String?): EpisodeLines {
     val own = name?.trim().orEmpty()
     if (index == null) return EpisodeLines(null, own)
     val word = episodeWord(index, name)
-    return if (own.isEmpty() || bareNumber(own) == index || DATED_EPISODE.matches(own)) EpisodeLines(null, word) else EpisodeLines(word, own)
+    if (dateWord(index, own) != null) return EpisodeLines(null, own)
+    return if (own.isEmpty() || bareNumber(own) == index || parted(index, own)) EpisodeLines(null, word) else EpisodeLines(word, own)
 }
 
 

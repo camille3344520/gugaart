@@ -1,5 +1,6 @@
 package com.gugaart.ui.desktop
 
+import com.gugaart.ui.lock.listedServers
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -227,6 +229,8 @@ object DesktopServerMenu {
                 Modifier
                     .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
                     .width(Guga.rem(DeskServerSpec.MENU_W))
+
+                    .heightIn(max = room.coerceAtLeast(Guga.rem(30f)))
                     .background(slipColor())
                     .border(1.dp, colors.ink.copy(alpha = 0.7f))
 
@@ -237,7 +241,7 @@ object DesktopServerMenu {
                     BasicText("切换服务器", Modifier.alignByBaseline(), style = Guga.song(rsp(2f), FontWeight.Black, letterSpacing = 0.06.em), maxLines = 1)
                     BasicText("SERVERS", Modifier.alignByBaseline(), style = Guga.numeral(rsp(1.1f), colors.spot, letterSpacing = 0.2.em), maxLines = 1)
                     Spacer(Modifier.weight(1f))
-                    BasicText("${entries.size} 台", Modifier.alignByBaseline(), style = Guga.note(rsp(1.2f), colors.faint), maxLines = 1)
+                    BasicText("${entries.listedServers().size} 台", Modifier.alignByBaseline(), style = Guga.note(rsp(1.2f), colors.faint), maxLines = 1)
                 }
                 Rule()
                 val searchH = if (entries.size > com.gugaart.ui.servers.SEARCH_FROM) Guga.rem(5f) else 0.dp
@@ -249,7 +253,8 @@ object DesktopServerMenu {
                 )
                 if (com.gugaart.tvbox.TvBoxFeature.enabled) {
                     Rule()
-                    com.gugaart.ui.tvbox.TvBoxMenuSection(onDone = { close() })
+                    com.gugaart.ui.tvbox.TvBoxMenuSection(onDone = { close() }, Modifier.weight(1f, fill = false))
+
                 }
                 Rule()
                 val mod = LocalDesktopHost.current.modifier

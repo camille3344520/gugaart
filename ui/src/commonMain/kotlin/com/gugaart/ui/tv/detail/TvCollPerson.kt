@@ -146,14 +146,15 @@ fun TvCollection(set: Title, today: Today) {
             if (set.overview.isNotEmpty()) {
                 BasicText(set.overview, Modifier.height(132.dp), style = Guga.song(28.sp, FontWeight.SemiBold, lineHeight = 43.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
             } else Spacer(Modifier.height(20.dp))
-            TvGroup("cta", listOf("cta-play", "cta-fav", "cta-played"), default = "cta-play")
+            TvGroup("cta", listOfNotNull("cta-play", "cta-shuffle".takeIf { members.size > 1 }, "cta-fav", "cta-played"), default = "cta-play")
             Row(Modifier.padding(top = 28.dp), horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
                 val start = data.startWith
                 TvActionButton(
-                    "cta-play", if (start != null && start.id != members.firstOrNull()?.id) "续看《${start.name.take(8)}》" else "从第一部播放",
-                    { start?.let { if (it.kind == Kind.Movie) tv.playCard(graph, it) else graph.open(it.id) } },
+                    "cta-play", if (start != null && start.id != members.firstOrNull()?.id) "续看《${start.name.take(8)}》" else "连续播放",
+                    { if (start != null) com.gugaart.ui.data.playSet(graph, set, members, shuffle = false) },
                     icon = GuguIcon.Play, primary = true, default = true,
                 )
+                if (members.size > 1) TvActionButton("cta-shuffle", "随机播放", { com.gugaart.ui.data.playSet(graph, set, members, shuffle = true) }, icon = GuguIcon.Shuffle)
                 TvActionButton("cta-fav", "收藏", { graph.toggleFavorite(chrome, set.id, fav) }, icon = GuguIcon.Heart) { TvSealSlot(fav, it) }
                 val all = members.isNotEmpty() && members.all { chrome.isPlayed(it.id, it.played) }
                 TvActionButton("cta-played", if (all) "全部已看" else "全部标记已看", { for (m in members) if (chrome.isPlayed(m.id, m.played) == all) graph.togglePlayed(chrome, m.id, all) }, icon = GuguIcon.Check)

@@ -159,6 +159,9 @@ fun DesktopMeScreen(today: Today, tab: String?) {
                     MeStat(d?.played?.toString() ?: "—", "已看")
                     Column(verticalArrangement = Arrangement.spacedBy(Guga.rem(1f))) {
                         MeLink(GuguIcon.UserRound, "切换服务器") { g.nav.navigate(Route.Servers) }
+                        com.gugaart.ui.download.rememberDownloads()?.takeIf { it.allowed || it.mine.isNotEmpty() }?.let {
+                            MeLink(GuguIcon.Download, "下载") { g.nav.navigate(Route.History(com.gugaart.ui.download.DOWNLOADS_TAB)) }
+                        }
                         MeLink(GuguIcon.Settings, "设置") { g.nav.navigate(Route.Settings()) }
                     }
                 }
@@ -170,6 +173,9 @@ fun DesktopMeScreen(today: Today, tab: String?) {
                     Column(Modifier.width(Guga.rem(16f))) {
                         BasicText("观影统计", style = Guga.song(rsp(2.2f), FontWeight.Black, letterSpacing = 0.1.em), maxLines = 1)
                         BasicText(com.gugaart.ui.screens.me.calendarCaption(st), Modifier.padding(top = Guga.rem(0.4f)), style = Guga.note(rsp(1.3f), colors.dim), maxLines = 1)
+                        com.gugaart.ui.screens.me.rememberEntryYear()?.let { year ->
+                            com.gugaart.ui.components.TextLink(com.gugaart.ui.screens.me.yearEntryLabel(year), { g.nav.navigate(Route.History(com.gugaart.ui.screens.me.YEAR_TAB)) }, Modifier.padding(top = Guga.rem(0.6f)).testTag("me-year"), color = colors.spot)
+                        }
                     }
                     com.gugaart.ui.screens.me.WatchNumbers(st, rsp(3.2f), rsp(1.3f), Guga.rem(3.6f), Modifier.weight(1f))
                     com.gugaart.ui.screens.me.WatchCalendar(st, Guga.rem(1.3f), Guga.rem(0.3f))
@@ -189,7 +195,11 @@ fun DesktopMeScreen(today: Today, tab: String?) {
             Row(Modifier.fillMaxWidth().padding(top = Guga.rem(1.6f)), verticalAlignment = Alignment.Bottom) {
                 MeSeg("记录", !fav) { fav = false }
                 Spacer(Modifier.width(Guga.rem(2.2f)))
-                MeSeg("收藏", fav) { fav = true }
+
+                MeSeg("收藏", fav) { if (com.gugaart.ui.tvbox.TvBoxHub.active != null) g.nav.navigate(Route.History("favorites")) else fav = true }
+
+                Spacer(Modifier.width(Guga.rem(2.2f)))
+                MeSeg(com.gugaart.ui.screens.albums.AlbumCopy.TITLE, false) { g.nav.navigate(Route.History(com.gugaart.ui.screens.albums.ALBUMS_TAB)) }
 
                 if (com.gugaart.ui.data.Privacy.any) {
                     Spacer(Modifier.width(Guga.rem(2.2f)))
@@ -418,7 +428,7 @@ fun playerShortcuts(): List<Shortcut> {
     val merged = rows.groupBy({ it.second }, { it.first }).map { (does, caps) -> Shortcut(caps.joinToString(" / "), does) }
     val digits = if (PlayerKeys.resolve(KeyEventLike("5"), st) is PlayerKeyCommand.Fraction) listOf(Shortcut("0 – 9", "跳转到 0 % – 90 %")) else emptyList()
 
-    return merged + digits + Shortcut("逗号 / 句号", "降低 / 提高倍速") + Shortcut("S", com.gugaart.ui.player.PictureShot.WORD) + Shortcut("PageUp / PageDown", "上一章 / 下一章") + Shortcut("Enter", "跳过片头 / 片尾") + Shortcut("Esc", "收起面板 / 退出全屏 / 返回")
+    return merged + digits + Shortcut("逗号 / 句号", "降低 / 提高倍速") + Shortcut("S", com.gugaart.ui.player.PictureShot.WORD) + Shortcut("R", "回听 10 秒") + Shortcut("B", "字幕开 / 关") + Shortcut("PageUp / PageDown", "上一章 / 下一章") + Shortcut("Enter", "跳过片头 / 片尾") + Shortcut("Esc", "收起面板 / 退出全屏 / 返回")
 }
 
 

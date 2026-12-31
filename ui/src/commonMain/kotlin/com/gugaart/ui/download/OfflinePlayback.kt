@@ -1,5 +1,8 @@
 package com.gugaart.ui.download
 
+import com.gugaart.ui.subtitle.LocalSubtitles
+import com.gugaart.ui.subtitle.SubFormat
+import com.gugaart.ui.subtitle.withLocalSubtitles
 import com.gugugaga.app.player.PlaybackReporting
 import com.gugugaga.app.player.PlayerClient
 import com.gugugaga.core.BaseItemDto
@@ -17,6 +20,8 @@ import com.gugugaga.core.UrlContext
 import com.gugugaga.core.UserItemDataDto
 import com.gugugaga.core.pickMediaSource
 import com.gugugaga.core.resolvePlayback
+import com.gugugaga.core.selectAudioStream
+import com.gugugaga.core.selectSubtitleStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -83,6 +88,30 @@ fun offlineResolve(item: BaseItemDto, prefs: PlaybackPrefs, fileUrl: String, med
         transcodeReasons = emptyList(),
         synthesizedUrl = false,
     )
+}
+
+
+
+
+fun pickDownloadedSub(item: BaseItemDto, prefs: PlaybackPrefs, mediaSourceId: String?, subs: List<DownloadSub>): DownloadSub? {
+    val src = pickMediaSource(item.mediaSources, mediaSourceId ?: prefs.mediaSourceId) ?: return null
+    val audio = selectAudioStream(src, prefs.audioStreamIndex, prefs.preferredAudioLanguages)
+    val chosen = selectSubtitleStream(src, prefs.subtitleStreamIndex, prefs.preferredSubtitleLanguages, prefs.subtitleMode, audio) ?: return null
+    return subs.firstOrNull { it.index == chosen.index && it.ok }
+}
+
+
+private fun withDownloadedSubs(r: ResolvedPlayback, e: DownloadEntry, item: BaseItemDto, prefs: PlaybackPrefs): ResolvedPlayback {
+    val pick = pickDownloadedSub(item, prefs, e.mediaSourceId, e.subs)
+    var wanted: Int? = null
+    val locals = e.subs.filter { it.ok }.mapNotNull { sub ->
+        val text = Downloads.host?.storage?.readText(sub.file)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val have = LocalSubtitles.of(e.itemId).firstOrNull { it.label == sub.label && it.text == text }
+        val local = have ?: LocalSubtitles.add(e.itemId, text, SubFormat.of(sub.format) ?: SubFormat.Srt, sub.label, sub.lang)
+        if (sub.index == pick?.index) wanted = local.index
+        local
+    }
+    return if (locals.isEmpty()) r else withLocalSubtitles(r, locals, LocalSubtitles::urlOf, wanted)
 }
 
 
@@ -168,14 +197,20 @@ class DownloadedPlayerClient(
     override suspend fun preparePlayback(prefs: PlaybackPrefs, caps: PlaybackCapsPatch?): ResolvedPlayback {
         val e = local(prefs.itemId) ?: return inner.preparePlayback(prefs, caps)
         val item = Downloads.storedItem(e) ?: BaseItemDto(id = e.itemId, name = e.name)
-        return offlineResolve(item, prefs, Downloads.fileUrlOf(e) ?: return inner.preparePlayback(prefs, caps), e.mediaSourceId, OFFLINE_SESSION_PREFIX + Downloads.now())
+        val resolved = offlineResolve(item, prefs, Downloads.fileUrlOf(e) ?: return inner.preparePlayback(prefs, caps), e.mediaSourceId, OFFLINE_SESSION_PREFIX + Downloads.now())
+        return withDownloadedSubs(resolved, e, item, prefs)
     }
 
     override fun resolveUnprobedStrm(item: BaseItemDto, prefs: PlaybackPrefs, caps: PlaybackCapsPatch?): ResolvedPlayback? =
         if (local(item.id) != null) null else inner.resolveUnprobedStrm(item, prefs, caps)
 
+
+    override fun resolveStrmFromRecord(item: BaseItemDto, prefs: PlaybackPrefs, caps: PlaybackCapsPatch?): ResolvedPlayback? =
+        if (local(item.id) != null) null else inner.resolveStrmFromRecord(item, prefs, caps)
+
     override fun createReporter(scope: CoroutineScope, resolved: ResolvedPlayback, getState: () -> PlaybackState): PlaybackReporting =
-        if (resolved.url.startsWith("file:")) LocalReporter(scope, resolved, getState, serverId, userId) else inner.createReporter(scope, resolved, getState)
+
+        if (resolved.playSessionId?.startsWith(OFFLINE_SESSION_PREFIX) == true) LocalReporter(scope, resolved, getState, serverId, userId) else inner.createReporter(scope, resolved, getState)
 
     override suspend fun stopTranscoding(playSessionId: String) {
         if (!playSessionId.startsWith(OFFLINE_SESSION_PREFIX)) inner.stopTranscoding(playSessionId)

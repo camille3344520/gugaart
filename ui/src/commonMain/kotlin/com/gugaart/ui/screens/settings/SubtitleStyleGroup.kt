@@ -1,5 +1,6 @@
 package com.gugaart.ui.screens.settings
 
+import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -81,7 +82,7 @@ fun SubtitlePreview(
     )
     val outline = sizePx * SubtitlePreviewSpec.OUTLINE_EM * p.outline.factor.toFloat()
     val shadow = with(density) { (sizePx * SubtitlePreviewSpec.SHADOW_EM).toDp() }
-    val margin = height * (p.position.marginY?.toFloat() ?: SubtitlePreviewSpec.DEFAULT_MARGIN)
+    val margin = height * (p.effectiveMarginY?.toFloat() ?: SubtitlePreviewSpec.DEFAULT_MARGIN)
     Box(
         modifier.fillMaxWidth().height(height).clipToBounds()
             .background(Brush.verticalGradient(listOf(SubtitlePreviewSpec.FILM_TOP, SubtitlePreviewSpec.FILM_BOTTOM)))
@@ -154,7 +155,7 @@ internal fun SubtitleStyleGroup(pick: String?) {
     )
     SettingRow("描边", tag = "set-sub-outline") { Segmented(SubOutline.entries.map { it to it.label }, s.outline, { o -> set { it.copy(outline = o) } }) }
     SettingRow("阴影", tag = "set-sub-shadow") { OnOff(s.shadow, { on -> set { it.copy(shadow = on) } }) }
-    SettingRow("位置", tag = "set-sub-position") { Segmented(SubPosition.entries.map { it to it.label }, s.position, { v -> set { it.copy(position = v) } }) }
+    SettingRow("位置", note = s.marginY?.let { "当前为自定义位置 ${(it * 100).roundToInt()}%" }, tag = "set-sub-position") { Segmented(SubPosition.entries.map { it to it.label }, s.position, { v -> set { it.copy(position = v, marginY = null) } }) }
     SettingRow("应用于 ASS 特效字幕", tag = "set-sub-overrideAss") {
         OnOff(s.overrideAss, { on -> set { it.copy(overrideAss = on) } })
     }

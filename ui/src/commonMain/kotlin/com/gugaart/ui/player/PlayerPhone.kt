@@ -96,13 +96,13 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
     val colors = Guga.colors
     val preset = LocalPreset.current
     val scope = rememberCoroutineScope()
-    val raw by controller.snapshot.collectAsState()
+    val raw by androidx.compose.runtime.key(controller) { controller.snapshot.collectAsState() }
     val spiderWait = com.gugaart.ui.tvbox.rememberTvBoxSpiderWait(play, raw)
 
     val autoSwitch = com.gugaart.ui.tvbox.rememberTvBoxAutoSwitch(play, raw, spiderWait.waiting)
 
     val failover = raw.phase == PlayPhase.Error && !spiderWait.waiting && autoSwitch.needLogin == null && autoSwitch.switching
-    val snap by rememberUpdatedState(if (failover) raw.copy(phase = PlayPhase.Loading) else raw)
+    val snap by rememberUpdatedState(play.withQueue(if (failover) raw.copy(phase = PlayPhase.Loading) else raw))
 
 
     val clock = controller.clock.collectAsState()
@@ -112,8 +112,11 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
     RememberSecondSubtitleApply(play)
     val settings by danmaku.settingsState.collectAsState()
     val appSettings by g.settings.state.collectAsState()
+    val keyPrefs by com.gugaart.ui.screens.settings.rememberGugaStore().prefs.collectAsState()
     val seekStepSec = remember(appSettings) { appSettings.playbackPrefs.seekStepSec.coerceAtLeast(1) }
     val stepNow = rememberUpdatedState(seekStepSec * 1_000.0)
+    val backStepSec = BackStep.of(seekStepSec)
+    val backNow = rememberUpdatedState(backStepSec * 1_000.0)
     val danmakuConfigured = com.gugaart.ui.danmaku.rememberDanmakuConfigured()
     val danmakuUnconfigured = (danmaku.state.phase == com.gugugaga.danmaku.match.DanmakuPhase.Unconfigured || !danmakuConfigured) &&
         LocalDanmakuSlotOverride.current == null &&
@@ -153,7 +156,7 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
     val gestures = remember(controller) {
         GugaGestures(controller, play.platform, play.prefs, controls, scope, seek = play::seekTo, toggle = play::togglePlay, locked = { lockedNow.value }, duration = { durationNow.value }, onSingleTap = {
             if (opened != null) opened = null else controls.toggle()
-        }, stepMs = { stepNow.value }, onLockedTouch = wakeLock, edges = { edgesNow.value })
+        }, stepMs = { stepNow.value }, onLockedTouch = wakeLock, edges = { edgesNow.value }, backMs = { backNow.value })
     }
     val gesturesSink = LocalPlayerGesturesSink.current
     androidx.compose.runtime.SideEffect { gesturesSink?.invoke(gestures) }
@@ -226,7 +229,8 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
     val shownItem = if (another) waitedItem(snap) ?: remember(snap.itemId) { g.queries.cachedItem(snap.itemId) } else snap.item
     val art = com.gugaart.ui.tvbox.rememberTvBoxPlayerArt(snap.itemId, remember(shownItem, client) { shownItem?.let { client?.artOf(it) } ?: Art() })
     val heat = LocalHeatPreview.current ?: remember(danmaku.heat) { heatDots(danmaku.heat?.model?.values) }
-    val marks = remember(snap.markers) { listOfNotNull(snap.markers.intro?.endMs?.toDouble(), snap.markers.credits?.startMs?.toDouble()) }
+    val shown = shownMarkers(play, snap)
+    val marks = remember(shown) { listOfNotNull(shown.intro?.endMs?.toDouble(), shown.credits?.startMs?.toDouble()) }
 
     val resumeMs = if (!another) 0L else remember(snap.itemId, shownItem, snap.phase, play.asked) {
         play.positionMs().takeIf { snap.switching == null && it > 1_000 } ?: resumeOf(shownItem, askedStart(snap, play.asked))
@@ -283,7 +287,7 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
         return
     }
 
-    val over = rememberEndedLook(play, snap.phase == PlayPhase.Ended && snap.autoNext == AutoNextState.Idle && snap.switching == null, snap, art)
+    val over = rememberEndedLook(play, snap.phase == PlayPhase.Ended && snap.autoNext == AutoNextState.Idle && snap.switching == null && !play.rollingOn, snap, art)
     if (over.up) {
         Box(Modifier.fillMaxSize().systemEdgeBack(edges, leave)) {
             ReopeningPicture(play)
@@ -307,7 +311,10 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
     }
     val strip: @Composable (Modifier) -> Unit = { m ->
         Column(m) {
-            key(item) {
+
+            if (com.gugaart.ui.tvbox.TvBoxLives.isLive(snap.itemId)) Box(Modifier.fillMaxWidth().height(PlayerSpec.RAIL_BOX), contentAlignment = Alignment.CenterStart) {
+                LiveWord(Guga.song(15.sp, FontWeight.Black, colors.ink))
+            } else key(item) {
                 Timeline(
                     railPosition, if (another) 0.0 else duration, if (another) NO_HEAT else heat, if (another) emptyList() else marks,
                     onScrubStart = { dragging = true; thumbs.prepare(play, g); controller.setScrubbing(true); controls.bump() },
@@ -330,11 +337,12 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
             }
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
             val hasEpisodes = LocalPlayerEpisodes.current != null || snap.episodes.isNotEmpty()
-            val words = PlayerPanel.words(hasEpisodes, chapters.isNotEmpty())
+            val words = PlayerPanel.words(hasEpisodes, chapters.isNotEmpty(), com.gugaart.ui.tvbox.TvBoxLives.isLive(snap.itemId))
             val chapterNow by remember(chapters, clock) { derivedStateOf { chapterIndexAt(chapters, play.chapterMs(clock.value.positionMs)) } }
             val values = words.map { p ->
                 when (p) {
                     PlayerPanel.Eps -> rowSnap.item?.let { e -> e.indexNumber?.let { episodeWord(it, e.name) } }
+                    PlayerPanel.Channels -> com.gugaart.ui.tvbox.TvBoxLives.placeOf(snap.itemId)?.name
                     PlayerPanel.Chapters -> chapterCount(chapters, chapterNow)
                     PlayerPanel.Sub -> subtitleWordValue(snap)
                     PlayerPanel.Audio -> audioWordValue(snap)
@@ -579,25 +587,33 @@ fun PlayerPhone(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots) {
 
 
                 val episodic = rowSnap.item?.seriesName != null || snap.prev != null || snap.next != null
+
+                val live = com.gugaart.ui.tvbox.TvBoxLives.isLive(snap.itemId)
                 val centre = !waits && !changing && !noted && !gestures.keysAway && !dragging && !dragTail
 
 
                 val apart by androidx.compose.animation.core.animateDpAsState(
                     if (portrait) ((win.width - PhoneTopBarSpec.EDGE * 2 - PlayerSpec.KEY * 5) / 4).coerceIn(2.dp, 10.dp)
-                    else if (episodic) keysApart(win.width / 2 - side, snap.skip?.label, androidx.compose.ui.platform.LocalDensity.current.fontScale) else 54.dp,
+                    else if (episodic && !live) keysApart(win.width / 2 - side, snap.skip?.label, androidx.compose.ui.platform.LocalDensity.current.fontScale) else 54.dp,
                     androidx.compose.animation.core.tween(PressSpec.OSD_OUT_MS), label = "keys-apart",
                 )
                 Fading(centre, Modifier.align(Alignment.Center), instant = noted) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(apart)) {
-                        if (episodic) CenterKey(GuguIcon.SkipBack, "上一集", 22.dp, enabled = snap.prev != null) { controller.playPrev(); controls.bump() }
-                        CenterKeyContent("快退 $seekStepSec 秒", { play.seekBy(-stepNow.value); keySeq++; controls.bump() }) {
-                            SeekStepIcon(false, seekStepSec, colors.ink, 26.dp)
+                        if (live) CenterKey(GuguIcon.SkipBack, "上一个频道", 26.dp) { stepChannel(g, play, snap.itemId, -1); controls.bump() }
+                        else {
+                            if (episodic && keyPrefs.stepKeys) CenterKey(GuguIcon.SkipBack, "上一${stepWord(snap.item)}", 22.dp, enabled = snap.prev != null) { play.prev(); controls.bump() }
+                            if (keyPrefs.seekKeys) CenterKeyContent("快退 $backStepSec 秒", { play.seekBy(-backNow.value); keySeq++; controls.bump() }) {
+                                SeekStepIcon(false, backStepSec, colors.ink, 26.dp)
+                            }
                         }
                         CenterKey(if (snap.paused) GuguIcon.Play else GuguIcon.Pause, if (snap.paused) "播放" else "暂停", 34.dp) { controller.userGesture(); controller.togglePlay(); controls.bump() }
-                        CenterKeyContent("快进 $seekStepSec 秒", { play.seekBy(stepNow.value); keySeq++; controls.bump() }) {
-                            SeekStepIcon(true, seekStepSec, colors.ink, 26.dp)
+                        if (live) CenterKey(GuguIcon.SkipForward, "下一个频道", 26.dp) { stepChannel(g, play, snap.itemId, 1); controls.bump() }
+                        else {
+                            if (keyPrefs.seekKeys) CenterKeyContent("快进 $seekStepSec 秒", { play.seekBy(stepNow.value); keySeq++; controls.bump() }) {
+                                SeekStepIcon(true, seekStepSec, colors.ink, 26.dp)
+                            }
+                            if (episodic && keyPrefs.stepKeys) CenterKey(GuguIcon.SkipForward, "下一${stepWord(snap.item)}", 22.dp, enabled = snap.next != null) { play.next(); controls.bump() }
                         }
-                        if (episodic) CenterKey(GuguIcon.SkipForward, "下一集", 22.dp, enabled = snap.next != null) { controller.playNext(); controls.bump() }
                     }
                 }
                 if (airCast == null) strip(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = if (portrait) 16.dp else 28.dp + side).padding(bottom = stripBottom))
@@ -695,7 +711,7 @@ private fun PhoneAirPlayNote(
             if (!connecting) {
                 val paused = clock.value.paused
                 Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(36.dp)) {
-                    CenterKeyContent("快退 ${(stepMs / 1000).toInt()} 秒", { play.seekBy(-stepMs) }, plate = false) { SeekStepIcon(false, (stepMs / 1000).toInt(), colors.ink, 24.dp) }
+                    BackStep.of((stepMs / 1000).toInt()).let { back -> CenterKeyContent("快退 $back 秒", { play.seekBy(-back * 1_000.0) }, plate = false) { SeekStepIcon(false, back, colors.ink, 24.dp) } }
                     CenterKey(if (paused) GuguIcon.Play else GuguIcon.Pause, if (paused) "播放" else "暂停", 30.dp, plate = false) { controller.togglePlay() }
                     CenterKeyContent("快进 ${(stepMs / 1000).toInt()} 秒", { play.seekBy(stepMs) }, plate = false) { SeekStepIcon(true, (stepMs / 1000).toInt(), colors.ink, 24.dp) }
                 }

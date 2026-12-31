@@ -102,12 +102,14 @@ object DanmakuPickerBoard {
 
     fun repickByHand(d: com.gugugaga.app.player.PlayerDanmaku) {
         manualFor = currentItem
+        DanmakuLinks.drop(currentItem)
         DanmakuFinder.forget(currentItem)
         d.repick()
     }
 
 
     fun retry(d: com.gugugaga.app.player.PlayerDanmaku) {
+        DanmakuLinks.drop(currentItem)
         DanmakuFinder.forget(currentItem)
         d.run()
     }
@@ -232,7 +234,27 @@ class DanmakuSearch {
         auto = q
     }
 
+
+    val links: List<String> get() = danmakuLinks(query)
+
+
+    suspend fun load(d: PlayerDanmaku, itemId: String?): Boolean {
+        val found = links
+        if (itemId == null || found.isEmpty() || searching) return false
+        searching = true
+        error = null
+        hits = null
+        try {
+            error = DanmakuLinks.load(d, itemId, found)
+            return error == null
+        } finally {
+            searching = false
+        }
+    }
+
     suspend fun run(d: PlayerDanmaku) {
+
+        if (links.isNotEmpty()) return
         val q = query.trim()
         if (q.isEmpty() || searching) return
         searching = true
@@ -258,6 +280,10 @@ class DanmakuSearch {
         }
     }
 }
+
+
+internal fun linkHint(count: Int): String =
+    if (count > 1) "识别到 $count 个链接：从本集起按顺序对应" else "用于本集，链接只发给已配置的弹幕服务器"
 
 
 val LocalDanmakuSearchSink = androidx.compose.runtime.staticCompositionLocalOf<((DanmakuSearch) -> Unit)?> { null }
@@ -335,6 +361,7 @@ private fun BoxScope.DanmakuPickerDrawer(d: PlayerDanmaku, itemId: String?, widt
                 Column(Modifier.padding(top = 12.dp).testTag("dm-candidates")) {
                     shown.forEachIndexed { i, c ->
                         CandidateRow(c, i, current = c.animeId == inUse) {
+                            DanmakuLinks.drop(itemId)
                             DanmakuSeasonGuard.userChose = DanmakuPickerBoard.currentItem
                             d.pick(c)
                             onClose()
@@ -345,9 +372,15 @@ private fun BoxScope.DanmakuPickerDrawer(d: PlayerDanmaku, itemId: String?, widt
             if (st.phase != DanmakuPhase.Unconfigured) {
 
                 BasicText("手动搜索", Modifier.padding(top = 20.dp), style = Guga.song(13.sp, FontWeight.Bold, colors.spot, letterSpacing = 0.2.em), maxLines = 1)
+                val links = search.links
+                val submit: () -> Unit = {
+                    scope.launch {
+                        if (links.isEmpty()) search.run(d) else if (search.load(d, itemId)) onClose()
+                    }
+                }
                 Row(Modifier.padding(top = 8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f).heightIn(min = 44.dp).border(1.dp, colors.line).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                        if (search.query.isEmpty()) BasicText("输入片名", style = Guga.song(15.sp, color = colors.faint), maxLines = 1)
+                        if (search.query.isEmpty()) BasicText("片名或视频网页链接", style = Guga.song(15.sp, color = colors.faint), maxLines = 1)
                         BasicTextField(
                             search.query,
                             { search.query = it },
@@ -356,10 +389,14 @@ private fun BoxScope.DanmakuPickerDrawer(d: PlayerDanmaku, itemId: String?, widt
                             singleLine = true,
                             cursorBrush = SolidColor(colors.spot),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { scope.launch { search.run(d) } }),
+                            keyboardActions = KeyboardActions(onSearch = { submit() }),
                         )
                     }
-                    PrimaryButton(if (search.searching) "搜索中…" else "搜索", { scope.launch { search.run(d) } }, Modifier.padding(start = 10.dp).testTag("dm-search-go"), icon = null, enabled = search.query.isNotBlank() && !search.searching)
+                    if (links.isEmpty()) PrimaryButton(if (search.searching) "搜索中…" else "搜索", submit, Modifier.padding(start = 10.dp).testTag("dm-search-go"), icon = null, enabled = search.query.isNotBlank() && !search.searching)
+                }
+                if (links.isNotEmpty()) {
+                    PrimaryButton(if (search.searching) "加载中…" else "按链接加载弹幕", submit, Modifier.padding(top = 10.dp).testTag("dm-link-go"), icon = null, enabled = !search.searching)
+                    BasicText(linkHint(links.size), Modifier.padding(top = 6.dp), style = Guga.song(12.sp, color = colors.dim, lineHeight = 18.sp), maxLines = 3)
                 }
                 if (quick.isNotEmpty()) QuickQueries(quick, search.query.trim()) { q ->
                     search.query = q
@@ -370,6 +407,7 @@ private fun BoxScope.DanmakuPickerDrawer(d: PlayerDanmaku, itemId: String?, widt
                     if (hits.isEmpty()) BasicText("无结果", Modifier.padding(top = 8.dp), style = Guga.song(13.sp, color = colors.dim), maxLines = 1)
                     for ((i, a) in hitsSeasonFirst(hits, season).take(30).withIndex()) {
                         HitRow(a, i) {
+                            DanmakuLinks.drop(itemId)
                             DanmakuSeasonGuard.userChose = DanmakuPickerBoard.currentItem
                             d.pickManual(a)
                             onClose()

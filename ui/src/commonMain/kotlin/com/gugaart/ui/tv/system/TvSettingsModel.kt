@@ -5,6 +5,11 @@ import kotlinx.coroutines.launch
 import com.gugaart.ui.screens.home.HomeRows
 import com.gugaart.ui.update.updater
 import com.gugaart.ui.data.GugaPrefs
+import com.gugaart.ui.data.toggled
+import com.gugaart.ui.data.orderedLibraries
+import com.gugaart.ui.data.LIBRARIES_NOTE
+import com.gugaart.ui.data.LibraryPref
+import com.gugaart.ui.data.LibraryEntry
 import com.gugaart.ui.data.GugaSettingsStore
 import com.gugaart.ui.data.FontChoice
 import com.gugaart.ui.data.SUB_SCALES
@@ -36,7 +41,6 @@ import com.gugugaga.app.settings.GLASS_STRENGTH_MAX
 import com.gugugaga.app.settings.GLASS_STRENGTH_MIN
 import com.gugugaga.app.settings.LangOption
 import com.gugugaga.app.settings.PerfPref
-import com.gugugaga.app.settings.RATE_CHOICES
 import com.gugugaga.app.settings.SEEK_STEP_CHOICES_SEC
 import com.gugugaga.app.settings.Secrets
 import com.gugugaga.app.settings.bitrateLabel
@@ -243,6 +247,31 @@ private fun toggledLangs(options: List<LangOption>, codes: List<String>, key: St
 }
 
 
+class TvLibraries(val list: List<LibraryEntry>?, val error: String?, val pref: LibraryPref, val retry: () -> Unit, val save: (LibraryPref) -> Unit)
+
+
+fun tvLibraryRows(l: TvLibraries?): List<TvSetting> {
+    if (l == null) return emptyList()
+    val list = l.list ?: return listOf(
+        if (l.error != null) TvAction("libraries-retry", "媒体库", l.error, "重试") { l.retry() } else TvInfo("libraries-loading", "媒体库", "正在加载…"),
+    )
+    if (list.isEmpty()) return emptyList()
+    val rows = orderedLibraries(list, l.pref) { it.id }
+    val ids = rows.map { it.id }
+    val shown = rows.indices.filter { rows[it].id !in l.pref.hidden }.toSet()
+    return listOf(
+        TvChoice(
+            "libraries", "媒体库", LIBRARIES_NOTE, if (shown.size == rows.size) "全部显示" else "隐藏 ${rows.size - shown.size} 个",
+            rows.map { TvPick(it.name) }, shown, "LIBRARIES", multi = true,
+        ) { i -> l.save(l.pref.toggled(ids[i], ids)) },
+        TvOrder(
+            "libraryOrder", "媒体库顺序", null, rows.map { it.id to it.name }, "ORDER",
+            reset = { l.save(l.pref.copy(order = emptyList())) },
+        ) { order -> l.save(l.pref.copy(order = order)) },
+    )
+}
+
+
 private fun tvHomeRows(prefs: GugaPrefs, store: GugaSettingsStore): List<TvSetting> {
     val rows = HomeRows.TV
     val order = HomeRows.order(prefs.homeRowOrder, rows)
@@ -308,6 +337,8 @@ fun tvSettingRows(
 
     danmakuServerFirst: Boolean = danmakuServers.isNullOrEmpty(),
     diagOpen: Boolean = false,
+
+    libraries: TvLibraries? = null,
     queriesCleared: Boolean = false,
     onToggleDiag: () -> Unit = {},
     onClearQueries: () -> Unit = {},
@@ -349,7 +380,9 @@ fun tvSettingRows(
             TvToggle("onlineMarkers", "在线片头片尾", "无标记时在线查询", com.gugugaga.app.player.PlaybackSettings.of(settings).onlineMarkers) { put("onlineMarkers", JsonPrimitive(it)) },
             TvHead("快进与倍速", "SEEK & SPEED"),
             one("seekStep", "快进 / 快退步长", null, SEEK_STEP_CHOICES_SEC.map { it to "$it 秒" }, p.seekStepSec, "STEP") { put("seekStepSec", JsonPrimitive(it)) },
-            steps("defaultRate", "默认倍速", null, RATE_CHOICES, p.defaultRate, ::scaleText, "SPEED") { put("defaultRate", num(it)) },
+            steps("defaultRate", "默认倍速", null, com.gugaart.ui.player.RATES, p.defaultRate, ::scaleText, "SPEED") { put("defaultRate", num(it)) },
+            one("backStep", "快退步长", null, (listOf(0) + SEEK_STEP_CHOICES_SEC).map { it to com.gugaart.ui.player.backStepText(it) }, prefs.backStepSec, "BACK") { v -> store.update { it.copy(backStepSec = v) } },
+            one("pauseBack", "续播回退", "暂停超过 1 分钟后继续播放时，先退回几秒", com.gugaart.ui.player.PAUSE_BACK_CHOICES.map { it to com.gugaart.ui.player.pauseBackText(it) }, prefs.pauseBackSec, "REWIND") { v -> store.update { it.copy(pauseBackSec = v) } },
         )
     }
     GugaSection.Picture -> {
@@ -469,7 +502,7 @@ fun tvSettingRows(
             one("perf", "材质", null, perf, ui.perf, "MATERIAL") { g.settings.patch("ui", "perf" to JsonPrimitive(it.id)) },
             one("mascot", "吉祥物", null, MascotPref.entries.map { it to it.label }, prefs.mascot, "MASCOT") { m -> store.update { it.copy(mascot = m) } },
             TvHead("首页", "HOME"),
-        ) + tvHomeRows(prefs, store) + listOf(
+        ) + tvHomeRows(prefs, store) + tvLibraryRows(libraries) + listOf(
             TvToggle("coverAutoFlip", "封面自动轮播", null, prefs.coverAutoFlip) { on -> store.update { it.copy(coverAutoFlip = on) } },
             TvToggle("idleHome", "闲置返回首页", "10 分钟无操作", prefs.idleHomeFor(g.deps.uiMode)) { on -> store.update { it.copy(idleHome = on) } },
             TvHead("详情页", "DETAIL"),
@@ -492,12 +525,12 @@ fun tvSettingRows(
             TvHead("缓存", "CACHE"),
 
             one(
-                "cacheMiB", "播放缓存", "下次播放时生效",
-                com.gugugaga.app.player.PLAYBACK_CACHE_CHOICES.map { it to com.gugugaga.app.player.playbackCacheLabel(it) },
-                com.gugugaga.app.player.PlaybackSettings.of(settings).cacheMiB ?: 0, "CACHE",
+                "cacheMiB", "播放缓存", "重启应用后生效",
+                com.gugaart.ui.player.playbackCacheChoices().map { it to com.gugugaga.app.player.playbackCacheLabel(it) },
+                com.gugaart.ui.player.playbackCacheInUse(com.gugugaga.app.player.PlaybackSettings.of(settings).cacheMiB), "CACHE",
             ) { play(com.gugugaga.app.player.PLAYBACK_CACHE_KEY, JsonPrimitive(it)) },
             one(
-                "prebufferSec", "预缓冲", "下次播放时生效",
+                "prebufferSec", "预缓冲", "重启应用后生效",
                 com.gugugaga.app.player.PLAYBACK_PREBUFFER_CHOICES.map { it to com.gugugaga.app.player.playbackPrebufferLabel(it) },
                 com.gugugaga.app.player.PlaybackSettings.of(settings).prebufferSec ?: 0, "PREBUFFER",
             ) { play(com.gugugaga.app.player.PLAYBACK_PREBUFFER_KEY, JsonPrimitive(it)) },
@@ -739,9 +772,9 @@ fun tvSubtitleStyleRows(s: SubStylePrefs, store: GugaSettingsStore, fonts: List<
         ) { i -> set { it.copy(outline = SubOutline.entries[i]) } },
         TvToggle("sub-shadow", "阴影", null, s.shadow) { on -> set { it.copy(shadow = on) } },
         TvChoice(
-            "sub-position", "位置", null, s.position.label, SubPosition.entries.map { TvPick(it.label) }, setOf(SubPosition.entries.indexOf(s.position)), "POSITION",
-            preview = { i -> s.copy(position = SubPosition.entries[i]) },
-        ) { i -> set { it.copy(position = SubPosition.entries[i]) } },
+            "sub-position", "位置", null, if (s.marginY != null) "自定义" else s.position.label, SubPosition.entries.map { TvPick(it.label) }, setOf(SubPosition.entries.indexOf(s.position)), "POSITION",
+            preview = { i -> s.copy(position = SubPosition.entries[i], marginY = null) },
+        ) { i -> set { it.copy(position = SubPosition.entries[i], marginY = null) } },
         TvToggle("sub-overrideAss", "应用于 ASS 特效字幕", null, s.overrideAss) { on -> set { it.copy(overrideAss = on) } },
         TvChoice(
             "sub-hdrDim", "HDR 字幕亮度", "仅对 HDR 影片生效", com.gugaart.ui.data.subHdrText(s.hdrDim),

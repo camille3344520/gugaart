@@ -247,7 +247,7 @@ private fun TitleBlock(play: PlaySession, snap: PlayerSnapshot, art: Art, speed:
         if (first != null) TitleLogo(first, art.logo, if (hasLogo) PhoneTopBarSpec.LOGO else seriesNameWidth(first), PhoneTopBarSpec.LOGO_HEIGHT, textOnly = textOnly, baseSize = NAME_SP.sp)
         Column(Modifier.weight(1f, fill = false).padding(start = if (first != null) 14.dp else 0.dp)) {
             BasicText(
-                episodeHeadline(snap.item?.indexNumber, snap.item?.name ?: snap.title),
+                listOfNotNull(episodeHeadline(snap.item?.indexNumber, snap.item?.name ?: snap.title), play.queueLine?.label(snap.itemId)).joinToString("　"),
                 Modifier.testTag("player-title"),
                 style = Guga.song(15.sp, FontWeight.Bold, letterSpacing = 0.06.em),
                 maxLines = 1,

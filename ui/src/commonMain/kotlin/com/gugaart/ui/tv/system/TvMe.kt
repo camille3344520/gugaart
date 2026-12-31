@@ -73,7 +73,13 @@ object TvMeSpec {
 }
 
 
+private const val TAB_YEAR = "tab-year"
+
+
 private const val TAB_PRIVATE = "tab-private"
+
+
+private const val TAB_ALBUMS = "tab-albums"
 
 
 fun meFavorites(items: List<Title>): List<Title> = items.sortedBy {
@@ -176,11 +182,14 @@ fun TvMe(today: Today, tab: String?) {
                     Spacer(Modifier.height(20.dp))
 
                     val secret = com.gugaart.ui.data.Privacy.any
-                    TvGroup("tabs", listOfNotNull("tab-history", "tab-favorites", TAB_PRIVATE.takeIf { secret }), horizontal = false, default = if (favorites) "tab-favorites" else "tab-history")
-                    for ((key, label, icon) in listOfNotNull(Triple("tab-history", "记录", GuguIcon.History), Triple("tab-favorites", "收藏", GuguIcon.Heart), Triple(TAB_PRIVATE, com.gugaart.ui.lock.PrivateSettingsCopy.TITLE, GuguIcon.Lock).takeIf { secret })) {
-                        val on = key != TAB_PRIVATE && (key == "tab-favorites") == favorites
-                        val count = if (key == TAB_PRIVATE) null else if (key == "tab-favorites") favs.value?.count(isFavorite) else history.value?.size
-                        TvBlockFocus(key, { if (key == TAB_PRIVATE) g.nav.navigate(com.gugugaga.app.nav.Route.History(com.gugaart.ui.lock.PRIVATE_TAB)) else groups.enter("wall", g.focus) }, Modifier.focusProperties { canFocus = on || g.focus.keyPresses != opened }.fillMaxWidth().drawBehind { drawLine(colors.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }, label = label) { focused ->
+
+                    val year = com.gugaart.ui.screens.me.rememberEntryYear()
+                    TvGroup("tabs", listOfNotNull("tab-history", "tab-favorites", TAB_ALBUMS, TAB_PRIVATE.takeIf { secret }, TAB_YEAR.takeIf { year != null }), horizontal = false, default = if (favorites) "tab-favorites" else "tab-history")
+                    for ((key, label, icon) in listOfNotNull(Triple("tab-history", "记录", GuguIcon.History), Triple("tab-favorites", "收藏", GuguIcon.Heart), Triple(TAB_ALBUMS, com.gugaart.ui.screens.albums.AlbumCopy.TITLE, GuguIcon.FolderOpen), Triple(TAB_PRIVATE, com.gugaart.ui.lock.PrivateSettingsCopy.TITLE, GuguIcon.Lock).takeIf { secret }, year?.let { Triple(TAB_YEAR, com.gugaart.ui.screens.me.yearEntryLabel(it), GuguIcon.CalendarDays) })) {
+                        val apart = key == TAB_PRIVATE || key == TAB_ALBUMS || key == TAB_YEAR
+                        val on = !apart && (key == "tab-favorites") == favorites
+                        val count = if (key == TAB_ALBUMS) com.gugaart.ui.data.Albums.all().size.takeIf { it > 0 } else if (apart) null else if (key == "tab-favorites") favs.value?.count(isFavorite) else history.value?.size
+                        TvBlockFocus(key, { if (apart) g.nav.navigate(com.gugugaga.app.nav.Route.History(if (key == TAB_YEAR) com.gugaart.ui.screens.me.YEAR_TAB else if (key == TAB_ALBUMS) com.gugaart.ui.screens.albums.ALBUMS_TAB else com.gugaart.ui.lock.PRIVATE_TAB)) else groups.enter("wall", g.focus) }, Modifier.focusProperties { canFocus = on || g.focus.keyPresses != opened }.fillMaxWidth().drawBehind { drawLine(colors.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }, label = label) { focused ->
                             val ink = if (focused) colors.onInk else if (on) colors.spot else colors.ink
                             Row(Modifier.fillMaxWidth().height(76.dp).padding(horizontal = 26.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(icon, ink, 30.dp)

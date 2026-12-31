@@ -38,7 +38,8 @@ class JvmLanDiscovery(
                 }
                 if (sockets.isEmpty()) return@withContext
                 try {
-                    val query = EMBY_DISCOVERY_QUERY.encodeToByteArray()
+
+                    val queries = listOf(EMBY_DISCOVERY_QUERY, JELLYFIN_DISCOVERY_QUERY).map { it.encodeToByteArray() }
                     val dests: List<InetAddress> = if (targets != null) {
                         targets.mapNotNull { runCatching { InetAddress.getByName(it) }.getOrNull() }
                     } else {
@@ -47,7 +48,7 @@ class JvmLanDiscovery(
                     fun broadcastOnce() {
                         for (sock in sockets) {
                             for (dst in dests) {
-                                runCatching { sock.send(DatagramPacket(query, query.size, dst, port)) }
+                                for (query in queries) runCatching { sock.send(DatagramPacket(query, query.size, dst, port)) }
                             }
                         }
                     }

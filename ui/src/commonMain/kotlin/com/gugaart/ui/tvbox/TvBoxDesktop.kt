@@ -36,45 +36,35 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import com.gugaart.tvbox.SpiderPan
 import com.gugaart.tvbox.TvBoxConfig
 import com.gugaart.tvbox.TvBoxSite
 import com.gugaart.tvbox.TvBoxSiteKind
 import com.gugaart.tvbox.TvHome
 import com.gugaart.tvbox.TvVod
-import com.gugaart.tvbox.TvVodDetail
-import com.gugaart.tvbox.runsOnDesktop
 import com.gugaart.ui.Today
 import com.gugaart.ui.components.CoverImage
 import com.gugaart.ui.components.HatchPlate
 import com.gugaart.ui.components.LoadingView
 import com.gugaart.ui.components.StateView
-import com.gugaart.ui.components.TitleSwap
 import com.gugaart.ui.components.rememberFrontRow
-import com.gugaart.ui.components.rememberLogoSwap
-import com.gugaart.ui.components.typingTarget
 import com.gugaart.ui.data.Framing
 import com.gugaart.ui.data.Rules
-import com.gugaart.ui.desktop.DeskButton
 import com.gugaart.ui.desktop.DeskChip
+import com.gugaart.ui.desktop.DeskLink
 import com.gugaart.ui.desktop.DeskPageHead
 import com.gugaart.ui.desktop.DeskSpec
 import com.gugaart.ui.desktop.DesktopPage
 import com.gugaart.ui.desktop.DesktopSpec
+import com.gugaart.ui.desktop.columnWidth
 import com.gugaart.ui.desktop.deskFocusRing
 import com.gugaart.ui.desktop.hover
 import com.gugaart.ui.desktop.hoverLift
@@ -91,13 +81,8 @@ import com.gugugaga.ds.physics.pressable
 import com.gugugaga.ds.physics.rememberPressState
 import com.gugugaga.ds.theme.LocalWindowDp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 
 
@@ -153,7 +138,8 @@ fun TvBoxDesktopHome(today: Today) {
             StateView("tvbox-failed", "摊手", "订阅加载失败", st.reason, action = "重试", onAction = { TvBoxHub.load(sub.id, force = true) })
         }
         is TvBoxState.Depot -> TvBoxDepotPicker(sub, st)
-        is TvBoxState.Ready -> TvBoxSiteWall(sub, st.config, today)
+
+        is TvBoxState.Ready -> androidx.compose.runtime.key(sub.id) { TvBoxSiteWall(sub, st.config, today) }
     }
 }
 
@@ -211,13 +197,16 @@ private fun TvBoxSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
     val dimens = Guga.dimens
     val win = LocalWindowDp.current
     val graph = LocalGraph.current
+    val nav = LocalWideNav.current
     val runnable = remember(config, TvBoxSpiderSwitch.version) { TvBoxHub.browsable(config) }
     val site = TvBoxHub.site(sub.id, config)
     if (site == null) {
         DesktopPage(Modifier.testTag("tvbox-no-site")) {
             DeskPageHead(sub.name, "TVBOX", count = config.sites.size.toString(), unit = "个站点")
             val canSearch = TvBoxHub.searchable(config).isNotEmpty()
-            if (canSearch) StateView("tvbox-search-only", "举笔", "此订阅当前仅支持搜索", "浏览站点需使用 Android 设备", action = "搜索", onAction = { graph.nav.navigate(Route.Search()) })
+            if (config.sites.isEmpty() && config.lives.isNotEmpty()) StateView("tvbox-live-only", "举笔", LIVE_ONLY, null, action = OPEN_LIVE, onAction = { nav.tab = WideTab.Discover })
+            else if (canSearch)
+ StateView("tvbox-search-only", "举笔", "此订阅当前仅支持搜索", "浏览站点需使用 Android 设备", action = "搜索", onAction = { graph.nav.navigate(Route.Search()) })
             else StateView("tvbox-no-site", "摊手", "此订阅没有可用站点", "${config.sites.size} 个站点均不支持本设备")
         }
         return
@@ -323,14 +312,16 @@ private fun TvBoxSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
     val rem = dimens.rem.value
     val contentW = win.width.value - dimens.margin.value * 2
     val cols = DeskSpec.wallColumns(contentW, dimens.gutter.value, rem)
-    val cardW = ((contentW - dimens.gutter.value * (cols - 1)) / cols).dp
+    val cardW = columnWidth(contentW.dp, cols, dimens.gutter)
     val rows = remember(shown.size, cols, shown) { shown.chunked(cols) }
     val list = rememberLazyListState()
 
-    LaunchedEffect(list, rows.size) {
+
+    val loadNow by rememberUpdatedState({ loadMore() })
+    LaunchedEffect(list, rows.size, pages) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .distinctUntilChanged()
-            .collect { last -> if (last >= list.layoutInfo.totalItemsCount - 3) loadMore() }
+            .collect { last -> if (last >= list.layoutInfo.totalItemsCount - 3) loadNow() }
     }
     val recent = TvBoxHistory.recent(sub.id, 16)
 
@@ -395,7 +386,7 @@ private fun TvBoxSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
                 BasicText("继续观看", Modifier.padding(horizontal = dimens.margin).padding(bottom = Guga.rem(1.2f)), style = Guga.song(rsp(1.8f), FontWeight.Black, letterSpacing = 0.08.em))
                 LazyRow(Modifier.fillMaxWidth(), rememberFrontRow(recent.map { it.item }), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(dimens.gutter)) {
                     items(recent, key = { it.item }) { w ->
-                        TvPoster(w.name, w.pic, tvboxSeenWords(w), Guga.rem(14f)) {
+                        TvPoster(w.name, w.pic, tvboxSeenWords(w), Guga.rem(14f), api = phoneSiteApi(TvBoxRef.parse(w.item)), onRemove = { TvBoxHistory.remove(w.item) }) {
                             w.route?.let { graph.nav.navigate(it) }
                         }
                     }
@@ -421,7 +412,7 @@ private fun TvBoxSiteWall(sub: TvBoxSub, config: TvBoxConfig, today: Today) {
             else -> {
                 items(rows.size, key = { i -> "r$i" }) { i ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = dimens.margin).padding(bottom = Guga.rem(3f)).graphicsLayer { alpha = fade }, horizontalArrangement = Arrangement.spacedBy(dimens.gutter)) {
-                        for (v in rows[i]) TvPoster(v.name, v.pic, v.remarks, cardW, find = v.opensDetail) {
+                        for (v in rows[i]) TvPoster(v.name, v.pic, v.remarks, cardW, api = site.api, find = v.opensDetail) {
                             when {
 
                                 waiting -> {}
@@ -497,11 +488,12 @@ internal fun TvTab(text: String, on: Boolean, small: Boolean = false, onClick: (
 
 
 @Composable
-internal fun TvPoster(name: String, pic: String?, remarks: String?, width: Dp, find: Boolean = true, onOpen: () -> Unit) {
+internal fun TvPoster(name: String, pic: String?, remarks: String?, width: Dp, api: String? = null, find: Boolean = true, onRemove: (() -> Unit)? = null, onOpen: () -> Unit) {
     val colors = Guga.colors
     val press = rememberPressState()
     val hover = rememberHover()
-    Column(Modifier.width(width).hover(hover).testTag("tvbox-card")) {
+    var focused by remember { mutableStateOf(false) }
+    Column(Modifier.width(width).hover(hover).onFocusChanged { focused = it.hasFocus }.testTag("tvbox-card")) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -512,7 +504,8 @@ internal fun TvPoster(name: String, pic: String?, remarks: String?, width: Dp, f
                 .pressGraphics(press)
                 .border(1.dp, colors.ink.copy(alpha = if (hover.over) 0.5f else 0.2f)),
         ) {
-            CoverImage(rememberCardPoster(rememberTvBoxPic(pic), name, find), Modifier.fillMaxSize(), Framing(0.5f, 0.5f)) {
+            CoverImage(rememberCardPoster(rememberTvBoxPic(pic, api), name, find), Modifier.fillMaxSize(), Framing(0.5f, 0.5f)) {
+
                 HatchPlate(Rules.monogram(name, person = false), Modifier.fillMaxSize(), caption = name)
             }
         }
@@ -523,7 +516,11 @@ internal fun TvPoster(name: String, pic: String?, remarks: String?, width: Dp, f
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        if (!remarks.isNullOrBlank()) BasicText(remarks, Modifier.padding(top = Guga.rem(0.4f)), style = Guga.note(rsp(1.15f), colors.faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+        Box(Modifier.padding(top = Guga.rem(0.4f)).then(if (onRemove != null) Modifier.height(Guga.rem(2.2f)) else Modifier), contentAlignment = Alignment.CenterStart) {
+            if (onRemove != null && (hover.over || focused)) DeskLink(FORGET_SEEN, onRemove, Modifier.testTag("tvbox-forget"))
+            else if (!remarks.isNullOrBlank()) BasicText(remarks, style = Guga.note(rsp(1.15f), colors.faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -570,6 +567,8 @@ fun TvBoxDesktopSites(today: Today) {
         val sites = config?.sites.orEmpty()
         val run = sites.count { it.usableHere() }
         DeskPageHead("站点", "SITES", count = sites.size.takeIf { it > 0 }?.toString(), unit = if (sites.isNotEmpty()) "个" else null, note = if (sites.isNotEmpty()) "可用 $run 个" else null) {
+
+            if (sub.pick != null) DeskChip(TvBoxManageCopy.DEPOT, { TvBoxDesktopDepot.open(sub.id) }, icon = GuguIcon.Layers, tag = "tvbox-depot-change")
             DeskChip("刷新订阅", { TvBoxHub.load(sub.id, force = true) }, icon = GuguIcon.RotateCw, tag = "tvbox-reload")
         }
         when (val st = TvBoxHub.states[sub.id]) {
@@ -605,150 +604,6 @@ fun TvBoxDesktopSites(today: Today) {
     }
 }
 
-
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun TvBoxDesktopDetail(ref: TvBoxRef, today: Today) {
-
-    if (PanPlace.parse(ref.site) != null) {
-        TvBoxPanFolder(ref, today)
-        return
-    }
-    val colors = Guga.colors
-    val dimens = Guga.dimens
-    val graph = LocalGraph.current
-    var detail by remember(ref.item) { mutableStateOf(TvBoxDetails.get(ref)) }
-    var error by remember(ref.item) { mutableStateOf<String?>(null) }
-    var attempt by remember(ref.item) { mutableIntStateOf(0) }
-    LaunchedEffect(ref.item, attempt, TvBoxHub.states[ref.sub]) {
-        if (detail != null) return@LaunchedEffect
-        if (TvBoxHub.config(ref.sub) == null) {
-
-            if (TvBoxHub.removed(ref.sub)) error = TvBoxHub.REMOVED else TvBoxHub.load(ref.sub)
-            return@LaunchedEffect
-        }
-        error = null
-        detail = try {
-
-            val (used, dd, why) = TvBoxDetails.loadFirstWorking(ref)
-            if (dd == null) error = tvboxPlainError(why)
-            if (dd != null && used.routeId != ref.item.routeId) {
-                graph.nav.replace(Route.Item(used.routeId))
-                null
-            } else dd
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            error = tvboxPlainError(e.message, "站点访问失败")
-            null
-        }
-    }
-    val d = detail
-    if (d == null) {
-        DesktopPage(Modifier.testTag("tvbox-detail-loading")) {
-            if (error != null) {
-
-                val name = if (error == TvBoxHub.REMOVED) TvBoxDetails.titleOf(ref) ?: TvBoxDetails.knownName(ref) ?: TvBoxHistory.of(ref.item)?.name else null
-                StateView("tvbox-detail-error", "摊手", "影片加载失败", error, action = if (name != null) "搜索此影片" else "重试", onAction = {
-                    if (name != null) graph.nav.navigate(Route.Search(name)) else attempt++
-                })
-            } else {
-                LoadingView(seed = today.day)
-                TvBoxElsewhere.progress(ref)?.let { p ->
-                    BasicText("站点不可用，正在查找其他站点 · ${p.done} / ${p.total}", Modifier.padding(top = Guga.rem(1.2f)), style = Guga.note(rsp(1.3f), colors.dim), maxLines = 1)
-                }
-            }
-        }
-        return
-    }
-    LaunchedEffect(ref.item, d) { tvboxRecognise(ref, d) }
-    val look = rememberTvBoxArtwork(TvBoxIdentities.lookOf(ref))
-    val own = rememberTvBoxPic(d.pic, TvBoxHub.config(ref.sub)?.sites?.firstOrNull { it.key == ref.site }?.api)
-    val ownGone = rememberLivePic(remember(own) { listOfNotNull(own) }) >= (if (own == null) 0 else 1)
-    val cover = if (!ownGone) own else look?.poster ?: rememberTvBoxFound(graph, d.name, tvboxYear(d.year), if (tvboxSeriesLike(d)) "tv" else "movie")?.url
-    val swap = rememberLogoSwap(look?.logo)
-    val title = tvboxHeroTitle(TvBoxDetails.displayTitle(ref, d))
-    val watch = TvBoxHistory.of(ref.item)
-    var line by remember(ref.item) { mutableIntStateOf((ref.line ?: watch?.line ?: 0).coerceIn(0, (d.lines.size - 1).coerceAtLeast(0))) }
-    val eps = d.lines.getOrNull(line)?.episodes.orEmpty()
-    fun play(l: Int, e: Int) {
-
-        com.gugaart.tvbox.pan.PanLinks.parse(d.lines.getOrNull(l)?.episodes?.getOrNull(e)?.url.orEmpty())?.let { share ->
-            openPanShare(graph, share, graph.scope)
-            return
-        }
-        val pos = TvBoxHistory.positionMs(ref.play(l, e))
-        graph.nav.navigate(Route.Play(ref.play(l, e).routeId, startMs = pos))
-    }
-    DesktopPage(Modifier.testTag("tvbox-detail")) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(Guga.rem(4f))) {
-            Box(Modifier.width(Guga.rem(26f)).aspectRatio(2f / 3f).border(1.dp, colors.ink.copy(alpha = 0.25f))) {
-                CoverImage(cover, Modifier.fillMaxSize(), Framing(0.5f, 0.5f)) {
-                    HatchPlate(Rules.monogram(title, person = false), Modifier.fillMaxSize(), caption = title)
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                BasicText(TvBoxHub.config(ref.sub)?.sites?.firstOrNull { it.key == ref.site }?.name ?: "", style = Guga.numeral(rsp(1.15f), colors.spot, letterSpacing = 0.2.em), maxLines = 1)
-                TitleSwap(swap, Guga.rem(34f), Guga.rem(10f), Modifier.padding(top = Guga.rem(1f))) {
-                    BasicText(title, style = Guga.song(rsp(4.4f), FontWeight.Black, letterSpacing = 0.06.em, lineHeight = rsp(5.4f)), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                val meta = listOfNotNull(title.takeIf { swap.image != null && look?.chinese == false }, d.year?.takeIf { it.isNotBlank() }, d.area?.takeIf { it.isNotBlank() }, d.typeName?.takeIf { it.isNotBlank() }, d.remarks?.takeIf { it.isNotBlank() }).joinToString(" · ")
-                if (meta.isNotEmpty()) BasicText(meta, Modifier.padding(top = Guga.rem(1.2f)), style = Guga.song(rsp(1.4f), FontWeight.SemiBold, colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                d.director?.takeIf { it.isNotBlank() }?.let { BasicText("导演　" + names(it), Modifier.padding(top = Guga.rem(1f)), style = Guga.song(rsp(1.3f), color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                d.actor?.takeIf { it.isNotBlank() }?.let { BasicText("主演　" + names(it), Modifier.padding(top = Guga.rem(0.5f)), style = Guga.song(rsp(1.3f), color = colors.dim), maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                val content = tvboxSynopsis(d.content).ifEmpty { null }
-                if (!content.isNullOrBlank()) BasicText(content, Modifier.padding(top = Guga.rem(1.8f)), style = Guga.song(rsp(1.45f), color = colors.ink, lineHeight = rsp(2.4f)), maxLines = 6, overflow = TextOverflow.Ellipsis)
-                Row(Modifier.padding(top = Guga.rem(2.4f)), horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.2f)), verticalAlignment = Alignment.CenterVertically) {
-                    if (eps.isNotEmpty()) {
-                        val resume = watch?.takeIf { it.line == line && it.episode in eps.indices }
-                        val label = when {
-                            resume != null && eps.size > 1 -> "续看 " + eps[resume.episode].name
-                            resume != null -> "续看"
-                            else -> "播放"
-                        }
-                        DeskButton(label, { play(line, resume?.episode ?: 0) }, icon = GuguIcon.Play)
-                    }
-                    if (TvBoxFavorites.canKeep(ref)) {
-                        val on = TvBoxFavorites.has(ref)
-                        DeskChip(if (on) "已收藏" else "收藏", { if (!TvBoxFavorites.set(ref, !on)) TvBoxActionState.showToast("收藏失败") }, icon = GuguIcon.Heart, strong = on, tag = "tvbox-detail-fav")
-                    }
-                    if (d.lines.isEmpty()) BasicText("站点未提供可播放线路", style = Guga.note(rsp(1.3f), colors.faint))
-                }
-            }
-        }
-        if (d.lines.isNotEmpty()) {
-            Spacer(Modifier.height(Guga.rem(4f)))
-            Column(Modifier.padding(horizontal = dimens.margin)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    BasicText("线路", style = Guga.song(rsp(1.8f), FontWeight.Black, letterSpacing = 0.08.em))
-                    BasicText("${d.lines.size} 条", Modifier.padding(start = Guga.rem(1.2f)), style = Guga.note(rsp(1.2f), colors.faint))
-                }
-                Box(Modifier.padding(top = Guga.rem(1f)).fillMaxWidth().height(1.dp).background(colors.ink))
-                FlowRow(Modifier.padding(top = Guga.rem(1.6f)), horizontalArrangement = Arrangement.spacedBy(Guga.rem(2.2f)), verticalArrangement = Arrangement.spacedBy(Guga.rem(1f))) {
-                    val site = TvBoxWorks.siteOf(ref)
-                    val vias = remember(d, site) {
-                        val pans = d.lines.map { SpiderPan.detect(it.flag, it.episodes.firstOrNull()?.url) }
-                        val drive = site != null && tvboxSearchRole(site) == TvBoxSearchRole.Netdisk || pans.any { it != null }
-                        d.lines.mapIndexed { i, l -> tvboxVia(pans[i], l.flag, l.episodes.firstOrNull()?.url, site?.kind, drive) }
-                    }
-                    for ((i, l) in d.lines.withIndex()) Row(verticalAlignment = Alignment.CenterVertically) {
-                        TvTab("${tvboxNameBesideVia(l.flag, listOf(vias[i]))}（${l.episodes.size}）", i == line) { line = i }
-                        ViaTags(listOf(vias[i]), colors.dim, colors.spot, rsp(1.05f), Guga.rem(1.8f), Modifier.padding(start = Guga.rem(0.6f)))
-                    }
-                }
-                Spacer(Modifier.height(Guga.rem(2f)))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Guga.rem(1f)), verticalArrangement = Arrangement.spacedBy(Guga.rem(1f))) {
-                    for ((i, e) in eps.withIndex()) {
-                        val seen = watch != null && watch.line == line && watch.episode == i
-                        DeskChip(tvboxFileTitle(e.name).ifEmpty { "第 ${i + 1} 集" }, { play(line, i) }, solid = seen, tag = if (seen) "tvbox-ep-on" else "tvbox-ep")
-                    }
-                }
-            }
-        }
-    }
-}
-
 private val NAME_SEP = Regex("[,，、/|]+|\\s{2,}")
 private val HTML_TAG = Regex("<[^>]+>")
 private val WHITE = Regex("[\\s\\u3000]+")
@@ -763,124 +618,3 @@ internal fun plainText(s: String): String =
         .replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'")
         .replace(WHITE, " ")
         .trim()
-
-
-
-
-private sealed interface SiteHits {
-    data object Waiting : SiteHits
-    data class Done(val list: List<TvVod>) : SiteHits
-    data object Failed : SiteHits
-}
-
-@Composable
-fun TvBoxDesktopSearch(q: String?, today: Today) {
-    val sub = TvBoxHub.active ?: return
-    val config = TvBoxHub.config(sub.id)
-    val colors = Guga.colors
-    val dimens = Guga.dimens
-    val graph = LocalGraph.current
-    var query by rememberSaveable { mutableStateOf(q.orEmpty()) }
-    var term by rememberSaveable { mutableStateOf(q.orEmpty()) }
-    val sites = remember(config, TvBoxSpiderSwitch.version) { config?.let { c -> TvBoxHub.searchable(c) }.orEmpty() }
-    val hits = remember(term, sites) { androidx.compose.runtime.mutableStateMapOf<String, SiteHits>() }
-    LaunchedEffect(term, sites) {
-        if (term.isBlank() || config == null) return@LaunchedEffect
-        for (s in sites) hits[s.key] = SiteHits.Waiting
-        TvBoxHub.searchAll(sub.id, config, sites, term) { key, list ->
-            hits[key] = if (list == null) SiteHits.Failed else SiteHits.Done(list)
-        }
-    }
-    DesktopPage(Modifier.testTag("tvbox-search")) {
-        TvSearchField(query, onChange = { query = it }, onSubmit = { term = query.trim() })
-        val done = hits.values.count { it !is SiteHits.Waiting }
-        val found = sites.mapNotNull { s -> (hits[s.key] as? SiteHits.Done)?.list?.takeIf { it.isNotEmpty() }?.let { s to it } }
-        Row(Modifier.padding(horizontal = dimens.margin).padding(top = Guga.rem(1.4f)), verticalAlignment = Alignment.CenterVertically) {
-            val line = when {
-                config == null -> "订阅尚未加载"
-                sites.isEmpty() -> "此订阅没有可搜索的站点"
-                term.isBlank() -> "可搜索 ${sites.size} 个站点"
-                done < sites.size -> "正在搜索 · $done / ${sites.size} 个站点"
-                else -> "已搜索 ${sites.size} 个站点 · ${found.size} 个有结果" + (hits.values.count { it == SiteHits.Failed }.takeIf { it > 0 }?.let { " · $it 个无响应" } ?: "")
-            }
-            BasicText(line, style = Guga.note(rsp(1.25f), colors.faint))
-        }
-        if (term.isNotBlank() && done == sites.size && found.isEmpty() && sites.isNotEmpty()) {
-            StateView("tvbox-search-none", "摊手", "未找到「$term」", "请更换关键词或切换订阅")
-        }
-        for ((s, list) in found) {
-            Spacer(Modifier.height(Guga.rem(3f)))
-            Row(Modifier.padding(horizontal = dimens.margin), verticalAlignment = Alignment.CenterVertically) {
-                BasicText(s.name, style = Guga.song(rsp(1.8f), FontWeight.Black, letterSpacing = 0.06.em), maxLines = 1)
-                BasicText("${list.size} 部", Modifier.padding(start = Guga.rem(1.2f)), style = Guga.note(rsp(1.2f), colors.faint))
-            }
-            Box(Modifier.padding(horizontal = dimens.margin).padding(top = Guga.rem(1f), bottom = Guga.rem(1.6f)).fillMaxWidth().height(1.dp).background(colors.line))
-            LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = dimens.margin), horizontalArrangement = Arrangement.spacedBy(dimens.gutter)) {
-                items(list, key = { it.id }) { v ->
-                    TvPoster(v.name, v.pic, v.remarks, Guga.rem(14f)) {
-                        when {
-                            v.isAction -> TvBoxActionState.trigger(
-                                vod = v,
-                                source = config?.let { TvBoxHub.source(sub.id, it, s.key) },
-                                subId = sub.id,
-                                currentSiteKey = s.key,
-                                scope = graph.scope,
-                                nav = graph.nav,
-                                onRefreshList = {},
-                                copyText = { text -> graph.deps.copyText?.invoke(text) },
-                            )
-                            v.id.startsWith("msearch:") -> graph.nav.navigate(Route.Search(v.name))
-                            else -> {
-                                val ref = TvBoxRef(sub.id, v.siteKey.ifEmpty { s.key }, v.id)
-                                TvBoxDetails.rememberName(ref, v.name)
-                                graph.nav.navigate(Route.Item(ref.routeId))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TvSearchField(value: String, onChange: (String) -> Unit, onSubmit: () -> Unit) {
-    val colors = Guga.colors
-    val dimens = Guga.dimens
-    val graph = LocalGraph.current
-    val field = remember { androidx.compose.ui.focus.FocusRequester() }
-    LaunchedEffect(graph.searchFocusTick) { runCatching { field.requestFocus() } }
-    Row(
-        Modifier
-            .padding(horizontal = dimens.margin)
-            .fillMaxWidth()
-            .height(Guga.rem(6.6f))
-            .drawBehind { drawLine(colors.ink, Offset(0f, size.height - 1.dp.toPx()), Offset(size.width, size.height - 1.dp.toPx()), 2.dp.toPx()) },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.6f)),
-    ) {
-        com.gugugaga.ds.icons.Icon(GuguIcon.Search, colors.ink, Guga.rem(2.8f))
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) BasicText("输入片名，搜索全部站点", style = Guga.song(rsp(3.6f), FontWeight.Black, colors.faint), maxLines = 1)
-            androidx.compose.foundation.text.BasicTextField(
-                value,
-                onChange,
-                Modifier
-                    .fillMaxWidth()
-                    .focusRequester(field)
-                    .onFocusChanged { com.gugaart.ui.desktop.DesktopKeys.typing = it.isFocused }
-                    .typingTarget()
-                    .onPreviewKeyEvent { e ->
-                        if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter)) {
-                            onSubmit()
-                            true
-                        } else false
-                    }
-                    .testTag("tvbox-search-field"),
-                textStyle = Guga.song(rsp(3.6f), FontWeight.Black),
-                singleLine = true,
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.spot),
-            )
-        }
-    }
-}

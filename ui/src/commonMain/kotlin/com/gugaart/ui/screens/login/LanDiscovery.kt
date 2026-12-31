@@ -12,6 +12,9 @@ const val EMBY_DISCOVERY_PORT = 7359
 const val EMBY_DISCOVERY_QUERY = "who is EmbyServer?"
 
 
+const val JELLYFIN_DISCOVERY_QUERY = "Who is JellyfinServer?"
+
+
 @Immutable
 data class DiscoveredServer(
     val id: String,

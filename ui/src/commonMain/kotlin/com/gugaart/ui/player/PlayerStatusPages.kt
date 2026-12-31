@@ -137,7 +137,7 @@ internal fun EndedPage(play: PlaySession, snap: PlayerSnapshot, art: Art) {
     val label: @Composable (Int) -> Unit = { lines ->
         val said = episodeLines(next?.indexNumber, next?.name)
         if (next != null) {
-            BasicText(said.number ?: "下一集", style = Guga.note(14.sp, colors.spot), maxLines = 1)
+            BasicText(said.number ?: "下一${stepWord(next)}", style = Guga.note(14.sp, colors.spot), maxLines = 1)
             if (said.title.isNotEmpty()) BasicText(said.title, Modifier.padding(top = 2.dp).testTag("player-ended-next-name"), style = Guga.song(15.sp, FontWeight.Bold), maxLines = lines, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -149,7 +149,7 @@ internal fun EndedPage(play: PlaySession, snap: PlayerSnapshot, art: Art) {
                     play.controller.answerStillWatching(false)
                     play.exit()
                 }, Modifier.align(Alignment.End).padding(top = 6.dp).testTag("still-watching-no"), color = colors.dim)
-            } else if (next != null) PrimaryButton("播放下一集", { play.controller.playNext() }, Modifier.fillMaxWidth().testTag("player-ended-next"))
+            } else if (next != null) PrimaryButton("播放下一${stepWord(snap.item)}", { play.next() }, Modifier.fillMaxWidth().testTag("player-ended-next"))
             else PrimaryButton("返回详情", play.exit, Modifier.fillMaxWidth().testTag("player-ended-exit"), icon = null)
             if (!asking) TextLink(replayLabel(play), play::play, Modifier.align(Alignment.End).padding(top = 6.dp).testTag("player-ended-again"), color = colors.dim)
         }

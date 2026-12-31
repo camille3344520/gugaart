@@ -131,6 +131,8 @@ fun main(args: Array<String>) {
 
     com.gugugaga.core.SystemProxySelector.install()
     val opt = args.mapNotNull { a -> a.removePrefix("--").split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+
+    com.gugaart.ui.servers.ServerImport.openLink(opt["add-server"])
     val dev = System.getProperty("gugaart.dev") == "true"
     if (dev) println("GuguPlayer [perf] args ${args.joinToString(" ")}")
     val dataDir = opt["data-dir"]?.let(::File) ?: defaultDataDir()
@@ -155,6 +157,8 @@ fun main(args: Array<String>) {
     if (System.getProperty("os.name").startsWith("Mac")) {
 
         com.gugaart.desktop.mac.macSystemProperties().forEach { (k, v) -> System.setProperty(k, v) }
+
+        com.gugaart.ui.download.Downloads.host = DesktopDownloadHost(opt["data-dir"]?.let(::File) ?: com.gugaart.desktop.mac.macDataDir(null))
         com.gugaart.desktop.mac.MacSession.start(
             com.gugaart.desktop.mac.MacOptions(
                 dataDir = opt["data-dir"]?.let(::File) ?: com.gugaart.desktop.mac.macDataDir(null),
@@ -180,6 +184,11 @@ fun main(args: Array<String>) {
         )
         return
     }
+
+
+    com.gugaart.tvbox.TvBoxFeature.enabled = DesktopEdition.current.tvbox
+
+    com.gugaart.ui.download.Downloads.host = DesktopDownloadHost(dataDir)
     val probe = opt["probe"]?.takeIf { dev }?.let { ViewportProbe(File(it), opt["engine"], route) }
 
     val drive = opt["perf-drive"]?.takeIf { dev }?.let { com.gugaart.desktop.perf.PerfDrive(com.gugaart.desktop.perf.PerfDrive.parse(it)) }
@@ -215,7 +224,7 @@ fun main(args: Array<String>) {
 
 private fun defaultDataDir(): File {
     val base = System.getenv("APPDATA")?.takeIf { it.isNotBlank() }?.let(::File) ?: File(System.getProperty("user.home"), ".config")
-    return File(base, "GugaArt")
+    return File(base, DesktopEdition.current.dataFolder)
 }
 
 
@@ -230,6 +239,7 @@ internal fun desktopDeps(
     player: PlayerPlatform? = null,
     debug: DebugOptions? = null,
     onQuit: () -> Unit = { kotlin.system.exitProcess(0) },
+    edition: DesktopEdition = DesktopEdition.current,
 ): PlatformDeps {
     val local = FileLocalStore(File(dataDir, "local.json"))
     val secure = DpapiKeyValueStore(File(dataDir, "gugu-secure-store.json"))
@@ -278,15 +288,19 @@ internal fun desktopDeps(
             maxEntries = com.gugugaga.app.data.ImageDiskCache.MAX_ENTRIES,
             maxBytes = com.gugugaga.app.data.ImageDiskCache.MAX_BYTES,
         ),
+
+        fetchImageBytes = if (edition.tvbox) com.gugaart.tvbox.tvboxPicFetcher() else null,
         danmakuComments = CommentBlobStore(
             FileBlobCache(File(dataDir, "cache/danmaku-comments"), maxEntries = Int.MAX_VALUE, maxBytes = com.gugugaga.danmaku.match.COMMENT_CACHE_MAX_BYTES),
         ),
         reducedMotion = { windowsReducedMotion() },
-        productName = "咕咕嘎嘎",
-        updateHost = updater?.let { com.gugaart.ui.update.GithubUpdate.wrap(it) },
+
+        productName = edition.appName,
+
+        updateHost = updater?.let { com.gugaart.ui.update.GithubUpdate.wrap(it, edition.updateAssetKey) },
         updateInstallProblem = updater?.let { u -> { u.readLastResultAndClear() } },
         updateConfig = if (updater == null) com.gugugaga.app.update.UpdateConfig(versionName = BuildInfo.APP_VERSION, versionCode = BuildInfo.VERSION_CODE)
-        else com.gugaart.ui.update.GithubUpdate.config(BuildInfo.APP_VERSION, BuildInfo.VERSION_CODE, "windows-msi"),
+        else com.gugaart.ui.update.GithubUpdate.config(BuildInfo.APP_VERSION, BuildInfo.VERSION_CODE, edition.updateAssetKey),
 
         updateTransport = updater?.let { com.gugaart.ui.update.UpdateCheckTransport(com.gugugaga.core.KtorTransport(com.gugugaga.core.platformHttpClient())) },
     )

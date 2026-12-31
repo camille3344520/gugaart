@@ -149,10 +149,15 @@ internal fun tvboxFacts(ref: TvBoxRef, item: BaseItemDto?, record: TvBoxWatch?, 
     val year = item?.productionYear ?: tvboxYear(detail?.year) ?: named.year
     val no = item?.indexNumber ?: when {
         place != null -> null
-        ref.no != null -> ref.no.takeIf { series || it > 1 }
+        ref.no != null -> com.gugaart.ui.tvbox.tvboxPlainNumber(ref.no).takeIf { series || ref.no > 1 }
         !series -> null
         else -> detail?.lines?.getOrNull(ref.line ?: 0)?.episodes?.getOrNull(ref.episode ?: 0)?.let { tvboxEpisodeNumber(it.name, ref.episode ?: 0) }
-            ?: record?.takeIf { it.item == ref.item.routeId && it.line == (ref.line ?: 0) && it.episode == (ref.episode ?: 0) }?.no
+            ?: record?.takeIf { it.item == ref.item.routeId && it.line == (ref.line ?: 0) && it.episode == (ref.episode ?: 0) }?.no?.let { com.gugaart.ui.tvbox.tvboxPlainNumber(it) }
+    }
+
+    val recorded = record?.let { r ->
+        val n = ref.no
+        r.episodeName?.takeIf { n == null || r.no == n || com.gugaart.ui.tvbox.tvboxPartOf(n) == 0 && r.no?.let { com.gugaart.ui.tvbox.tvboxPlainNumber(it) } != n }
     }
     return TvOpeningFacts(
         title = plainWords(official?.takeIf { it.isNotBlank() } ?: if (live) raw else named.title),
@@ -160,7 +165,7 @@ internal fun tvboxFacts(ref: TvBoxRef, item: BaseItemDto?, record: TvBoxWatch?, 
         episode = no,
         art = Art(),
 
-        episodeName = item?.name ?: record?.episodeName,
+        episodeName = item?.name ?: recorded ?: ref.no?.takeIf { com.gugaart.ui.tvbox.tvboxPartOf(it) > 0 }?.let { com.gugaart.ui.tvbox.tvboxNumberLabel(it) },
     )
 }
 

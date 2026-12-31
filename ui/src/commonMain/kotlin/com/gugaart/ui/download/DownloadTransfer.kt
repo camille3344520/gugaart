@@ -134,6 +134,7 @@ suspend fun runTransfer(
     retries: Int = 3,
     stallMs: Long = 30_000,
     sleep: suspend (Long) -> Unit = { delay(it) },
+    onRestart: () -> Unit = {},
 ): TransferResult {
     var total = knownTotal.coerceAtLeast(0)
     var failures = 0
@@ -143,7 +144,11 @@ suspend fun runTransfer(
         val attempt: Attempt = try {
             val req = request()
             val start = storage.length(part).coerceAtLeast(0)
-            transport.open(req.url, req.headers, start) { r -> attemptBody(r, storage, part, start, total, stallMs, onProgress) { total = it } }
+            transport.open(req.url, req.headers, start) { r ->
+
+                if (start > 0 && decideOpen(r.status, start, r.contentLength, r.contentRange) is Opened.Restart) onRestart()
+                attemptBody(r, storage, part, start, total, stallMs, onProgress) { total = it }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -159,6 +164,42 @@ suspend fun runTransfer(
             }
         }
     }
+}
+
+
+private const val SUBTITLE_MAX_BYTES = 8 * 1024 * 1024
+
+
+suspend fun fetchSubtitle(transport: DownloadTransport, storage: DownloadStorage, url: String, name: String, stallMs: Long = 20_000): Boolean {
+    val part = partNameOf(name)
+    val ok = try {
+        transport.open(url, emptyMap(), 0) { r ->
+            if (r.status !in 200..299) return@open false
+            val sink = storage.open(part, append = false)
+            var written = 0L
+            try {
+                val buf = ByteArray(32 * 1024)
+                while (true) {
+                    val n = withTimeoutOrNull(stallMs) { r.read(buf) } ?: return@open false
+                    if (n < 0) break
+                    if (n == 0) continue
+                    written += n
+                    if (written > SUBTITLE_MAX_BYTES) return@open false
+                    sink.write(buf, 0, n)
+                }
+            } finally {
+                sink.close()
+            }
+            written > 0 && (r.contentLength == null || written >= r.contentLength)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    }
+    if (ok && storage.rename(part, name)) return true
+    storage.delete(part)
+    return false
 }
 
 private suspend fun attemptBody(

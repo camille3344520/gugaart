@@ -78,9 +78,10 @@ private fun Modifier.onArrow(key: Key, go: () -> Boolean): Modifier = onPreviewK
 
 
 @Composable
-private fun TvChannelCell(no: Int, ch: TvLiveChannel, key: String, default: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun TvChannelCell(no: Int, ch: TvLiveChannel, key: String, default: Boolean, modifier: Modifier, onFocused: () -> Unit, onClick: () -> Unit) {
     val colors = Guga.colors
     TvFocusable(onClick, modifier.fillMaxWidth().height(CHANNEL_H).testTag("tvbox-channel"), TvFocusKind.Row, key, default, label = ch.name) { focused ->
+        if (focused) LaunchedEffect(ch.name) { onFocused() }
         val ink = if (focused) colors.onInk else colors.ink
         val sub = if (focused) ink.copy(alpha = 0.7f) else colors.dim
         Row(
@@ -100,9 +101,9 @@ private fun TvChannelCell(no: Int, ch: TvLiveChannel, key: String, default: Bool
 
 
 @Composable
-private fun TvLiveReturn(groups: List<TvLiveGroup>, cur: TvLiveGroup, site: String, shelf: LazyListState, grid: LazyGridState, toGroup: (Int) -> Unit) {
+private fun TvLiveReturn(groups: List<TvLiveGroup>, cur: TvLiveGroup, from: String, site: String, shelf: LazyListState, grid: LazyGridState, toGroup: (Int) -> Unit) {
     val g = LocalGraph.current
-    val last = TvBoxLives.last?.takeIf { it.site == site && it.sub == TvBoxHub.active?.id }
+    val last = TvBoxLives.last?.takeIf { it.site == site && it.sub == from }
     if (!LocalUnderPlayer.current || last == null) return
     val edge = with(LocalDensity.current) { CHANNEL_H.toPx() }
     LaunchedEffect(last.vod, cur) {
@@ -127,23 +128,43 @@ private fun TvLiveReturn(groups: List<TvLiveGroup>, cur: TvLiveGroup, site: Stri
     }
 }
 
+
+@Composable
+private fun TvLiveGuideLine(sub: String, index: Int, channel: String?, numbers: Map<String, Int>) {
+    val colors = Guga.colors
+    val g = rememberTvGuide(sub, index, channel, restMs = 400)
+    Row(
+        Modifier.fillMaxWidth().padding(start = TvSpec.LEFT, end = TvSpec.RIGHT, top = 8.dp).height(64.dp).testTag("tvbox-tv-guide"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(22.dp),
+    ) {
+        if (g == null) return@Row
+        BasicText(numbers[g.channel]?.toString()?.padStart(3, '0').orEmpty(), style = Guga.numeral(24.sp, colors.dim), maxLines = 1)
+        BasicText(g.channel, style = Guga.song(26.sp, FontWeight.Bold, colors.ink), maxLines = 1)
+        if (g.now == null && g.next == null) BasicText("暂无节目单", style = Guga.note(24.sp, colors.faint), maxLines = 1)
+        g.nowLine?.let { BasicText(it, Modifier.weight(1f, fill = false), style = Guga.note(24.sp, colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        g.nextLine?.let { BasicText(it, Modifier.weight(1f, fill = false), style = Guga.note(24.sp, colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
 @Composable
 fun TvBoxTvLive(today: Today) {
     val sub = TvBoxHub.active ?: return
-    val config = TvBoxHub.config(sub.id)
+    val live = rememberTvBoxLivePick(sub)
+    val from = live.from
+    val index = live.index
+    val config = TvBoxHub.config(from)
     val g = LocalGraph.current
     val nav = LocalWideNav.current
-    val subState = TvBoxHub.states[sub.id]
-    var index by rememberSaveable(sub.id) { mutableIntStateOf(0) }
-    var groups by remember(sub.id, index) { mutableStateOf(TvBoxLives.cached(sub.id, index)) }
-    var error by remember(sub.id, index) { mutableStateOf<String?>(null) }
-    var attempt by remember(sub.id, index) { mutableIntStateOf(0) }
-    var group by rememberSaveable(sub.id, index) { mutableIntStateOf(0) }
-    LaunchedEffect(sub.id, index, attempt, config) {
+    val subState = TvBoxHub.states[from]
+    var groups by remember(from, index) { mutableStateOf(TvBoxLives.cached(from, index)) }
+    var error by remember(from, index) { mutableStateOf<String?>(null) }
+    var attempt by remember(from, index) { mutableIntStateOf(0) }
+    var group by rememberSaveable(from, index) { mutableIntStateOf(0) }
+    LaunchedEffect(from, index, attempt, config) {
         if (config == null || groups != null || config.lives.isEmpty()) return@LaunchedEffect
         error = null
         groups = try {
-            withTimeoutOrNull(20_000) { TvBoxLives.load(sub.id, index) } ?: run { error = "直播源无响应"; null }
+            withTimeoutOrNull(20_000) { TvBoxLives.load(from, index) } ?: run { error = "直播源无响应"; null }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -155,26 +176,30 @@ fun TvBoxTvLive(today: Today) {
     val numbers = remember(groups) { groups?.let(TvBoxLives::numbers) }
     Column(Modifier.fillMaxSize().testTag("tvbox-tv-live")) {
         TvPageHeader("直播", "LIVE", today, trailing = numbers?.let { "${it.size} 个频道" })
+
+        val alone = live.choices.isEmpty() || live.choices.size == 1 && from == sub.id
         when {
-            subState is TvBoxState.Failed -> TvStateView("tvbox-tv-live-sub-failed", "摊手", "订阅加载失败", subState.reason, action = "重试", onAction = { TvBoxHub.load(sub.id, force = true) })
-            subState is TvBoxState.Depot -> TvStateView("tvbox-tv-live-depot", "摊手", "多仓订阅", null, action = "返回首页", onAction = { nav.tab = WideTab.Home })
-            config == null -> TvStateView("tvbox-tv-live-loading", "摆稿纸", "正在加载订阅", null, action = "切换订阅", onAction = { com.gugaart.ui.tv.TvServerPanel.show() })
-            config.lives.isEmpty() -> TvStateView("tvbox-tv-live-none", "摊手", "此订阅没有直播源", null, action = "返回首页", onAction = { nav.tab = WideTab.Home })
+            alone && subState is TvBoxState.Failed -> TvStateView("tvbox-tv-live-sub-failed", "摊手", "订阅加载失败", subState.reason, action = "重试", onAction = { TvBoxHub.load(from, force = true) })
+            alone && subState is TvBoxState.Depot -> TvStateView("tvbox-tv-live-depot", "摊手", "多仓订阅", null, action = "返回首页", onAction = { nav.tab = WideTab.Home })
+            config == null && alone -> TvStateView("tvbox-tv-live-loading", "摆稿纸", "正在加载订阅", null, action = "切换订阅", onAction = { com.gugaart.ui.tv.TvServerPanel.show() })
+            live.choices.isEmpty() -> TvStateView("tvbox-tv-live-none", "摊手", "此订阅没有直播源", null, action = "返回首页", onAction = { nav.tab = WideTab.Home })
             else -> {
                 val gs = groups
-                val next = nextLiveSource(index, config.lives.size)
-                fun toNext() { next?.let { index = it } }
+                val next = nextLiveSource(live.at, live.choices.size)
+                fun toNext() { next?.let(live.pick) }
                 val nextWord = NEXT_LIVE_SOURCE.takeIf { next != null }
                 val cur = gs?.let { it.getOrNull(group) ?: it.firstOrNull() }
 
                 val sources = rememberTvLitChip(rememberLazyListState())
-                val shelf = rememberTvLitChip(key(index) { rememberLazyListState() })
-                fun toSource() = config.lives.size > 1 && sources.go(index, "live-src-$index")
+                val shelf = rememberTvLitChip(key(from, index) { rememberLazyListState() })
+                fun toSource() = live.choices.size > 1 && sources.go(live.at, "live-src-${live.at}")
                 fun toGroup() = gs != null && cur != null && gs.indexOf(cur).let { shelf.go(it, "grp-$it") }
-                if (config.lives.size > 1) LazyRow(Modifier.fillMaxWidth().padding(top = 18.dp).onArrow(Key.DirectionDown, ::toGroup), sources.row, contentPadding = PaddingValues(start = TvSpec.LEFT, end = TvSpec.RIGHT), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    itemsIndexed(config.lives) { i, l -> TvChip(l.name, i == index, { index = i }, key = "live-src-$i") }
+                if (live.choices.size > 1) LazyRow(Modifier.fillMaxWidth().padding(top = 18.dp).onArrow(Key.DirectionDown, ::toGroup), sources.row, contentPadding = PaddingValues(start = TvSpec.LEFT, end = TvSpec.RIGHT), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    itemsIndexed(live.choices) { i, l -> TvChip(l.name, i == live.at, { live.pick(i) }, key = "live-src-$i") }
                 }
                 when {
+                    config == null && subState is TvBoxState.Failed -> TvStateView("tvbox-tv-live-sub-failed", "摊手", "订阅加载失败", subState.reason, action = "重试", onAction = { TvBoxHub.load(from, force = true) }, second = nextWord, onSecond = ::toNext)
+                    config == null -> TvStateView("tvbox-tv-live-loading", "摆稿纸", "正在加载订阅", null, action = "返回首页", onAction = { nav.tab = WideTab.Home })
 
                     gs == null && error != null -> TvStateView("tvbox-tv-live-error", "摊手", "直播源加载失败", error, action = "重试", onAction = { attempt++ }, second = nextWord, onSecond = ::toNext)
                     gs == null -> TvStateView("tvbox-tv-live-loading", "摆稿纸", "正在加载频道", null, action = "返回首页", onAction = { nav.tab = WideTab.Home })
@@ -188,9 +213,12 @@ fun TvBoxTvLive(today: Today) {
                             itemsIndexed(gs) { i, x -> TvChip(x.name, x === cur, { group = i }, key = "grp-$i", trailing = x.channels.size.toString()) }
                         }
 
-                        key(index, group) {
+                        var looked by remember(from, index, group) { mutableStateOf<String?>(null) }
+                        if (TvBoxGuide.has(from, index)) TvLiveGuideLine(from, index, looked ?: cur?.channels?.firstOrNull()?.name, numbers.orEmpty())
+
+                        key(from, index, group) {
                             val grid = rememberLazyGridState()
-                            if (cur != null) TvLiveReturn(gs, cur, LIVE_SITE + index, shelf.row, grid) { group = it }
+                            if (cur != null) TvLiveReturn(gs, cur, from, LIVE_SITE + index, shelf.row, grid) { group = it }
                             TvKeepInView(CHANNEL_H) {
                                 LazyVerticalGrid(
                                     GridCells.Fixed(COLUMNS), Modifier.fillMaxSize().padding(top = 6.dp).fadeEnds(grid, Guga.colors.paper).testTag("tvbox-tv-channels"), grid,
@@ -199,8 +227,9 @@ fun TvBoxTvLive(today: Today) {
                                     horizontalArrangement = Arrangement.spacedBy(28.dp),
                                 ) {
                                     itemsIndexed(cur?.channels.orEmpty()) { i, ch ->
-                                        TvChannelCell(numbers?.get(ch.name) ?: (i + 1), ch, "ch-$i", i == 0, if (i < COLUMNS) Modifier.onArrow(Key.DirectionUp, ::toGroup) else Modifier) {
-                                            val ref = TvBoxRef(sub.id, LIVE_SITE + index, ch.name, line = 0, episode = 0)
+                                        TvChannelCell(numbers?.get(ch.name) ?: (i + 1), ch, "ch-$i", i == 0, if (i < COLUMNS) Modifier.onArrow(Key.DirectionUp, ::toGroup) else Modifier, { looked = ch.name }) {
+                                            val ref = TvBoxRef(from, LIVE_SITE + index, ch.name, line = 0, episode = 0)
+
 
                                             TvBoxLives.opened(ref.item)
                                             g.nav.navigate(Route.Play(ref.routeId))

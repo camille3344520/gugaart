@@ -1,5 +1,10 @@
 package com.gugaart.ui.tvbox
 
+import com.gugaart.ui.lock.listedSubs
+import com.gugaart.ui.screens.settings.rememberGugaStore
+import com.gugaart.ui.data.Privacy
+import com.gugaart.ui.lock.PrivateCopy
+import com.gugaart.ui.lock.PrivateSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -138,7 +143,7 @@ class TvBoxTvSubsState {
 
 
     fun close() {
-        val at = TvBoxHub.subs.indexOfFirst { it.id == manage.id }
+        val at = TvBoxHub.subs.listedSubs().indexOfFirst { it.id == manage.id }
         returnTo = if (at >= 0) subKey(at) else null
         phone = false
         manage.close()
@@ -154,7 +159,7 @@ class TvBoxTvSubsState {
 
 
 internal fun tvboxManageKeys(sub: TvBoxSub, m: TvBoxSubManage): List<String> = when (m.step) {
-    TvBoxManageStep.Menu -> listOfNotNull(MNG + "rename", MNG + "reload", if (sub.pick != null) MNG + "depot" else null, MNG + "remove")
+    TvBoxManageStep.Menu -> listOfNotNull(MNG + "rename", MNG + "reload", if (sub.pick != null) MNG + "depot" else null, MNG + "private", MNG + "remove")
     TvBoxManageStep.Rename -> listOf(NAME_KEY, MNG + "save", CANCEL_KEY)
     TvBoxManageStep.Depot -> m.depots.orEmpty().indices.map { MNG + "depot-$it" } + CANCEL_KEY
     TvBoxManageStep.Remove -> listOf(CANCEL_KEY, MNG + "remove-ok")
@@ -173,7 +178,7 @@ internal fun tvboxFocusAfterRemoval(index: Int, left: Int): String = if (left <=
 
 
 internal fun tvboxSubKeys(subs: List<TvBoxSub>, state: TvBoxTvSubsState): List<String> = buildList {
-    for ((i, s) in subs.withIndex()) {
+    for ((i, s) in subs.listedSubs().withIndex()) {
         add(subKey(i))
         if (s.id == state.manage.id) addAll(tvboxManageKeys(s, state.manage))
     }
@@ -254,7 +259,7 @@ fun TvBoxTvSubs(state: TvBoxTvSubsState, editing: String?, onEdit: (String?) -> 
     Column(Modifier.fillMaxWidth().testTag("tvbox-tv-subs")) {
         val none = TvBoxHub.subs.isEmpty()
         if (!none) TvSecHead("TVBox 订阅", "TVBOX", Modifier.padding(bottom = TvDetailSpec.SIDE_HEAD_AIR), small = true)
-        for ((i, s) in TvBoxHub.subs.withIndex()) {
+        for ((i, s) in TvBoxHub.subs.listedSubs().withIndex()) {
             val using = s.id == TvBoxHub.activeId
             TvLineRow(
                 subKey(i), Rules.episodeNo(i + 1), s.name, tvboxSubNote(s), spotNote = using,
@@ -268,7 +273,7 @@ fun TvBoxTvSubs(state: TvBoxTvSubsState, editing: String?, onEdit: (String?) -> 
                 onEnter()
             }
             if (manage.id == s.id) TvBoxManageBlock(s, state, editing, onEdit, emby = session != null) {
-                val left = TvBoxHub.subs.size - 1
+                val left = TvBoxHub.subs.listedSubs().size - 1
                 state.reset()
                 state.returnTo = tvboxFocusAfterRemoval(i, left)
                 removeTvBox(s.id, g.nav, wide)
@@ -346,6 +351,11 @@ private fun TvBoxManageBlock(sub: TvBoxSub, state: TvBoxTvSubsState, editing: St
                 if (sub.pick != null) {
                     val note = m.depotNote()
                     row(MNG + "depot", GuguIcon.Layers, TvBoxManageCopy.DEPOT, note = note, failed = m.depotFailed(note)) { m.askDepots() }
+                }
+                val prefs by rememberGugaStore().prefs.collectAsState()
+                row(MNG + "private", GuguIcon.Lock, if (Privacy.privateSub(sub.id)) PrivateCopy.SHOW else PrivateCopy.HIDE) {
+                    close()
+                    PrivateSource.toggle(Privacy.privateSub(sub.id), prefs.appLock) { Privacy.setSub(sub.id, it) }
                 }
                 row(MNG + "remove", GuguIcon.Trash, TvBoxManageCopy.REMOVE, danger = true) { m.go(TvBoxManageStep.Remove) }
             }

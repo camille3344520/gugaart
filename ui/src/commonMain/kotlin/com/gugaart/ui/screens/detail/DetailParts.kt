@@ -84,12 +84,13 @@ fun TitleBlock(title: Title, kicker: List<String>, ratingNote: String?, modifier
                     if (ratingNote != null) for ((i, part) in (if (Guga.largeText) ratingNote.split(" · ") else listOf(ratingNote)).withIndex()) {
                         BasicText(part, if (i == 0) Modifier.testTag("rating-note") else Modifier, style = Guga.song(type.fine * 1.15f, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    title.critic?.let { BasicText("影评人 $it", Modifier.testTag("critic"), style = Guga.song(type.fine * 1.15f, color = colors.dim), maxLines = 1) }
                 }
             } else {
                 TitleLogo(title.name, title.art.logo, width = 364.dp, height = 84.dp, alignX = 0f, textOnly = textOnly)
                 if (ratingNote != null) {
                     Spacer(Modifier.weight(1f))
-                    BasicText(ratingNote, style = Guga.song(type.fine * 1.15f, color = colors.dim), maxLines = 1)
+                    BasicText(listOfNotNull(ratingNote, title.critic?.let { "影评人 $it" }).joinToString(" · "), style = Guga.song(type.fine * 1.15f, color = colors.dim), maxLines = 1)
                 }
             }
         }

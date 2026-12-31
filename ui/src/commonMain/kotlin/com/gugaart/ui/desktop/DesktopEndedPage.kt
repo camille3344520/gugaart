@@ -146,7 +146,7 @@ internal fun DesktopEndedPage(play: PlaySession, snap: PlayerSnapshot, art: Art)
                             play.controller.answerStillWatching(false)
                             leave()
                         }, icon = null, small = true, line = true, tag = "still-watching-no")
-                    } else DButton("播放下一集", { play.controller.playNext() }, small = true, tag = "player-ended-next")
+                    } else DButton("播放下一${com.gugaart.ui.player.stepWord(snap.item)}", { play.next() }, small = true, tag = "player-ended-next")
                 }
                 else if (more.isNotEmpty()) EndedSimilar(more.take(DesktopEndedSpec.SIMILAR)) { t -> leaveTo { g.openSimilar(t) } }
             }

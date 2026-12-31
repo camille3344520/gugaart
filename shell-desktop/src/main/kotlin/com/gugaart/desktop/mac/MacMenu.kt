@@ -139,7 +139,7 @@ object MacMenuModel {
             MacMenu(
                 "帮助",
                 listOf(
-                    MacMenuItem("咕咕嘎嘎帮助", action = "help"),
+                    MacMenuItem("gugaart 帮助", action = "help"),
                     MacMenuItem("快捷键", action = "shortcuts"),
                     MacMenuItem("检查更新…", action = "check-update"),
                     MacMenuItem("开源许可", action = "licenses"),

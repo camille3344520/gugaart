@@ -1,5 +1,6 @@
 package com.gugaart.ui.launch
 
+import com.gugaart.ui.data.Privacy
 import androidx.compose.runtime.Immutable
 import com.gugaart.ui.data.Title
 import com.gugaart.ui.download.DOWNLOADS_TAB
@@ -50,9 +51,12 @@ object ContinueNote {
 
     private var dropped = false
 
+
+    private fun hidden(account: String) = Privacy.privateServer(account.substringBefore('|'))
+
     fun homeLoaded(account: String, resume: List<Title>) {
         this.account = account
-        list = resume.map { ContinueItem(account, it.id, it.displayName) }
+        list = if (hidden(account)) emptyList() else resume.map { ContinueItem(account, it.id, it.displayName) }
         dropped = false
     }
 
@@ -66,6 +70,10 @@ object ContinueNote {
         if (item.account != account) {
             account = item.account
             list = null
+        }
+        if (hidden(item.account)) {
+            list = emptyList()
+            return
         }
         val rest = list?.filter { it.itemId != item.itemId }
         when {
@@ -115,7 +123,9 @@ object AppShortcuts {
 
     fun plan(account: String?, subscription: String?, newest: Newest, downloads: Boolean, locked: Boolean): ShortcutPlan {
         val signedIn = account != null || subscription != null
-        val item = newest.item?.takeIf { signedIn }
+
+        val private = if (subscription != null) Privacy.privateSub(subscription) else account != null && Privacy.privateServer(account.substringBefore('|'))
+        val item = newest.item?.takeIf { signedIn && !private }
         val entries = listOfNotNull(
             item?.let {
                 ShortcutEntry(CONTINUE, "继续观看", if (locked || it.name.isBlank()) "继续观看" else "继续观看 · ${shortName(it.name)}", if (subscription != null) TVBOX + subscription else it.key)
@@ -124,7 +134,7 @@ object AppShortcuts {
             ShortcutEntry(DOWNLOADS, "下载", "下载").takeIf { account != null && downloads },
         )
 
-        return ShortcutPlan(entries, keepContinue = signedIn && !newest.known && !locked, owner = if (subscription != null) TVBOX + subscription else account)
+        return ShortcutPlan(entries, keepContinue = signedIn && !newest.known && !locked && !private, owner = if (subscription != null) TVBOX + subscription else account)
     }
 
 

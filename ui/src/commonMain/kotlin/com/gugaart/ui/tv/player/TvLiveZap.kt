@@ -67,6 +67,15 @@ class TvLiveZap internal constructor(internal val now: () -> TvBoxLives.Place?) 
     private var held: Key? = null
 
 
+    fun back() {
+        val p = TvBoxLives.previousPlace() ?: return
+        clearDigits()
+        hello = false
+        atOnce = true
+        to = p
+    }
+
+
     fun digit(key: Key, down: Boolean): Boolean {
         val d = DIGITS[key] ?: return false
         val again = held == key
@@ -98,6 +107,8 @@ class TvLiveZap internal constructor(internal val now: () -> TvBoxLives.Place?) 
             key == Key.ChannelUp -> to = TvBoxLives.step(from, 1)
             key == Key.ChannelDown -> to = TvBoxLives.step(from, -1)
             !free -> return false
+
+            (key == Key.DirectionLeft || key == Key.DirectionRight) && TvBoxLives.isFilm(from.ref.routeId) -> return false
             key == Key.DirectionDown -> to = TvBoxLives.step(from, 1)
             key == Key.DirectionUp -> to = TvBoxLives.step(from, -1)
             key == Key.DirectionRight -> to = TvBoxLives.otherLine(from, 1)
@@ -169,9 +180,9 @@ internal fun rememberLiveZap(itemId: String, ended: Boolean, started: Boolean, o
         zap.to = null
     }
     LaunchedEffect(zap, ended) {
-        if (!ended) return@LaunchedEffect
+        if (!ended || TvBoxLives.isFilm(itemId)) return@LaunchedEffect
         val here = zap.now() ?: return@LaunchedEffect
-        if (TvBoxLives.cut(here.ref.item.routeId) >= CUTS) return@LaunchedEffect
+        if (!TvBoxLives.retryAfterCut(here.ref.item.routeId)) return@LaunchedEffect
         val route = g.nav.route
         delay(1_000)
 
@@ -183,8 +194,6 @@ internal fun rememberLiveZap(itemId: String, ended: Boolean, started: Boolean, o
     }
     return zap
 }
-
-private const val CUTS = 4
 
 private object TvLiveBannerSpec {
 
@@ -224,6 +233,7 @@ internal fun TvLiveBanner(zap: TvLiveZap, bare: Boolean, left: Dp, top: Dp, modi
                         listOfNotNull(p?.group?.ifBlank { null }, p?.takeIf { it.lines > 1 }?.let { "线路 ${it.line + 1} / ${it.lines}" }).joinToString(" · "),
                         Modifier.padding(top = 4.dp), style = Guga.song(24.sp, color = colors.dim), maxLines = 1,
                     )
+                    p?.let { com.gugaart.ui.tvbox.TvBoxGuideText(it, Guga.song(24.sp, color = colors.dim), Modifier.widthIn(max = TvLiveBannerSpec.NAME_W).padding(top = 4.dp)) }
                 }
 
                 if (p == null && !zap.onlyZeros) BasicText("无此频道", style = Guga.song(38.sp, FontWeight.Black, colors.dim), maxLines = 1)

@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gugaart.ui.components.RadioMark
+import com.gugaart.ui.desktop.deskFocusRing
 import com.gugaart.ui.screens.detail.specLine
 import com.gugaart.ui.theme.Guga
 import com.gugaart.ui.theme.GugaColors
@@ -118,7 +119,7 @@ private fun LineBack(title: String, onBack: () -> Unit) {
     val k = Guga.player.k
     val press = rememberPressState()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp * k).pressGraphics(press).pressable(press, label = "返回线路", onClick = onBack).testTag("panel-line-back"),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp * k).pressGraphics(press).deskFocusRing(press).pressable(press, label = "返回线路", onClick = onBack).testTag("panel-line-back"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(GuguIcon.ChevronLeft, colors.spot, 12.dp * k)
@@ -146,7 +147,7 @@ private fun LineOption(r: TvBoxLineRow, onClick: () -> Unit) {
     val opens = r.kind == TvBoxLineKind.All || r.kind == TvBoxLineKind.Shares || r.kind == TvBoxLineKind.Share
     val note = r.note.removeSuffix("›").trim()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp * k).pressGraphics(press)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp * k).pressGraphics(press).deskFocusRing(press)
             .pressable(press, enabled = !r.missing, label = (listOf(r.name) + r.vias + note).filter { it.isNotEmpty() }.joinToString("，"), onClick = onClick)
             .testTag(if (r.selected) "panel-line-on" else "panel-line-row")
             .drawBehind { drawLine(colors.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }

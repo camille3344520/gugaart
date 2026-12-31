@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -20,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import com.gugaart.ui.components.TextLink
 import com.gugaart.ui.components.Rule
 import com.gugaart.ui.components.SearchIdleView
 import com.gugaart.ui.components.SectionHeader
@@ -60,12 +64,14 @@ fun SearchCloud(words: List<CloudWord>, onPick: (String) -> Unit, sizes: Triple<
 
 
 @Composable
-fun PhoneSearchIdle(recents: List<RecentSearch>, cloud: List<CloudWord>, onPick: (String) -> Unit, onClear: () -> Unit) {
+fun PhoneSearchIdle(recents: List<RecentSearch>, cloud: List<CloudWord>, onPick: (String) -> Unit, onClear: () -> Unit, onRemove: (String) -> Unit = {}) {
     val colors = Guga.colors
     val type = Guga.type
     val dimens = Guga.dimens
     val now = remember { SearchMemory.nowMs() }
     val offset = remember(now) { SearchMemory.offsetMs(now) }
+
+    var armed by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().testTag("search-idle")) {
         SearchIdleView(seed = 1)
         if (recents.isNotEmpty()) {
@@ -73,12 +79,13 @@ fun PhoneSearchIdle(recents: List<RecentSearch>, cloud: List<CloudWord>, onPick:
             for ((i, r) in recents.take(6).withIndex()) {
                 val press = rememberPressState()
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp).pressGraphics(press).pressable(press, label = r.term) { onPick(r.term) }.padding(vertical = 10.dp).testTag("search-recent-$i"),
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).pressGraphics(press).pressable(press, label = r.term, onLongClick = { armed = r.term }) { if (armed == r.term) armed = null else onPick(r.term) }.padding(vertical = 10.dp).testTag("search-recent-$i"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BasicText("${i + 1}", Modifier.width(34.dp), style = Guga.numeral(type.row, colors.spot), maxLines = 1)
                     BasicText(r.term, Modifier.weight(1f).padding(end = 12.dp), style = Guga.song(type.row, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    BasicText(SearchMemory.whenLabel(r.at, now, offset), style = Guga.note(type.caption, colors.faint), maxLines = 1)
+                    if (armed == r.term) TextLink("删除", { armed = null; onRemove(r.term) }, Modifier.testTag("search-recent-remove"), color = colors.spot)
+                    else BasicText(SearchMemory.whenLabel(r.at, now, offset), style = Guga.note(type.caption, colors.faint), maxLines = 1)
                 }
                 Rule()
             }

@@ -42,7 +42,7 @@ object OpenSourceLicenses {
 
     fun footer(p: LicensePlatform): String? = when (p) {
         LicensePlatform.Windows -> "完整声明见安装目录下的 app/resources/NOTICE.md。"
-        LicensePlatform.MacOS -> "完整声明（含将静态库链接为 libmpv.dylib 的命令）见 咕咕嘎嘎.app/Contents/app/resources/NOTICE.md。"
+        LicensePlatform.MacOS -> "完整声明（含将静态库链接为 libmpv.dylib 的命令）见 gugaart.app/Contents/app/resources/NOTICE.md。"
         else -> null
     }
 
@@ -51,7 +51,7 @@ object OpenSourceLicenses {
 
 
     fun groups(p: LicensePlatform, iosPlayer: Boolean = false, tvbox: Boolean = false): List<LicenseGroup> = listOfNotNull(
-        LicenseGroup("本应用", "THIS APP", listOf(LicenseEntry("咕咕嘎嘎", "GPL-3.0", "完整源码 · $APP_SOURCE"))),
+        LicenseGroup("本应用", "THIS APP", listOf(LicenseEntry("gugaart", "GPL-3.0", "完整源码 · $APP_SOURCE"))),
         engine(p, iosPlayer),
         LicenseGroup("运行库与组件", "RUNTIME", runtime(p, tvbox)),
     )

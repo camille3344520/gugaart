@@ -1,5 +1,6 @@
 package com.gugaart.ui.desktop
 
+import com.gugaart.ui.servers.readServerText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -418,6 +419,10 @@ private fun DeskAddServer(model: LoginModel, flow: LoginFlow) {
         style = Guga.song(rsp(1.25f), color = if (model.addError != null) colors.seal else if (found != null) colors.ink else colors.dim, lineHeight = rsp(2.1f)),
         maxLines = 3,
     )
+    model.importNote?.let { BasicText(it, Modifier.padding(top = Guga.rem(0.9f)).testTag("desktop-login-import-note"), style = Guga.song(rsp(1.25f), color = colors.dim), maxLines = 2) }
+    @Suppress("DEPRECATION")
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    DeskButton("从文本识别", { model.applyDraft(readServerText(clipboard.getText()?.text.orEmpty())) }, Modifier.padding(top = Guga.rem(1.2f)).testTag("desktop-login-import"), icon = null, small = true, outline = true)
     DeskOption("协议", "自动：根据地址选择，失败时尝试另一种") {
         Segments(SCHEMES, model.scheme, {
             model.scheme = it
@@ -537,6 +542,14 @@ private fun DeskSignIn(model: LoginModel) {
     Row(Modifier.padding(top = Guga.rem(3.2f)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.6f))) {
         DeskButton(if (model.busy) "登录中…" else "登录", model::signIn, Modifier.testTag("desktop-login-submit"), icon = null, note = "Enter")
         DeskLink("切换服务器", model::openList)
+    }
+    if (model.quickAvailable) {
+        val code = model.quickCode
+        if (code == null) Box(Modifier.padding(top = Guga.rem(2f)).testTag("desktop-login-quick")) { DeskLink("快速连接（无需输入密码）", model::startQuick) }
+        else {
+            com.gugaart.ui.screens.login.QuickCodeView(code, rsp(4f), rsp(1.25f), Modifier.padding(top = Guga.rem(2f)))
+            Box(Modifier.padding(top = Guga.rem(1f))) { DeskLink("取消快速连接", model::stopQuick) }
+        }
     }
 }
 

@@ -16,7 +16,7 @@ private val EXT = Regex("""\.(mp4|mkv|mp3|ts|avi|mov|flv|m2ts|webm|rmvb|wmv|mpg|
 
 private val NOISE = Regex(
     """(?i)(2160p|1080p|720p|480p|360p|4k|8k|uhd|fhd|hdr10\+?|hdr|h[ .]?26[456]|x[ .]?26[456]|hevc|avc|""" +
-        """ddp?5\.1|dd5\.1|truehd|atmos|dts-?hd|dts|eac3|ac3|aac|flac|7\.1|5\.1|2\.0|""" +
+        """ddp?5\.1|dd5\.1|truehd|atmos|dts-?hd|dts|eac3|ac3|aac|flac|(?<![0-9])(?:7\.1|5\.1|2\.0)(?![0-9])|""" +
         """web-?dl|webrip|bluray|blu-?ray|remux|bdrip|hdrip|dvdrip|hdtv|complete|internal|repack|proper)"""
 )
 
@@ -36,6 +36,12 @@ private val MARK_SXE = Regex("""(?i)S\d{1,2}\s*E\s*(\d{1,4})""")
 private val MARK_E = Regex("""(?i)(?:(?<![a-z])EP?\s*\.?\s*|EP)(\d{1,4})""")
 private val MARK_DI = Regex("""第\s*(\d{1,4})\s*[集话話期]""")
 private val MARK_JI = Regex("""(\d{1,4})\s*[集话話期]""")
+
+
+private val DATED = Regex("""(?<![0-9])(?:19|20)[0-9]{2}\s*[-./年]\s*(0[1-9]|1[0-2])\s*[-./月]\s*(0[1-9]|[12][0-9]|3[01])(?![0-9A-Za-z])\s*日?(\s*期)?""")
+
+
+private fun MatchResult.monthDay(): Int = groupValues[1].toInt() * 100 + groupValues[2].toInt()
 private val TITLE_TAGS = Regex("""(?i)(4k|8k|2160p|1080p|720p|480p|uhd|fhd|hdr10\+?|hdr|bd|hd|国语|粤语|中字|双语|多语|无删减|未删减|导演剪辑版|剪辑版|真彩|杜比|杜比视界|高码|纯净)""")
 private val TITLE_STATUS = Regex("""更新至\s*\d+\s*集|全\s*\d+\s*集|已完结|完结(?!季|篇|章)|更新中|更至\d+集""")
 private val SEASON_WORD = Regex("""第\s*$SEASON_NUM\s*[季部]""")
@@ -77,13 +83,62 @@ private fun seasonNumOf(token: String): Int? {
 
 
 
-internal fun tvboxEpisodeNumber(name: String, index: Int): Int {
+
+internal fun tvboxEpisodeNumber(name: String, index: Int): Int = numberWritten(name) ?: (index + 1)
+
+
+private fun numberWritten(name: String): Int? {
     tvboxEpisodeMarked(name)?.let { return it }
 
-    val s = episodeText(name).replace(NOISE, " ").replace(YEAR, " ")
-    BARE_NUM.find(s)?.let { return it.groupValues[1].toInt() }
-    return index + 1
+    val text = episodeText(name)
+
+    DATED.find(text)?.let { return it.monthDay() }
+    val s = text.replace(NOISE, " ").replace(YEAR, " ")
+    return BARE_NUM.find(s)?.let { it.groupValues[1].toInt() }
 }
+
+
+
+
+
+
+internal const val TVBOX_PART = 1_000_000
+
+internal fun tvboxPlainNumber(number: Int): Int = number % TVBOX_PART
+
+internal fun tvboxPartOf(number: Int): Int = number / TVBOX_PART
+
+
+internal fun tvboxOrder(number: Int): Int = tvboxPlainNumber(number) * 3 + tvboxPartOf(number)
+
+private const val PART_WORDS = "上中下"
+
+
+internal fun tvboxNumberLabel(number: Int, unit: String = "集", part: Int? = tvboxPartOf(number).takeIf { it > 0 }): String =
+    "第 ${tvboxPlainNumber(number)} $unit" + part?.let { " ${PART_WORDS[it]}" }.orEmpty()
+
+
+private const val PART_MARK = """[\s\-–—_.·:：|、,，）)\]】]*[（(\[【]?\s*([上中下])(?:半?[集部篇]|半场|半)?(?![\p{L}\p{N}])"""
+
+
+private val PART_AFTER_NUMBER = Regex("""(\d+)\s*[集话話期回]?""" + PART_MARK)
+
+
+private val PART_AFTER_DATE = Regex("""(?:19|20)\d{2}\s*[-./年]\s*(?:0?[1-9]|1[0-2])\s*[-./月]\s*(?:0?[1-9]|[12]\d|3[01])(?!\d)\s*日?\s*期?""" + PART_MARK)
+
+
+internal fun tvboxPartWritten(name: String, number: Int): Int? {
+    val s = name.replace(EXT, "")
+
+    val m = PART_AFTER_DATE.find(s) ?: PART_AFTER_NUMBER.findAll(s).firstOrNull { it.groupValues[1].takeLast(4).toInt() == number } ?: return null
+    return PART_WORDS.indexOf(m.groupValues.last())
+}
+
+
+internal fun tvboxWithPart(number: Int, name: String): Int = number + (tvboxPartWritten(name, number) ?: 0) * TVBOX_PART
+
+
+internal fun tvboxEpisodeKey(name: String, index: Int): Int = numberWritten(name)?.let { tvboxWithPart(it, name) } ?: (index + 1)
 
 
 private fun episodeText(name: String): String =
@@ -98,6 +153,8 @@ internal fun tvboxEpisodeMarked(name: String): Int? {
     MARK_SXE.find(s)?.let { return it.groupValues[1].toInt() }
     MARK_E.find(s)?.let { return it.groupValues[1].toInt() }
     MARK_DI.find(s)?.let { return it.groupValues[1].toInt() }
+
+    DATED.find(s)?.takeIf { it.groupValues[3].isNotEmpty() }?.let { return it.monthDay() }
     MARK_JI.find(s)?.let { return it.groupValues[1].toInt() }
     return releaseNumber(name)
 }

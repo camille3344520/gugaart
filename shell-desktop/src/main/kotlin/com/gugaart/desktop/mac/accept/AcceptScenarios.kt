@@ -765,7 +765,7 @@ internal object AcceptScenarios {
         val img = fullShot?.let(d::image)
         val sd = if (img != null && full.second != null) Pixels.lumaStdDev(img, full.second!!.scaled(d.shotScale(img))) else null
         c.expect(
-            "in-window", "画面在咕咕嘎嘎的窗口里：视频层在窗口层树里、和画面那一格差 ≤ 2 pt，没有第二扇窗（P01 / P03）",
+            "in-window", "画面在 gugaart 的窗口里：视频层在窗口层树里、和画面那一格差 ≤ 2 pt，没有第二扇窗（P01 / P03）",
             full.first && ns.size == 1,
             values = mapOf("视频层（点）" to full.second?.short(), "画面格（点）" to full.third?.short(), "窗口内容" to full.fourth?.short(), "可见窗口" to ns.joinToString(" "), "画面亮度标准差" to sd?.let { "%.1f".format(it) }),
             shots = listOf(fullShot),
@@ -1249,9 +1249,9 @@ internal object AcceptScenarios {
 
 
         val ours = listOf("文件", "编辑", "显示", "服务器", "播放", "窗口", "帮助")
-        val orderOk = ours.all { it in titles } && titles.count { it == "咕咕嘎嘎" } <= 1 &&
+        val orderOk = ours.all { it in titles } && titles.count { it == "gugaart" } <= 1 &&
             ours.map { titles.indexOf(it) } == ours.map { titles.indexOf(it) }.sorted() && titles.indexOf("文件") == 1
-        c.expect("menu-seven", "菜单栏 = 系统应用菜单 + 我们的七个、没有重复的「咕咕嘎嘎」、顺序对（X11）", orderOk, values = mapOf("菜单" to titles.joinToString(" ")))
+        c.expect("menu-seven", "菜单栏 = 系统应用菜单 + 我们的七个、没有重复的「gugaart」、顺序对（X11）", orderOk, values = mapOf("菜单" to titles.joinToString(" ")))
 
         val appItems = titles.firstOrNull()?.let { d.submenuItems(it) }.orEmpty().filter { it.first.isNotBlank() }
         val aboutOn = appItems.any { (it.first.startsWith("关于") || it.first.startsWith("About")) && it.second }

@@ -32,7 +32,7 @@ suspend fun tvboxDanmakuMatchInput(client: PlayerClient, itemId: String): Danmak
     val d = TvBoxDetails.get(ref) ?: return toDanmakuMatchInput(item)
 
     val known = TvBoxIdentities.of(ref)
-    if (ref.no != null) return tvboxDanmakuInput(item, d, 0, known = known, regular = TvBoxWorks.listAsync(ref.item).episodes.size.takeIf { it > 0 })
+    if (ref.no != null) return tvboxDanmakuInput(item, d, 0, known = known, regular = TvBoxWorks.listAsync(ref.item).episodes.distinctBy { tvboxPlainNumber(it.number) }.size.takeIf { it > 0 })
     val line = (ref.line ?: 0).coerceIn(0, (d.lines.size - 1).coerceAtLeast(0))
     return tvboxDanmakuInput(item, d, line, known = known)
 }

@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
 
 
 enum class SubOutline(val id: String, val label: String, val factor: Double) {
-    None("none", "无", 0.0), Thin("thin", "细", 0.5), Normal("normal", "标准", 1.0), Thick("thick", "粗", 2.0);
+    None("none", "无", 0.0), Hair("hair", "极细", 0.25), Thin("thin", "细", 0.5), Normal("normal", "标准", 1.0), Thick("thick", "粗", 2.0);
 
     companion object {
         fun of(id: String?): SubOutline = entries.firstOrNull { it.id == id } ?: Normal
@@ -62,7 +62,15 @@ data class SubStylePrefs(
     val overrideAss: Boolean = false,
 
     val hdrDim: Int = SUB_HDR_DEFAULT,
+
+    val marginY: Double? = null,
 ) {
+
+    val effectiveMarginY: Double? get() = marginY ?: position.marginY
+
+
+    fun engineMargin(mpv: Boolean): Double? = marginY?.let { if (mpv) it / scale else it } ?: position.marginY
+
     val isDefault: Boolean get() = this == SubStylePrefs()
 
 
@@ -75,11 +83,33 @@ data class SubStylePrefs(
         put("scale", scale)
         put("bold", bold)
         put("font", font)
-        put("outline", outline.id)
+
+        put("outline", if (outline == SubOutline.Hair) SubOutline.Thin.id else outline.id)
         put("shadow", shadow)
         put("position", position.id)
         put("overrideAss", overrideAss)
-        put("hdrDim", hdrDim)
+        put("hdrDim", if (hdrDim == SUB_HDR_LOWEST) SUB_HDR_OLD_LOWEST else hdrDim)
+    }
+
+
+    fun fine(): JsonObject? = buildJsonObject {
+        marginY?.let { put("marginY", it); put("at", position.id) }
+        if (outline == SubOutline.Hair) put("outline", outline.id)
+        if (hdrDim == SUB_HDR_LOWEST) put("hdrDim", hdrDim)
+    }.takeIf { it.isNotEmpty() }
+
+
+    fun withFine(o: JsonObject?): SubStylePrefs {
+        if (o == null) return this
+        val m = (o["marginY"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull?.takeIf { it in 0.0..SUB_MARGIN_MAX }
+        val at = (o["at"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val hair = (o["outline"] as? JsonPrimitive)?.content == SubOutline.Hair.id && outline == SubOutline.Thin
+        val lowest = (o["hdrDim"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull == SUB_HDR_LOWEST && hdrDim == SUB_HDR_OLD_LOWEST
+        return copy(
+            marginY = m?.takeIf { at == position.id },
+            outline = if (hair) SubOutline.Hair else outline,
+            hdrDim = if (lowest) SUB_HDR_LOWEST else hdrDim,
+        )
     }
 
 
@@ -94,7 +124,7 @@ data class SubStylePrefs(
         fontsDir = font?.dir,
         outline = outline.factor,
         shadow = shadow,
-        marginY = position.marginY,
+        marginY = effectiveMarginY,
         overrideAss = overrideAss,
         brightness = if (hdr) hdrDim / 100.0 else 1.0,
     )
@@ -121,7 +151,13 @@ data class SubStylePrefs(
 }
 
 
-val SUB_HDR_LEVELS: List<Int> = listOf(100, 85, 70, 55)
+val SUB_HDR_LEVELS: List<Int> = listOf(100, 85, 70, 55, 40)
+private const val SUB_HDR_LOWEST = 40
+private const val SUB_HDR_OLD_LOWEST = 55
+
+
+const val SUB_MARGIN_MAX = 0.40
+const val SUB_MARGIN_STEP = 0.01
 const val SUB_HDR_DEFAULT = 85
 
 

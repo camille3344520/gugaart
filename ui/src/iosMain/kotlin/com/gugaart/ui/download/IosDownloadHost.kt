@@ -49,7 +49,7 @@ internal const val CONTINUED_TASK_ID = "com.gugugaga.art.download"
 
 internal fun continuedBatch(rows: List<DownloadRow>): List<String> {
     val r = rows.firstOrNull { it.running } ?: return emptyList()
-    return rows.filter { it.entry.status == DlStatus.Queued && it.entry.serverId == r.entry.serverId && it.entry.userId == r.entry.userId }.map { it.key }
+    return rows.filter { it.entry.status == DlStatus.Queued && !it.entry.paused && it.entry.serverId == r.entry.serverId && it.entry.userId == r.entry.userId }.map { it.key }
 }
 
 
@@ -157,7 +157,7 @@ class IosDownloadHost(dir: String) : DownloadHost {
         if (UIApplication.sharedApplication.applicationState != UIApplicationState.UIApplicationStateActive) return
         val scheduler = BGTaskScheduler.sharedScheduler
         val rows = Downloads.rows.value
-        val (title, subtitle) = notificationText(rows) ?: rows.firstOrNull { it.entry.status == DlStatus.Queued }?.let { it.entry.shownName to "排队中" } ?: return
+        val (title, subtitle) = notificationText(rows) ?: rows.firstOrNull { it.entry.status == DlStatus.Queued && !it.entry.paused }?.let { it.entry.shownName to "排队中" } ?: return
         val request = BGContinuedProcessingTaskRequest(CONTINUED_TASK_ID, title, subtitle)
 
         request.strategy = BGContinuedProcessingTaskRequestSubmissionStrategy.BGContinuedProcessingTaskRequestSubmissionStrategyFail

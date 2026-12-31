@@ -56,7 +56,7 @@ object RemotePlay {
     internal fun take(homeItemId: String): RemoteHandoff? = pending?.takeIf { it.homeItemId == homeItemId }.also { if (it != null) pending = null }
 
 
-    internal fun playerClientOf(c: EmbyClient): PlayerClient = SubtitleAwareClient(JellyfinPlayerClient(EmbyPlayerClient(c), c))
+    internal fun playerClientOf(c: EmbyClient, serverId: String): PlayerClient = SubtitleAwareClient(HandMarksClient(JellyfinPlayerClient(EmbyPlayerClient(c), c), serverId))
 
 
 
@@ -71,7 +71,7 @@ object RemotePlay {
                 play.post(Notice(NoticeTone.Warning, "切换到「${s.serverName}」失败", "需重新登录，或无法连接"))
                 return true
             }
-            val pc = playerClientOf(c)
+            val pc = playerClientOf(c, s.serverId)
             play.register(pc, RemoteSource(s.serverId, s.serverName, s.itemId, play.homeItemId, c))
             play.controller.switchServer(pc, PlayRequest(s.itemId, s.mediaSource.id.takeIf { it.isNotEmpty() }, startMs = at), why = "切换到「${s.serverName}」")
             return true

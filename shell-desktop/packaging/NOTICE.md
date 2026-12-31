@@ -1,6 +1,6 @@
-# 第三方声明（咕嘎画报 · EMBY，Windows 安装包 / macOS 应用）
+# 第三方声明（gugaart，Windows 安装包 / macOS 应用）
 
-打包时这个文件被复制到安装目录的 `app/resources/NOTICE.md`（Windows）/ `咕咕嘎嘎.app/Contents/app/resources/NOTICE.md`（macOS），
+打包时这个文件被复制到安装目录的 `app/resources/NOTICE.md`（Windows）/ `gugaart.app/Contents/app/resources/NOTICE.md`（macOS），
 由 `shell-desktop/build.gradle.kts` 的 `prepareMpv` 放进去。下面「mpv（随包的播放内核）」一节只说 Windows 安装包；macOS 应用随包的内核
 见「macOS：随包的 libmpv（MPVKit 1.0.0，GPL 构建）」一节。
 

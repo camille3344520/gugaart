@@ -63,6 +63,15 @@ object TvBoxLiveParser {
         }
     }
 
+    private val GUIDE_ATTR = Regex("(?i)\\b(?:x-tvg-url|url-tvg)\\s*=\\s*\"([^\"]*)\"")
+
+
+    fun guideAddress(text: String): String? {
+        val head = text.removePrefix("\uFEFF").trimStart().substringBefore('\n')
+        if (!head.startsWith("#EXTM3U", ignoreCase = true)) return null
+        return GUIDE_ATTR.find(head)?.groupValues?.get(1)?.substringBefore(',')?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
     fun parse(text: String): List<TvLiveGroup> {
         val normalized = text.removePrefix("\uFEFF")
         if (normalized.isBlank()) return emptyList()

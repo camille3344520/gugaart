@@ -407,6 +407,12 @@ private fun SeriesBody(head: SeriesHead, today: Today, selected: Title?) {
                     SeasonRuler(seasons, season, head.upNext?.seasonNo, ::pick, Modifier.weight(1f))
                     DKbd("[ ] 切换季", Modifier.padding(bottom = Guga.rem(0.8f)))
                 } else Spacer(Modifier.weight(1f))
+                com.gugaart.ui.download.rememberSeasonDownload(series.id, season)?.let { d ->
+                    DBox(d.onClick, label = d.label, tag = "d-season-download") {
+                        Icon(GuguIcon.Download, colors.ink, Guga.rem(1.4f))
+                        BasicText(d.label, style = Guga.song(rsp(1.35f), FontWeight.SemiBold), maxLines = 1)
+                    }
+                }
                 DBox({ if (season != null) markSeason = true }, label = "标记本季已看", tag = "d-season-seen") {
                     ProofTick(seasonSeen, size = Guga.rem(1.4f))
                     BasicText("标记本季已看", style = Guga.song(rsp(1.35f), FontWeight.SemiBold), maxLines = 1)

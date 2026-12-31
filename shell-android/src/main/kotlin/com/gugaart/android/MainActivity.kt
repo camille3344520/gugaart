@@ -327,6 +327,8 @@ class MainActivity : ComponentActivity() {
         }
         applyDebugExtras(intent, graph, first = true)
 
+        if (savedInstanceState == null) com.gugaart.ui.servers.ServerImport.openLink(intent?.dataString)
+
 
         if (!tv) appScope.launch(Dispatchers.Main) {
             androidx.compose.runtime.snapshotFlow { com.gugaart.ui.lock.PrivateGate.open || com.gugaart.ui.lock.PrivateGate.lingering }.collect { on ->
@@ -558,6 +560,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        com.gugaart.ui.servers.ServerImport.openLink(intent.dataString)
         appGraph?.let {
             applyDebugExtras(intent, it, first = false)
             if (BuildConfig.AUDIT) startAudit(intent, it)
@@ -607,6 +610,7 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (pip?.autoEnter == true) return
+        if (appGraph?.let { com.gugaart.ui.data.pipAutoOf(it.deps.local) } == false) return
         val p = player ?: return
         val h = engineHost ?: return
         if (!pipAvailable || !p.playerShowing) return
@@ -760,6 +764,9 @@ class MainActivity : ComponentActivity() {
 
     private fun androidDeps(glassOverride: GlassBackend?, player: AndroidPlayerPlatform): PlatformDeps {
 
+        val ram = android.app.ActivityManager.MemoryInfo().also { getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it) }.totalMem
+        com.gugaart.ui.player.PlaybackCache.maxMiB = com.gugaart.ui.player.androidPlaybackCacheMax(Runtime.getRuntime().maxMemory() shr 20, ram shr 20)
+
         val local = PrefsLocalStore(this, "gugaart_local")
         val secure = AndroidKeystoreStore(this, "gugaart_secure")
 
@@ -871,7 +878,7 @@ class MainActivity : ComponentActivity() {
                 FileBlobCache(File(cacheDir, "danmaku-comments"), maxEntries = Int.MAX_VALUE, maxBytes = com.gugugaga.danmaku.match.COMMENT_CACHE_MAX_BYTES),
             ),
             reducedMotion = { systemReducedMotion() },
-            productName = "咕咕嘎嘎",
+            productName = "gugaart",
 
             updateHost = if (BuildConfig.DEBUG) null else com.gugaart.ui.update.GithubUpdate.wrap(
                 com.gugugaga.app.update.AndroidUpdateHost(this, tv),

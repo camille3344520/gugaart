@@ -181,9 +181,9 @@ internal class MacSession private constructor(val options: MacOptions) {
             )
             var active by remember { mutableStateOf(true) }
             Window(
-                onCloseRequest = ::quit,
+                onCloseRequest = ::userQuit,
                 state = state,
-                title = "${pageTitleForPath(graph.nav.pathname)} · 咕咕嘎嘎",
+                title = "${pageTitleForPath(graph.nav.pathname)} · gugaart",
                 undecorated = false,
                 onPreviewKeyEvent = { PlayerKeyRouter.dispatch(it) },
             ) {
@@ -220,7 +220,7 @@ internal class MacSession private constructor(val options: MacOptions) {
                     graph.update.state.collect { st ->
                         if (st is com.gugugaga.app.update.UpdateState.Available && awtWindow?.isActive == false && st.release.version != lastNotified) {
                             lastNotified = st.release.version
-                            runCatching { ProcessBuilder(notificationCommand("咕咕嘎嘎", "有新版本 ${st.release.version}")).start() }
+                            runCatching { ProcessBuilder(notificationCommand("gugaart", "有新版本 ${st.release.version}")).start() }
                         }
                     }
                 }
@@ -251,7 +251,8 @@ internal class MacSession private constructor(val options: MacOptions) {
                     w.minimumSize = Dimension(1100, 720)
                     AppIcon.apply(w)
 
-                    runCatching {
+
+                    if (System.getProperty("jpackage.app-path") == null) runCatching {
                         val tb = java.awt.Taskbar.getTaskbar()
                         if (java.awt.Taskbar.isTaskbarSupported() && tb.isSupported(java.awt.Taskbar.Feature.ICON_IMAGE)) {
                             AppIcon.source?.let { tb.iconImage = it }
@@ -320,7 +321,7 @@ internal class MacSession private constructor(val options: MacOptions) {
                     com.gugaart.ui.desktop.LocalFileDrop provides ::fileDrop,
 
                     com.gugaart.ui.player.LocalPlaySessionSink provides {
-                        nowPlaying.attach(it.controller, it::play, it::togglePlay, it::seekTo, it::pause, it::next, it::prev, it.haltedNow)
+                        nowPlaying.attach(it.controller, it::play, it::togglePlay, it::seekTo, it::pause, it::next, it::prev, it.haltedNow, it::withQueue)
                         accept?.onController(it.controller)
                         perfController = it.controller
 
@@ -351,7 +352,7 @@ internal class MacSession private constructor(val options: MacOptions) {
             if (!java.awt.Desktop.isDesktopSupported()) return
             val d = java.awt.Desktop.getDesktop()
             if (d.isSupported(java.awt.Desktop.Action.APP_QUIT_HANDLER)) d.setQuitHandler { _, response ->
-                quit()
+                userQuit()
                 response.cancelQuit()
             }
             if (d.isSupported(java.awt.Desktop.Action.APP_ABOUT)) d.setAboutHandler { graph.nav.navigate(com.gugugaga.app.nav.Route.Settings("about")) }
@@ -381,6 +382,12 @@ internal class MacSession private constructor(val options: MacOptions) {
             }
             if (line != null) println("GuguPlayer [menu] $line")
         }.onFailure { println("GuguPlayer [menu] 读不到：${it.message}") }
+    }
+
+
+    private fun userQuit() {
+        if (!quitting && com.gugaart.ui.download.DownloadSheet.holdQuit(::quit)) return
+        quit()
     }
 
 
@@ -416,7 +423,7 @@ internal class MacSession private constructor(val options: MacOptions) {
             "switch-server" -> com.gugaart.ui.desktop.DesktopServerMenu.open = true
             "add-server" -> graph.nav.navigate(com.gugugaga.app.nav.Route.Servers)
             "check-update" -> graph.update.checkNow()
-            "quit", "close-window" -> quit()
+            "quit", "close-window" -> userQuit()
 
             "logout" -> com.gugaart.ui.desktop.DesktopAccountMenu.leaving = true
             "cast" -> com.gugaart.ui.desktop.PlayerCommandSink.castPanelRequested = true

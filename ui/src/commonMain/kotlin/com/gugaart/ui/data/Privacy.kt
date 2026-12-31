@@ -54,8 +54,14 @@ data class PrivateAccount(val libraries: Set<String> = emptySet(), val items: Se
 
 
 @Immutable
-data class PrivateChoice(val accounts: Map<String, PrivateAccount> = emptyMap(), val same: Set<String> = emptySet()) {
-    val empty: Boolean get() = same.isEmpty() && accounts.values.all { it.empty }
+data class PrivateChoice(
+    val accounts: Map<String, PrivateAccount> = emptyMap(),
+    val same: Set<String> = emptySet(),
+
+    val servers: Set<String> = emptySet(),
+    val subs: Set<String> = emptySet(),
+) {
+    val empty: Boolean get() = same.isEmpty() && servers.isEmpty() && subs.isEmpty() && accounts.values.all { it.empty }
 
     fun of(account: String): PrivateAccount = accounts[account] ?: PrivateAccount()
 
@@ -70,6 +76,8 @@ data class PrivateChoice(val accounts: Map<String, PrivateAccount> = emptyMap(),
             },
         )
         put("same", ids(same))
+        if (servers.isNotEmpty()) put("servers", ids(servers))
+        if (subs.isNotEmpty()) put("subs", ids(subs))
     }
 
     companion object {
@@ -95,7 +103,7 @@ data class PrivateChoice(val accounts: Map<String, PrivateAccount> = emptyMap(),
                 val a = v as? JsonObject ?: return null
                 accounts[k] = PrivateAccount(set(a["libraries"]) ?: return null, set(a["items"]) ?: return null)
             }
-            return PrivateChoice(accounts, set(o["same"]) ?: return null)
+            return PrivateChoice(accounts, set(o["same"]) ?: return null, set(o["servers"]) ?: return null, set(o["subs"]) ?: return null)
         }
     }
 }
@@ -173,6 +181,23 @@ object Privacy {
     val any: Boolean get() = revision >= 0 && choice()?.empty != true
 
 
+    fun privateServer(serverId: String): Boolean = any && choice()?.servers?.contains(serverId) == true
+
+    fun privateServer(client: EmbyClient): Boolean = client.session?.serverId?.let { privateServer(it) } == true
+
+    fun privateSub(subId: String): Boolean = any && choice()?.subs?.contains(subId) == true
+
+    fun setServer(serverId: String, private: Boolean) {
+        val c = choice() ?: return
+        put(c.copy(servers = if (private) c.servers + serverId else c.servers - serverId), light = true)
+    }
+
+    fun setSub(subId: String, private: Boolean) {
+        val c = choice() ?: return
+        put(c.copy(subs = if (private) c.subs + subId else c.subs - subId), light = true)
+    }
+
+
     fun stamp(): String = if (any) "~p$revision" else ""
 
 
@@ -211,7 +236,7 @@ object Privacy {
 
 
     suspend fun settledSecret(client: EmbyClient, id: String): Boolean = try {
-        settle(client, id)
+        privateServer(client) || settle(client, id)
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -238,6 +263,7 @@ object Privacy {
         val c = choice() ?: return null
         val mine = c.of(account)
         return when {
+            account.substringBefore('/') in c.servers -> true
             id in mine.items || seriesId != null && seriesId in mine.items -> true
             mine.libraries.isEmpty() && c.same.isEmpty() -> false
             else -> null

@@ -105,10 +105,19 @@ class EngineMemory(private val local: com.gugugaga.app.platform.LocalStore) {
 }
 
 
-fun playbackFor(settings: kotlinx.serialization.json.JsonObject, film: EnginePref?): PlaybackSettings {
-    if (film == null) return PlaybackSettings.of(settings)
+
+
+
+fun playbackFor(settings: kotlinx.serialization.json.JsonObject, film: EnginePref?, cacheMax: Int = PlaybackCache.maxMiB): PlaybackSettings {
+    val stored = PlaybackSettings.of(settings).cacheMiB
+    val cache = playbackCacheInUse(stored, cacheMax)
+    if (film == null && cache == (stored ?: 0)) return PlaybackSettings.of(settings)
     val p = (settings["playback"] as? kotlinx.serialization.json.JsonObject) ?: kotlinx.serialization.json.JsonObject(emptyMap())
-    return PlaybackSettings(kotlinx.serialization.json.JsonObject(p + ("engine" to JsonPrimitive(film.id))))
+    val own = buildMap {
+        film?.let { put("engine", JsonPrimitive(it.id)) }
+        if (cache != (stored ?: 0)) put(com.gugugaga.app.player.PLAYBACK_CACHE_KEY, JsonPrimitive(cache))
+    }
+    return PlaybackSettings(kotlinx.serialization.json.JsonObject(p + own))
 }
 
 

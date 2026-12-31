@@ -1,6 +1,7 @@
 package com.gugaart.ui.download
 
 import com.gugaart.ui.data.Sha256
+import com.gugugaga.core.MediaSourceInfo
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -60,7 +61,18 @@ data class DownloadEntry(
     val itemJson: String = "",
 
     val private: Boolean = false,
+
+    val paused: Boolean = false,
+
+    val restarted: Boolean = false,
+
+    val playedAt: Long = 0,
+
+    val subs: List<DownloadSub> = emptyList(),
 ) {
+
+    val subsMissing: Boolean get() = status == DlStatus.Done && subs.any { !it.ok }
+
 
     val fraction: Float get() = if (total > 0) (done.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
 
@@ -108,6 +120,10 @@ data class DownloadEntry(
         positionTicks?.let { put("positionTicks", it) }
         put("item", itemJson)
         if (private) put("private", true)
+        if (paused) put("paused", true)
+        if (restarted) put("restarted", true)
+        if (playedAt > 0) put("playedAt", playedAt)
+        if (subs.isNotEmpty()) put("subs", buildJsonArray { subs.forEach { add(it.encode()) } })
     }
 
     companion object {
@@ -142,10 +158,54 @@ data class DownloadEntry(
                 positionTicks = l("positionTicks"),
                 itemJson = s("item") ?: "",
                 private = (o["private"] as? JsonPrimitive)?.content == "true",
+                paused = (o["paused"] as? JsonPrimitive)?.content == "true",
+                restarted = (o["restarted"] as? JsonPrimitive)?.content == "true",
+                playedAt = l("playedAt") ?: 0,
+                subs = (o["subs"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(DownloadSub::parse) }.orEmpty(),
             )
         }
     }
 }
+
+
+data class DownloadSub(val index: Int, val file: String, val format: String, val label: String, val lang: String? = null, val ok: Boolean = false) {
+    fun encode(): JsonObject = buildJsonObject {
+        put("index", index)
+        put("file", file)
+        put("format", format)
+        put("label", label)
+        lang?.let { put("lang", it) }
+        if (ok) put("ok", true)
+    }
+
+    companion object {
+        fun parse(o: JsonObject): DownloadSub? {
+            fun s(k: String): String? = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            val index = (o["index"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull ?: return null
+            val file = s("file")?.takeIf { safeFileName(it) } ?: return null
+            return DownloadSub(index, file, s("format") ?: "srt", s("label") ?: "", s("lang"), (o["ok"] as? JsonPrimitive)?.content == "true")
+        }
+    }
+}
+
+
+fun subFileName(videoName: String, streamIndex: Int, format: String): String = "${videoName.substringBefore('.')}.s$streamIndex.$format"
+
+
+fun externalTextSubs(source: MediaSourceInfo?, videoName: String): List<DownloadSub> =
+    source?.mediaStreams.orEmpty()
+        .filter { it.type == "Subtitle" && it.isExternal == true && it.isTextSubtitleStream != false && it.codec?.lowercase() !in PICTURE_SUBS }
+        .filter { it.index in 0..999 }
+        .map {
+            val format = when (it.codec?.lowercase()) {
+                "ass" -> "ass"
+                "ssa" -> "ssa"
+                else -> "srt"
+            }
+            DownloadSub(it.index, subFileName(videoName, it.index, format), format, it.displayTitle ?: it.title ?: it.language ?: "外挂字幕", it.language)
+        }
+
+private val PICTURE_SUBS = setOf("pgs", "pgssub", "hdmv_pgs_subtitle", "dvdsub", "dvd_subtitle", "dvbsub", "dvb_subtitle", "vobsub", "idx", "sub")
 
 
 const val PRIVATE_NAME = "私密内容"
@@ -187,6 +247,7 @@ fun downloadLabel(row: DownloadRow?): String = when {
     row == null -> "下载"
     row.entry.status == DlStatus.Done -> "已下载"
     row.entry.status == DlStatus.Failed -> "重试"
+    row.entry.paused -> "已暂停"
     row.waiting == Waiting.Wifi -> "等待 Wi-Fi"
     row.waiting == Waiting.Network -> "等待网络"
     row.running && row.entry.total > 0 -> "${percentOf(row.entry)}%"

@@ -377,8 +377,9 @@ fun TvTitle(title: Title, modifier: Modifier = Modifier, small: Boolean = false,
 
 
 @Composable
-fun TvMeta(rating: String?, facts: List<String>, modifier: Modifier = Modifier) {
+fun TvMeta(rating: String?, facts: List<String>, modifier: Modifier = Modifier, critic: Int? = null) {
     val colors = Guga.colors
+    val line = listOfNotNull(critic?.let { "影评人 $it" }) + facts
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (rating != null) {
             BasicText(rating, style = Guga.numeral(TvDetailSpec.RATING), maxLines = 1)
@@ -386,8 +387,8 @@ fun TvMeta(rating: String?, facts: List<String>, modifier: Modifier = Modifier) 
         } else {
             BasicText("暂无\n评分", style = Guga.song(18.sp, color = colors.dim, lineHeight = 24.sp), maxLines = 2)
         }
-        if (facts.isNotEmpty()) {
-            BasicText(facts.joinToString("　·　"), Modifier.padding(start = 32.dp), style = Guga.song(25.sp, FontWeight.SemiBold, colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (line.isNotEmpty()) {
+            BasicText(line.joinToString("　·　"), Modifier.padding(start = 32.dp), style = Guga.song(25.sp, FontWeight.SemiBold, colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

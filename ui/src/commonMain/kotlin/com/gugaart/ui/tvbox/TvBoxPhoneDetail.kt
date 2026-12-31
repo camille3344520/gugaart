@@ -117,7 +117,10 @@ private fun PhoneVodDetail(ref: TvBoxRef) {
     var attempt by remember(ref.item) { mutableIntStateOf(0) }
 
     var reread by remember(ref.item) { mutableIntStateOf(0) }
+    var moveTo by remember(ref.item) { mutableStateOf<TvBoxRef?>(null) }
+    TvBoxMoveWhenOnTop(ref, moveTo)
     val ready = TvBoxHub.config(ref.sub) != null
+
     val failed = TvBoxHub.states[ref.sub] as? TvBoxState.Failed
 
     LaunchedEffect(ref.item, attempt, ready, failed) {
@@ -142,7 +145,7 @@ private fun PhoneVodDetail(ref: TvBoxRef) {
             val (used, d, reason) = TvBoxDetails.loadFirstWorking(ref)
             if (d != null && used.routeId != ref.item.routeId) {
                 TvBoxPhonePosters.remember(used, knownPosterOf(ref))
-                g.nav.replace(Route.Item(used.routeId))
+                moveTo = used
                 return@LaunchedEffect
             }
             if (d == null) why = PhoneDetailWhy("影片加载失败", phoneDetailWhy(reason))
@@ -474,7 +477,8 @@ private fun PhoneLineRow(row: TvBoxLineRow, episode: Int?, onPick: () -> Unit) {
             if (row.kind != TvBoxLineKind.Auto) ViaTags(row.vias, colors.dim, colors.spot, 11.sp, 19.dp, Modifier.padding(start = 9.dp))
         }
         val note = when {
-            row.missing && episode != null -> "暂无第 $episode 集"
+            row.missing && episode != null -> "暂无${tvboxNumberLabel(episode)}"
+
             row.note.endsWith("›") -> row.note.removeSuffix("›").trim()
             else -> row.note
         }

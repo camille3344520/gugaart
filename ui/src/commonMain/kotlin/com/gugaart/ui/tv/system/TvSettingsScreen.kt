@@ -1,5 +1,8 @@
 package com.gugaart.ui.tv.system
 
+import com.gugaart.ui.data.librariesOf
+import com.gugaart.ui.data.withLibraries
+import com.gugaart.ui.data.publicLibraries
 import com.gugaart.ui.tv.TvSidePanel
 import com.gugugaga.app.settings.danmakuPrefs
 import com.gugaart.ui.update.updater
@@ -228,7 +231,10 @@ fun TvSettings(section: String?, today: Today) {
     val serverFirst = dmFirst ?: (dmServers?.isEmpty() == true)
 
     val privateLibs = com.gugaart.ui.lock.rememberPrivateLibraries(session?.client, sub == com.gugaart.ui.lock.TV_PRIVATE)
-    val rows = remember(com.gugaart.ui.data.Privacy.stamp(), privateLibs.list, privateLibs.error, current, sub, session, source, sites, images, comments, historyCount, serverFirst, settings, prefs, status, secrets, dmServers, backup.webdav, backup.pending, backup.message, backup.busy, traktState, traktPrefs, traktSync, traktMessage, traktMark, traktCalendar.second, fonts, otherPrefs, savedServers, diagOpen, queriesCleared, aiConfig, aiTest) {
+
+    val libraryPref = prefs.librariesOf(session?.client)
+    val libraryList = if (current == GugaSection.Appearance && session != null) com.gugaart.ui.data.rememberLoad("settings-libraries") { c -> c.publicLibraries(com.gugaart.ui.data.loadLibraryViews(c)) } else null
+    val rows = remember(libraryPref, libraryList?.value, libraryList?.error, com.gugaart.ui.data.Privacy.stamp(), privateLibs.list, privateLibs.error, current, sub, session, source, sites, images, comments, historyCount, serverFirst, settings, prefs, status, secrets, dmServers, backup.webdav, backup.pending, backup.message, backup.busy, traktState, traktPrefs, traktSync, traktMessage, traktMark, traktCalendar.second, fonts, otherPrefs, savedServers, diagOpen, queriesCleared, aiConfig, aiTest) {
         if (sub == TV_BACKUP) tvBackupRows(backup) else if (sub == TV_BLOCK_WORDS) tvBlockWordRows(settings, g) else if (sub == com.gugaart.ui.lock.TV_PRIVATE) com.gugaart.ui.lock.tvPrivateLibraryRows(g, session?.client, privateLibs) else tvSettingRows(
             current, settings, prefs, g, store, secrets,
             saveSecret = { tmdb, dm -> g.scope.launch { g.secrets.save(tmdbToken = tmdb, danmakuApiUrl = dm) } },
@@ -247,6 +253,12 @@ fun TvSettings(section: String?, today: Today) {
                 }
             },
             diagOpen = diagOpen,
+            libraries = session?.client?.let { client ->
+                TvLibraries(libraryList?.value, libraryList?.error, libraryPref, { libraryList?.retry() }) { next ->
+                    store.update { it.withLibraries(client, next) }
+                    com.gugaart.ui.screens.home.CoverDeck.requestNew()
+                }
+            },
             queriesCleared = queriesCleared,
             onToggleDiag = { diagOpen = !diagOpen },
             onClearQueries = { queriesCleared = true },

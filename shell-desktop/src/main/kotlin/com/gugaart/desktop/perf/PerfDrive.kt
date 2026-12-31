@@ -10,6 +10,21 @@ import com.gugugaga.app.nav.Route
 import com.gugugaga.app.nav.parseRoute
 import com.gugugaga.core.currentTimeMillis
 import kotlinx.coroutines.runBlocking
+import java.awt.Component
+import java.awt.Dialog
+import java.awt.EventQueue
+import java.awt.KeyboardFocusManager
+import java.awt.Point
+import java.awt.Window
+import java.awt.event.InputEvent
+import java.awt.event.KeyEvent
+import java.awt.event.MouseEvent
+import java.awt.event.MouseWheelEvent
+import javax.swing.SwingUtilities
+
+
+
+
 
 
 
@@ -54,7 +69,7 @@ internal class PerfDrive(private val steps: List<String>) {
                         "mark" -> say("mark $arg")
                         "nav" -> {
                             val r = parseRoute(arg) ?: Route.Home
-                            javax.swing.SwingUtilities.invokeAndWait { session.graph.nav.navigate(r) }
+                            SwingUtilities.invokeAndWait { session.graph.nav.navigate(r) }
                             say("nav $arg")
                         }
                         "switch" -> {
@@ -68,6 +83,9 @@ internal class PerfDrive(private val steps: List<String>) {
                         }
                         "pause" -> { play.value?.controller?.pause(); say("pause") }
                         "resume" -> { play.value?.controller?.play(); say("resume") }
+                        "click", "hover", "wheel" -> say("$step ${pointer(name, arg)}")
+                        "key" -> say("$step ${key(arg)}")
+                        "type" -> { arg.forEach { c -> typed(c); Thread.sleep(40) }; say("type ${arg.length}") }
                         "quit" -> { say("quit"); session.quit(); return@Thread }
                         else -> say("unknown $step")
                     }
@@ -78,6 +96,60 @@ internal class PerfDrive(private val steps: List<String>) {
             }
         }, "gugaart-perf-drive").apply { isDaemon = true }.start()
     }
+
+
+    private fun front(): Window? = Window.getWindows().filter { it.isShowing && it.width > 300 }.let { all -> all.firstOrNull { it is Dialog } ?: all.firstOrNull() }
+
+    private fun pointer(what: String, arg: String): String {
+        val n = arg.split(',').mapNotNull { it.trim().toIntOrNull() }
+        if (n.size < 2) return "BAD"
+        val w = front() ?: return "NOWINDOW"
+        val at = Point(n[0], n[1])
+        var on = "NOTHING"
+        fun send(pause: Long, make: (Component, Point) -> MouseEvent) {
+            EventQueue.invokeAndWait {
+                val c = SwingUtilities.getDeepestComponentAt(w, at.x, at.y) ?: return@invokeAndWait
+                on = c.javaClass.simpleName
+                c.dispatchEvent(make(c, SwingUtilities.convertPoint(w, at, c)))
+            }
+            Thread.sleep(pause)
+        }
+        fun mouse(id: Int, mods: Int, button: Int, clicks: Int) = { c: Component, p: Point -> MouseEvent(c, id, System.currentTimeMillis(), mods, p.x, p.y, clicks, false, button) }
+        send(120, mouse(MouseEvent.MOUSE_MOVED, 0, MouseEvent.NOBUTTON, 0))
+        when (what) {
+            "click" -> {
+                send(80, mouse(MouseEvent.MOUSE_PRESSED, InputEvent.BUTTON1_DOWN_MASK, MouseEvent.BUTTON1, 1))
+                send(0, mouse(MouseEvent.MOUSE_RELEASED, 0, MouseEvent.BUTTON1, 1))
+            }
+            "wheel" -> repeat(kotlin.math.abs(n.getOrElse(2) { 1 })) {
+                send(60) { c, p -> MouseWheelEvent(c, MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), 0, p.x, p.y, 0, false, MouseWheelEvent.WHEEL_UNIT_SCROLL, 3, if (n.getOrElse(2) { 1 } > 0) 1 else -1) }
+            }
+        }
+        return on
+    }
+
+
+    private fun send(make: (Component) -> KeyEvent): String {
+        var on = "NOTHING"
+        EventQueue.invokeAndWait {
+            val w = front() ?: return@invokeAndWait
+            val c = w.mostRecentFocusOwner ?: SwingUtilities.getDeepestComponentAt(w, w.width / 2, w.height / 2) ?: return@invokeAndWait
+            on = c.javaClass.simpleName
+            KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(c, make(c))
+        }
+        return on
+    }
+
+    private fun key(name: String): String {
+        val code = runCatching { KeyEvent::class.java.getField("VK_" + name.uppercase()).getInt(null) }.getOrNull() ?: return "BAD"
+        val char = if (code in 32..126) code.toChar().lowercaseChar() else if (code == KeyEvent.VK_ENTER) '\n' else KeyEvent.CHAR_UNDEFINED
+        val on = send { KeyEvent(it, KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, code, char) }
+        Thread.sleep(60)
+        send { KeyEvent(it, KeyEvent.KEY_RELEASED, System.currentTimeMillis(), 0, code, char) }
+        return on
+    }
+
+    private fun typed(c: Char) = send { KeyEvent(it, KeyEvent.KEY_TYPED, System.currentTimeMillis(), 0, KeyEvent.VK_UNDEFINED, c) }
 
     companion object {
 

@@ -40,6 +40,11 @@ import platform.UIKit.didMoveToParentViewController
 private val statusBarTaps = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
 
 
+fun openAddLink(url: String) {
+    com.gugaart.ui.servers.ServerImport.openLink(url)
+}
+
+
 fun onStatusBarTap() {
     statusBarTaps.tryEmit(Unit)
 }

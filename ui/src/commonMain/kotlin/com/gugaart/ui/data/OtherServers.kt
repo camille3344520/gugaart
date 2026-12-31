@@ -136,7 +136,8 @@ class OtherServerClients(
             ServerEntry(s.id, a.userId, s.name, s.remark, apiBaseOf(s.address), a.userName, isCurrent = false, lastUsedAt = null, ping = PingState.Unknown)
         }
         val prefs = OtherServersPrefs.parse(local.get(OtherServersSettings.KEY))
-        return filterOtherServers(entries, session.session.value?.serverId, prefs).map { OtherServer(it.serverId, it.name, it.userId) }
+
+        return filterOtherServers(entries, session.session.value?.serverId, prefs).filterNot { Privacy.privateServer(it.serverId) }.map { OtherServer(it.serverId, it.name, it.userId) }
     }
 
     override suspend fun client(serverId: String): EmbyClient? {

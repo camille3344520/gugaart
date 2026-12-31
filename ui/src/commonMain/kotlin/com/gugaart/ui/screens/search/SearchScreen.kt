@@ -311,7 +311,9 @@ fun SearchScreen(initial: String?) {
     val other = rememberOtherServerSearch(query, homeSettled && OtherSearchRules.shouldAsk(hits.size, reachedEnd), hits.map { it.title })
 
     val recents = rememberSearchRecents()
-    val cloud = remember(index.value, recents.items) {
+    val ideas = rememberSearchIdeas()
+    val cloud = remember(index.value, recents.items, ideas) {
+        if (!ideas) return@remember emptyList()
         val day = ((SearchMemory.nowMs() + SearchMemory.offsetMs()) / SearchMemory.DAY_MS).toInt()
         searchCloud(index.value?.titles.orEmpty(), seed = day, skip = recents.items.take(3).map { it.term }.toSet())
     }
@@ -355,7 +357,7 @@ fun SearchScreen(initial: String?) {
             val waitingRemote = (index.value?.engine == null || peopleIndex.value.isNullOrEmpty()) && (remoteSettled != query || remote.refreshing)
             val searching = search.isSearching(query, index.value != null || peopleIndex.value != null || effectiveRemote != null)
             when {
-                q.isEmpty() -> PhoneSearchIdle(recents.items, cloud, ::pick, recents::clear)
+                q.isEmpty() -> PhoneSearchIdle(recents.items, cloud, ::pick, recents::clear, recents::remove)
                 hits.isEmpty() && episodes.isEmpty() && people.isEmpty() ->
                     when {
                         other.hits.isNotEmpty() -> PhoneOtherServers(other, 1, Modifier.padding(top = 26.dp)) { openHit(it) }

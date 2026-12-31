@@ -339,7 +339,8 @@ fun Modifier.tvRoot(graph: AppGraph, wide: WideNav): Modifier = composed {
             if (isOkKey(e.key) && (e.type == KeyEventType.KeyDown || e.type == KeyEventType.KeyUp) &&
                 tv.okHold.onKey(e.key, e.type == KeyEventType.KeyDown)
             ) return@onPreviewKeyEvent true
-            val menu = remoteKeyOf(e.key) == RemoteKey.Menu || (e.key == Key.M && !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed)
+
+            val menu = remoteKeyOf(e.key) == RemoteKey.Menu || (e.key == Key.M && !graph.isTyping && !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed)
             if (!menu) return@onPreviewKeyEvent false
             if (com.gugaart.ui.lock.AppLock.shown) return@onPreviewKeyEvent true
             if (e.type == KeyEventType.KeyUp) tv.menuKey()
@@ -655,6 +656,8 @@ private fun TvPageOf(page: com.gugaart.ui.presswork.IssuePage, today: Today, tvb
         is Route.Item -> com.gugaart.ui.tvbox.TvBoxRef.parse(route.id)?.let { com.gugaart.ui.tvbox.TvBoxTvDetail(it, today) } ?: com.gugaart.ui.lock.PrivateGuard(route.id) { TvItemScreen(route.id, today) }
         is Route.History -> when {
             route.tab == com.gugaart.ui.lock.PRIVATE_TAB -> com.gugaart.ui.tv.system.TvPrivateScreen(today)
+            route.tab == com.gugaart.ui.screens.me.YEAR_TAB -> com.gugaart.ui.tv.system.TvYear(today)
+            com.gugaart.ui.screens.albums.isAlbumsTab(route.tab) -> com.gugaart.ui.tv.system.TvAlbumsScreen(route.tab.orEmpty(), today)
             tvbox && route.tab == "favorites" -> com.gugaart.ui.tvbox.TvBoxTvFavorites(today)
             tvbox && !signedIn -> com.gugaart.ui.tvbox.TvBoxTvMe(today)
             else -> TvMeScreen(today, route.tab)

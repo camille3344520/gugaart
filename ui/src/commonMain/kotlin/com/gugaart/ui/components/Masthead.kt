@@ -47,6 +47,9 @@ import com.gugaart.ui.theme.Guga
 const val EMBLEM_PER_CAP = 1.15f
 
 
+const val APP_NAME = "gugaart"
+
+
 const val MASTHEAD_TRACKING_EM = 0.34f
 
 

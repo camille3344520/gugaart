@@ -12,6 +12,7 @@ import com.gugaart.ui.data.Privacy
 import com.gugaart.ui.data.RemoteRef
 import com.gugaart.ui.lock.AppLock
 import com.gugaart.ui.lock.PrivateGate
+import com.gugaart.ui.tvbox.TvBoxHub
 import com.gugaart.ui.tvbox.TvBoxRef
 import com.gugugaga.app.player.PlayPhase
 import com.gugugaga.app.player.PlayerSnapshot
@@ -43,7 +44,11 @@ object PrivatePlay {
 
     private fun client(): EmbyClient? = play?.remote?.client ?: home()
 
-    fun covers(id: String, seriesId: String? = null): Boolean = Privacy.any && !TvBoxRef.isTvBox(id) && Privacy.hides(client(), RemoteRef.plain(id), seriesId) != false
+    fun covers(id: String, seriesId: String? = null): Boolean = Privacy.any &&
+        if (TvBoxRef.isTvBox(id)) privateSub() else client()?.let { Privacy.privateServer(it) } == true || Privacy.hides(client(), RemoteRef.plain(id), seriesId) != false
+
+
+    private fun privateSub(): Boolean = TvBoxHub.active?.let { Privacy.privateSub(it.id) } == true
 
     fun covers(snap: PlayerSnapshot): Boolean = covers(snap.itemId, snap.item?.takeIf { it.id == snap.itemId }?.seriesId)
 
@@ -51,7 +56,8 @@ object PrivatePlay {
     fun playing(): Boolean = play?.let { covers(it.controller.value) } == true
 
 
-    suspend fun settled(id: String): Boolean = Privacy.any && !TvBoxRef.isTvBox(id) && (client()?.let { Privacy.settledSecret(it, RemoteRef.plain(id)) } ?: true)
+    suspend fun settled(id: String): Boolean = Privacy.any &&
+        if (TvBoxRef.isTvBox(id)) privateSub() else client()?.let { Privacy.settledSecret(it, RemoteRef.plain(id)) } ?: true
 
 
     internal fun shut(scope: kotlinx.coroutines.CoroutineScope, p: PlaySession) {

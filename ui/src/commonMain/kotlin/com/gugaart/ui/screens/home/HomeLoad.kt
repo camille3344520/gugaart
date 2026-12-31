@@ -10,6 +10,10 @@ import com.gugaart.ui.data.Title
 import com.gugaart.ui.data.errorKindOf
 import com.gugaart.ui.data.libraryCount
 import com.gugaart.ui.data.loadLibraryViews
+import com.gugaart.ui.data.LibraryPref
+import com.gugaart.ui.data.librariesOf
+import com.gugaart.ui.data.arranged
+import com.gugaart.ui.data.orderedLibraries
 import com.gugaart.ui.data.publicLibraries
 import com.gugaart.ui.data.publicOnly
 import com.gugaart.ui.data.publicRest
@@ -25,6 +29,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -94,6 +100,9 @@ private fun LibraryEntry.onHome(): Boolean = kind == "movies" || kind == "tvshow
 internal val HOME_FIELDS = ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio", "Overview", "Genres", "Taglines", "CommunityRating"))
 
 
+private val RESUME_FIELDS = ItemsRequestOptions(fields = listOf("PrimaryImageAspectRatio", "Overview", "Genres", "Taglines", "CommunityRating", "ProviderIds"))
+
+
 internal const val GRACE_MS = 400L
 
 
@@ -109,12 +118,13 @@ private const val FRONT_COVERS = 3
 @Composable
 fun rememberHome(): Load<HomeData> {
     val up = remember { arrayOfNulls<Load<HomeData>>(1) }
+    val store = com.gugaart.ui.screens.settings.rememberGugaStore()
     return rememberLoadSteps(
         "home",
         behind = ::homeBehind,
 
         stale = { it.stage != HomeStage.Full },
-    ) { client, emit -> loadHome(client) { emit(it.stillFailed(up[0]?.onPage())) } }.also { up[0] = it }
+    ) { client, emit -> loadHome(client, store.prefs.value.librariesOf(client)) { emit(it.stillFailed(up[0]?.onPage())) } }.also { up[0] = it }
 }
 
 
@@ -162,9 +172,10 @@ private suspend fun <T> attempt(block: suspend () -> T): Got<T> = try {
 
 
 
-suspend fun loadHome(client: EmbyClient, emit: (HomeData) -> Unit = {}): HomeData = coroutineScope {
+suspend fun loadHome(client: EmbyClient, libraryPref: LibraryPref = LibraryPref(), emit: (HomeData) -> Unit = {}): HomeData = coroutineScope {
 
     val mark = Privacy.markOf(client)
+
 
     val news = Channel<HomePage.() -> Unit>(Channel.UNLIMITED)
     var open = 0
@@ -178,14 +189,15 @@ suspend fun loadHome(client: EmbyClient, emit: (HomeData) -> Unit = {}): HomeDat
     val since = HomeStore.mark
     part {
         attempt {
-            val r = client.getResume(limit = client.roomFor(RESUME_MOST, 100), o = HOME_FIELDS)
+
+            val r = client.getResume(limit = client.roomFor(RESUME_MOST * 2, 100), o = RESUME_FIELDS)
             val open = client.publicOnly(r.items)
-            r.copy(items = open.take(RESUME_MOST), totalRecordCount = publicRest(r, open))
+            r.copy(items = open.take(RESUME_MOST * 2), totalRecordCount = publicRest(r, open))
         }.let { got -> { resume = got } }
     }
     part { attempt { client.publicLibraries(loadLibraryViews(client)) }.let { got -> { views = got } } }
 
-    val page = HomePage(client, HomeStore.last(client, mark), mark)
+    val page = HomePage(client, HomeStore.last(client, mark), mark, libraryPref)
     val stored = page.last
     var adopted = false
     if (stored != null) {
@@ -199,9 +211,12 @@ suspend fun loadHome(client: EmbyClient, emit: (HomeData) -> Unit = {}): HomeDat
 
     val dealing = !CoverDeck.holds(client)
     page.needsDrawn = dealing
-    if (CoverDeck.live && (dealing || HomeStore.wantsWave(client))) part {
+    val drawing = CoverDeck.live && (dealing || HomeStore.wantsWave(client))
+
+    if (!drawing) page.drawn = emptyList()
+    else if (libraryPref.hidden.isEmpty()) part {
         attempt { client.publicOnly(client.getItems(LibraryQuery(includeItemTypes = listOf("Movie", "Series"), recursive = true, sortBy = listOf("Random"), limit = 24), HOME_FIELDS).items) }.let { got -> { drawn = got.value.orEmpty() } }
-    } else page.drawn = emptyList()
+    }
     after(PATIENCE_MS) { patient = false }
 
     var asked = false
@@ -216,7 +231,9 @@ suspend fun loadHome(client: EmbyClient, emit: (HomeData) -> Unit = {}): HomeDat
         val views = page.views
         if (views != null && !asked) {
             asked = true
-            for (lib in views.value.orEmpty().filter { it.onHome() }) part { attempt { client.publicOnly(client.getLatest(parentId = lib.id, limit = 16, o = HOME_FIELDS), lib.id) }.let { got -> { latest[lib.id] = got } } }
+            val listed = views.value.orEmpty().arranged(libraryPref).filter { it.onHome() }
+            for (lib in listed) part { attempt { client.publicOnly(client.getLatest(parentId = lib.id, limit = 16, o = HOME_FIELDS), lib.id) }.let { got -> { latest[lib.id] = got } } }
+            if (drawing && libraryPref.hidden.isNotEmpty()) part { drawFrom(client, listed).let { got -> { drawn = got } } }
             continue
         }
         if (page.resume != null && views != null && !page.grace) {
@@ -276,7 +293,28 @@ suspend fun loadHome(client: EmbyClient, emit: (HomeData) -> Unit = {}): HomeDat
 }
 
 
-private class HomePage(val client: EmbyClient, val last: HomeRaw?, val mark: String) {
+private suspend fun drawFrom(client: EmbyClient, libraries: List<LibraryEntry>): List<BaseItemDto> = coroutineScope {
+    val each = if (libraries.isEmpty()) 0 else maxOf(4, 24 / libraries.size)
+    libraries.map { lib ->
+        async {
+            attempt {
+                client.publicOnly(client.getItems(LibraryQuery(parentId = lib.id, includeItemTypes = listOf("Movie", "Series"), recursive = true, sortBy = listOf("Random"), limit = each), HOME_FIELDS).items, lib.id)
+            }.value.orEmpty()
+        }
+    }.awaitAll().flatten()
+}
+
+
+fun HomeData.arranged(pref: LibraryPref): HomeData {
+    if (pref.empty) return this
+    val listed = libraries.arranged(pref)
+    val ids = listed.mapTo(HashSet()) { it.id }
+    val bands = orderedLibraries(arrivals, pref) { it.library.id }.filter { it.library.id in ids }
+    return copy(libraries = listed, arrivals = bands, shelves = homeShelves(bands))
+}
+
+
+private class HomePage(val client: EmbyClient, val last: HomeRaw?, val mark: String, val libraryPref: LibraryPref) {
     var resume: Got<com.gugugaga.core.QueryResult<BaseItemDto>>? = null
     var views: Got<List<LibraryEntry>>? = null
     val latest = HashMap<String, Got<List<BaseItemDto>>>()
@@ -295,7 +333,7 @@ private class HomePage(val client: EmbyClient, val last: HomeRaw?, val mark: Str
 
 
     private val libraries: List<LibraryEntry> get() = (views?.value ?: last?.libraries.orEmpty()).map { it.copy(titles = counts[it.id]) }
-    private val home get() = libraries.filter { it.onHome() }
+    private val home get() = libraries.arranged(libraryPref).filter { it.onHome() }
 
 
     val ready: Boolean
@@ -306,7 +344,9 @@ private class HomePage(val client: EmbyClient, val last: HomeRaw?, val mark: Str
             return has && if (basics) late else !patient
         }
 
-    private val resumeItems get() = resume?.value?.items ?: last?.resume.orEmpty()
+    private val resumeRaw get() = resume?.value?.items ?: last?.resume.orEmpty()
+    private val oneEach get() = oneCopyPerFilm(resumeRaw)
+    private val resumeItems get() = oneEach.items.take(RESUME_MOST)
     private fun latestItems(id: String) = latest[id]?.value ?: last?.latest?.get(id).orEmpty()
 
 
@@ -327,7 +367,8 @@ private class HomePage(val client: EmbyClient, val last: HomeRaw?, val mark: Str
         return HomeData(
             covers = if (CoverDeck.live) CoverBackdrops.dress(client, covers) else covers,
             resume = watching,
-            resumeTotal = maxOf(resume?.value?.totalRecordCount ?: last?.resumeTotal ?: 0, watching.size),
+
+            resumeTotal = maxOf((resume?.value?.totalRecordCount ?: last?.resumeTotal ?: 0) - oneEach.also { ResumeTwins.note(it.twins) }.dropped, watching.size),
             arrivals = arrivals,
             libraries = libraries,
             stage = stage,
@@ -353,5 +394,5 @@ private class HomePage(val client: EmbyClient, val last: HomeRaw?, val mark: Str
     }
 
 
-    fun raw() = HomeRaw(resumeItems, maxOf(resume?.value?.totalRecordCount ?: last?.resumeTotal ?: 0, resumeItems.size), libraries, home.associate { it.id to latestItems(it.id) }.filterValues { it.isNotEmpty() }, mark = mark)
+    fun raw() = HomeRaw(resumeRaw, maxOf(resume?.value?.totalRecordCount ?: last?.resumeTotal ?: 0, resumeRaw.size), libraries, home.associate { it.id to latestItems(it.id) }.filterValues { it.isNotEmpty() }, mark = mark)
 }

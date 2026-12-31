@@ -39,6 +39,12 @@ val gugaartVersion = rootProject.extra["gugaartVersion"] as String
 
 
 
+val gugaartEdition: String = providers.gradleProperty("gugaart.edition").orNull ?: "standard"
+if (gugaartEdition != "standard" && gugaartEdition != "tvbox") throw GradleException("-Pgugaart.edition 只能是 standard 或 tvbox，现在是「$gugaartEdition」")
+val tvboxEdition: Boolean = gugaartEdition == "tvbox"
+
+
+
 fun traktValue(key: String): String = providers.environmentVariable(key).orNull?.trim()?.takeIf { it.isNotEmpty() }
     ?: rootProject.file(".env").takeIf { it.isFile }?.readLines()?.firstNotNullOfOrNull { line ->
         Regex("""^\s*${Regex.escape(key)}\s*=\s*(.*)$""").find(line)?.groupValues?.get(1)?.trim()?.removeSurrounding("\"")?.takeIf { it.isNotEmpty() }
@@ -50,15 +56,17 @@ val generateBuildInfo = tasks.register("generateBuildInfo") {
     val code = rootProject.extra["gugaartVersionCode"] as Int
     val traktId = traktValue("TRAKT_CLIENT_ID")
     val traktSecret = traktValue("TRAKT_CLIENT_SECRET")
+    val tvbox = tvboxEdition
     inputs.property("version", version)
     inputs.property("code", code)
+    inputs.property("tvbox", tvbox)
     inputs.property("trakt", (traktId + traktSecret).hashCode())
     outputs.dir(out)
     doLast {
         val f = out.get().file("com/gugaart/desktop/BuildInfo.kt").asFile
         f.parentFile.mkdirs()
 
-        f.writeText("package com.gugaart.desktop\n\ninternal object BuildInfo {\n    const val APP_VERSION = \"$version\"\n    const val VERSION_CODE = $code\n    const val TRAKT_CLIENT_ID = \"$traktId\"\n    const val TRAKT_CLIENT_SECRET = \"$traktSecret\"\n}\n")
+        f.writeText("package com.gugaart.desktop\n\ninternal object BuildInfo {\n    const val APP_VERSION = \"$version\"\n    const val VERSION_CODE = $code\n    const val TRAKT_CLIENT_ID = \"$traktId\"\n    const val TRAKT_CLIENT_SECRET = \"$traktSecret\"\n    const val TVBOX = $tvbox\n}\n")
     }
 }
 
@@ -193,6 +201,7 @@ val prepareMpv = tasks.register<PrepareMpvTask>("prepareMpv") {
 
 
 val isMacBuild: Boolean = System.getProperty("os.name").startsWith("Mac")
+if (isMacBuild && tvboxEdition && packagingBuild) throw GradleException("macOS 没有 TVBox 版：在 Mac 上打包不能带 -Pgugaart.edition=tvbox")
 val macArch: String = if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) "arm64" else "x86_64"
 
 abstract class PrepareMacResourcesTask : DefaultTask() {
@@ -281,11 +290,14 @@ compose.desktop {
 
             targetFormats(if (isMacBuild) TargetFormat.Dmg else TargetFormat.Msi)
 
-            packageName = "GugaArt"
+
+
+            packageName = if (tvboxEdition) "gugaartTVBox" else "gugaart"
+            if (tvboxEdition) outputBaseDir.set(layout.buildDirectory.dir("compose/binaries-tvbox"))
             packageVersion = gugaartVersion
-            description = "GugaArt Player"
-            vendor = "GugaArt"
-            copyright = "GugaArt"
+            description = if (tvboxEdition) "gugaart TVBox" else "gugaart"
+            vendor = "gugaart"
+            copyright = "gugaart"
 
             appResourcesRootDir.set(if (isMacBuild) prepareMacResources.flatMap { it.outputDir } else prepareMpv.flatMap { it.outputDir })
 
@@ -303,14 +315,14 @@ compose.desktop {
 
             macOS {
                 bundleID = "com.gugugaga.art"
-                dockName = "咕咕嘎嘎"
-                packageName = "GugaArt"
+                dockName = "gugaart"
+                packageName = "gugaart"
                 appCategory = "public.app-category.entertainment"
                 minimumSystemVersion = "12.0"
                 layout.projectDirectory.file("packaging/icon.icns").asFile.takeIf { it.isFile }?.let { iconFile.set(it) }
                 infoPlist {
                     extraKeysRawXml = listOf(
-                        "CFBundleDisplayName" to "<string>咕咕嘎嘎</string>",
+                        "CFBundleDisplayName" to "<string>gugaart</string>",
 
                         "NSLocalNetworkUsageDescription" to "<string>用于连接局域网中的媒体服务器，以及发现可投屏的电视。</string>",
 
@@ -320,12 +332,13 @@ compose.desktop {
             }
             windows {
                 iconFile.set(layout.projectDirectory.file("packaging/icon.ico"))
-                menuGroup = "GugaArt"
+                menuGroup = if (tvboxEdition) "gugaart TVBox" else "gugaart"
                 shortcut = true
                 dirChooser = true
                 perUserInstall = true
 
-                upgradeUuid = "5e583908-1116-4f56-89e8-567d9df7aa78"
+
+                upgradeUuid = if (tvboxEdition) "35359b8f-f097-466f-a9b8-ef181b030e5d" else "5e583908-1116-4f56-89e8-567d9df7aa78"
             }
         }
     }
@@ -343,6 +356,8 @@ tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageT
 
 
 tasks.withType<Test>().configureEach {
+
+    systemProperty("gugaart.edition", gugaartEdition)
     systemProperty("gugaart.macProbe", System.getProperty("gugaart.macProbe", "false"))
     systemProperty("gugaart.keychainTest", providers.gradleProperty("gugaart.keychainTest").orNull ?: "false")
 }
@@ -534,8 +549,8 @@ if (isMacBuild) {
         dependsOn("createDistributable")
         appDir.set(layout.buildDirectory.dir("compose/binaries/main/app"))
         version.set(gugaartVersion)
-        appName.set("咕咕嘎嘎")
-        volumeName.set("咕咕嘎嘎 $gugaartVersion")
+        appName.set("gugaart")
+        volumeName.set("gugaart $gugaartVersion")
         workDir.set(layout.buildDirectory.dir("release/macdmg"))
         dmgFile.set(layout.buildDirectory.file("release/gugaart-$gugaartVersion-macos.dmg"))
         reportFile.set(layout.buildDirectory.file("release/gugaart-$gugaartVersion-macos.json"))

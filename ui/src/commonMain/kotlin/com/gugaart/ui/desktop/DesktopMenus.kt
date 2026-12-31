@@ -145,6 +145,12 @@ object DesktopAccountMenu {
                     open = false
                     g.nav.navigate(Route.History("favorites"))
                 }
+                com.gugaart.ui.download.rememberDownloads()?.takeIf { it.allowed || it.mine.isNotEmpty() }?.let {
+                    AccountRow(GuguIcon.Download, "下载", tag = "account-downloads") {
+                        open = false
+                        g.nav.navigate(Route.History(com.gugaart.ui.download.DOWNLOADS_TAB))
+                    }
+                }
 
 
                 AccountRow(GuguIcon.UserRound, "切换服务器", if (LocalDesktopHost.current.modifier == ModifierGlyph.Cmd) DesktopCommand.Servers.cmdHint else null, tag = "account-switch") {
@@ -315,6 +321,16 @@ object DesktopContextMenu {
     fun Host() {
         val t = target ?: return
         val g = LocalGraph.current
+
+        val album = remember(t) { com.gugaart.ui.data.RemoteBrowse.contentClient(g)?.let { com.gugaart.ui.data.Albums.itemOf(it, t) } }
+        if (stage == "album" && album != null) {
+            PaperDialog("desktop-album", onDismiss = ::close, width = 44f) {
+                BasicText(t.displayName, Modifier.padding(bottom = Guga.rem(1.2f)), style = Guga.song(rsp(2f), FontWeight.Black), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                SlipRule()
+                com.gugaart.ui.screens.albums.AlbumPicker(album, ::close)
+            }
+            return
+        }
         val chrome = LocalChrome.current
         val colors = Guga.colors
         val density = LocalDensity.current
@@ -362,11 +378,13 @@ object DesktopContextMenu {
                     }
                 } else if (t.kind == Kind.Series) {
                     CtxRow(GuguIcon.Play, if (seriesPlay.looking) LOOKING_FOR_NEXT else "播放", tag = "ctx-play") { seriesPlay.start(t) }
+                    CtxRow(GuguIcon.Shuffle, "随机播放", tag = "ctx-shuffle") { close(); com.gugaart.ui.data.shuffleSeries(g, t) }
                 }
                 CtxRow(GuguIcon.Heart, if (fav) "取消收藏" else "收藏", "V") {
                     g.toggleFavorite(chrome, favId, fav)
                     close()
                 }
+                if (album != null) CtxRow(GuguIcon.FolderOpen, com.gugaart.ui.screens.albums.AlbumCopy.ADD, tag = "ctx-album") { stage = "album" }
                 CtxRow(GuguIcon.Check, if (seen) "标记未看" else "标记已看", "W") {
                     g.togglePlayed(chrome, t.id, seen)
                     close()
@@ -389,6 +407,23 @@ object DesktopContextMenu {
                         CtxRow(GuguIcon.Lock, com.gugaart.ui.lock.PrivateCopy.HERE, tag = "ctx-private-here") { secret.hide(false, ::close) }
                         CtxRow(GuguIcon.Lock, com.gugaart.ui.lock.PrivateCopy.EVERYWHERE, tag = "ctx-private-all") { secret.hide(true, ::close) }
                         CtxRow(GuguIcon.X, "取消", tag = "ctx-private-back") { secret.back() }
+                    }
+                }
+
+                if (playable) com.gugaart.ui.download.rememberDownloads()?.let { dl ->
+                    val row = dl.rowOf(t.id)
+                    if (row != null || dl.allowed) {
+                        val label = when {
+                            row == null -> "下载"
+                            row.entry.status == com.gugaart.ui.download.DlStatus.Failed -> "重新下载"
+                            row.entry.paused -> "继续下载"
+                            row.entry.status == com.gugaart.ui.download.DlStatus.Done -> "删除下载…"
+                            else -> "取消下载…"
+                        }
+                        CtxRow(GuguIcon.Download, label, tag = "ctx-download") {
+                            close()
+                            com.gugaart.ui.download.downloadFromDesktop(dl, row, t, null)
+                        }
                     }
                 }
 

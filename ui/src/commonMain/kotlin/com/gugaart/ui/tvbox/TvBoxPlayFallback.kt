@@ -461,11 +461,34 @@ fun switchTvBoxLine(play: PlaySession, work: TvBoxRef, key: TvBoxLineKey?): Bool
 }
 
 
+
+
+
+internal fun tvboxLineAfter(table: TvBoxLineTable, from: String?): TvBoxLineKey? {
+    val rows = table.all.filter { it.kind == TvBoxLineKind.Line && it.key != null && !it.missing }
+    val at = rows.indexOfFirst { TvBoxTries.key(it.key!!) == from }
+    val turn = (rows.drop(at + 1) + rows.take(at + 1)).filter { TvBoxTries.key(it.key!!) != from }
+    return (turn.firstOrNull { !it.dead } ?: turn.firstOrNull())?.key
+}
+
+
+internal fun tryTvBoxLine(play: PlaySession, key: TvBoxLineKey): Boolean {
+    val s = play.controller.value
+    val ref = TvBoxRef.parse(s.itemId) ?: return false
+    if (ref.no == null && key.source != ref.item.routeId) return false
+    val no = TvBoxPlaying.of(s.itemId)?.episodeNo ?: episodeNoIn(ref) ?: return false
+    TvBoxLineHealth.pick(ref, no, key, playing = null, switching = false)
+    TvBoxTries.renew(s.itemId)
+    play.retry()
+    return true
+}
+
+
 private fun episodeNoIn(ref: TvBoxRef): Int? {
     ref.no?.let { return it }
     val i = ref.episode ?: return null
     val name = TvBoxDetails.get(ref)?.lines?.getOrNull(ref.line ?: 0)?.episodes?.getOrNull(i)?.name ?: return null
-    return tvboxEpisodeNumber(name, i)
+    return tvboxEpisodeKey(name, i)
 }
 
 class TvBoxAutoSwitchHandle(val switching: Boolean, val needLogin: SpiderPanPrompt.Ask?)

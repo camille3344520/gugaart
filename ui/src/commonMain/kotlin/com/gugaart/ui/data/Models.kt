@@ -48,6 +48,10 @@ data class Title(
     val year: Int? = null,
     val genres: List<String> = emptyList(),
 
+    val critic: Int? = null,
+
+    val regions: List<String> = emptyList(),
+
     val rating: String? = null,
     val officialRating: String? = null,
 
@@ -220,6 +224,8 @@ fun EmbyClient.titleOf(item: BaseItemDto): Title {
         year = item.productionYear,
         genres = item.genres.map { Rules.genreZh(it) }.filter { it.isNotEmpty() }.distinct(),
         rating = Rules.rating(item.communityRating),
+        critic = Rules.critic(item.criticRating),
+        regions = item.productionLocations.map { com.gugaart.ui.screens.wall.regionName(it) }.filter { it.isNotEmpty() }.distinct(),
         officialRating = item.officialRating?.trim()?.takeIf { it.isNotEmpty() },
         status = statusOf(item.status),
         art = art,

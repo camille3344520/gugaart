@@ -1,5 +1,6 @@
 package com.gugaart.ui.tvbox
 
+import com.gugaart.ui.lock.listedSubs
 import com.gugaart.ui.components.SheetHost
 import com.gugaart.ui.presswork.meltingRail
 import com.gugaart.ui.presswork.IssueCover
@@ -257,6 +258,7 @@ fun TvBoxPhoneSites(today: Today, onBack: (() -> Unit)? = null) {
 
 object TvBoxPhoneNav {
     var goHome: () -> Unit = {}
+    var goLive: () -> Unit = {}
 }
 
 
@@ -401,7 +403,7 @@ fun TvBoxPhoneSubs(onEnter: () -> Unit) {
             BasicText("TVBOX · 无需媒体服务器", style = Guga.song(12.sp, FontWeight.SemiBold, colors.spot, letterSpacing = 0.2.em), maxLines = 1)
             Spacer(Modifier.height(6.dp))
         }
-        for ((i, s) in TvBoxHub.subs.withIndex()) {
+        for ((i, s) in TvBoxHub.subs.listedSubs().withIndex()) {
             val using = s.id == TvBoxHub.activeId
             val manage = { TvBoxPhoneManage.sub(s.id) }
             PhoneRow(
@@ -414,7 +416,7 @@ fun TvBoxPhoneSubs(onEnter: () -> Unit) {
             }
         }
         if (adding) {
-            PaperField("订阅地址", url, { url = it; problem = null }, Modifier.padding(top = 12.dp), placeholder = "http(s)://…", keyboard = KeyboardType.Uri, ime = ImeAction.Done, onIme = { submit() }, error = problem != null, tag = "tvbox-phone-url")
+            PaperField("订阅地址", url, { url = it; problem = null }, Modifier.padding(top = 12.dp), placeholder = "订阅、直播列表或采集站地址", keyboard = KeyboardType.Uri, ime = ImeAction.Done, onIme = { submit() }, error = problem != null, tag = "tvbox-phone-url")
             problem?.let { BasicText(it, Modifier.padding(top = 6.dp), style = Guga.note(12.sp, colors.seal)) }
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip("进入", true, { submit() })

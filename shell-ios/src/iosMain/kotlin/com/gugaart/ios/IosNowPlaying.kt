@@ -123,7 +123,7 @@ internal object IosNowPlaying {
             combine(controller.snapshot, controller.clock, play.haltedNow) { s, c, h -> Triple(s, c, h) }.conflate().collect { (snap, clock, halted) ->
 
                 val secret = com.gugaart.ui.player.PrivatePlay.covers(snap)
-                val state = IosNowPlayingState.of(snap, clock)?.let { if (halted) it.copy(paused = true) else it }
+                val state = IosNowPlayingState.of(play.withQueue(snap), clock)?.let { if (halted) it.copy(paused = true) else it }
                     ?.let { if (secret) it.copy(title = com.gugaart.ui.player.PRIVATE_VIDEO, subtitle = "") else it } ?: return@collect
 
                 val cover = if (secret) com.gugaart.ui.player.PRIVATE_VIDEO else state.itemId

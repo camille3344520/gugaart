@@ -88,6 +88,23 @@ data class WallPref(
 }
 
 
+data class WallMore(val regions: Set<String> = emptySet(), val uhd: Boolean = false) {
+    val empty: Boolean get() = regions.isEmpty() && !uhd
+
+    companion object {
+        fun parse(o: JsonObject?): WallMore = WallMore(
+            (o?.get("regions") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }?.toSet().orEmpty(),
+            (o?.get("uhd") as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true,
+        )
+    }
+
+    fun encode(): JsonObject = buildJsonObject {
+        put("regions", buildJsonArray { regions.forEach { add(JsonPrimitive(it)) } })
+        put("uhd", uhd)
+    }
+}
+
+
 
 
 
@@ -114,6 +131,10 @@ data class GugaPrefs(
 
     val wall: Map<String, WallPref> = emptyMap(),
 
+    val libraries: Map<String, LibraryPref> = emptyMap(),
+
+    val wallMore: Map<String, WallMore> = emptyMap(),
+
 
 
 
@@ -135,6 +156,11 @@ data class GugaPrefs(
     val danmakuFont: String? = null,
 
     val creditsAutoNext: Boolean = true,
+
+    val seekKeys: Boolean = true,
+    val stepKeys: Boolean = true,
+
+    val pipAuto: Boolean = true,
 
 
 
@@ -165,6 +191,12 @@ data class GugaPrefs(
     val appLock: Boolean = false,
     val appLockAfterMin: Int = 5,
     val appLockBio: Boolean = true,
+
+    val searchIdeas: Boolean = true,
+
+    val backStepSec: Int = 0,
+
+    val pauseBackSec: Int = 0,
 ) {
 
     val audioBoost: com.gugugaga.app.player.AudioBoost get() = com.gugugaga.app.player.AudioBoost(dialogueBoost, audioGainDb)
@@ -173,6 +205,10 @@ data class GugaPrefs(
     val showMascot: Boolean get() = mascot != MascotPref.Off
 
     val mascotSpeaks: Boolean get() = mascot == MascotPref.On
+
+    fun withWall(id: String, pref: WallPref, more: WallMore): GugaPrefs =
+        copy(wall = wall + (id to pref), wallMore = if (more.empty) wallMore - id else wallMore + (id to more))
+
 
     fun idleHomeFor(mode: com.gugugaga.ds.theme.UiMode): Boolean = idleHome ?: (mode == com.gugugaga.ds.theme.UiMode.Tv)
 
@@ -218,16 +254,24 @@ data class GugaPrefs(
                 appLock = bool("appLock", false),
                 appLockAfterMin = (o["appLockAfterMin"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.takeIf { it in com.gugaart.ui.lock.AppLock.AFTER_STEPS } ?: 5,
                 appLockBio = bool("appLockBio", true),
+                searchIdeas = bool("searchIdeas", true),
+                backStepSec = (o["backStepSec"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.takeIf { it in 1..600 } ?: 0,
+                pauseBackSec = (o["pauseBackSec"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.takeIf { it in com.gugaart.ui.player.PAUSE_BACK_CHOICES } ?: 0,
                 danmakuSeeded = bool("danmakuSeeded", false),
                 subLangsSeeded = bool("subLangsSeeded", false),
                 tocHintSeen = bool("tocHintSeen", false),
                 wall = (o["wall"] as? JsonObject)?.mapValues { (_, v) -> WallPref.parse(v as? JsonObject) }.orEmpty(),
+                libraries = parseLibraries(o["libraries"]),
+                wallMore = (o["wallMore"] as? JsonObject)?.mapValues { (_, v) -> WallMore.parse(v as? JsonObject) }?.filterValues { !it.empty }.orEmpty(),
                 subtitleOnline = bool("subtitleOnline", true),
                 subtitleAutoBest = bool("subtitleAutoBest", false),
 
                 subtitleAutoDownload = (o["subtitleAutoDownload"] as? JsonPrimitive)?.content != "off",
-                subStyle = SubStylePrefs.parse(o["subStyle"] as? JsonObject),
+                subStyle = SubStylePrefs.parse(o["subStyle"] as? JsonObject).withFine(o["subFine"] as? JsonObject),
                 creditsAutoNext = bool("creditsAutoNext", true),
+                seekKeys = bool("seekKeys", true),
+                stepKeys = bool("stepKeys", true),
+                pipAuto = bool("pipAuto", true),
                 audioPassthrough = (o["audioPassthrough"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull,
                 matchFrameRate = bool("matchFrameRate", true),
                 downloadWifiOnly = bool("downloadWifiOnly", true),
@@ -252,7 +296,7 @@ data class GugaPrefs(
 
     fun encode(previous: String? = null): String = buildJsonObject {
 
-        parseObject(previous)?.forEach { (k, v) -> if (k != "danmakuFont" && k != "itemShaders" && k != "idleHome" && k != "editorNotes" && k != "audioPassthrough" && k != "homeRowOrder") put(k, v) }
+        parseObject(previous)?.forEach { (k, v) -> if (k != "danmakuFont" && k != "itemShaders" && k != "idleHome" && k != "editorNotes" && k != "audioPassthrough" && k != "homeRowOrder" && k != "wallMore" && k != "libraries" && k != "subFine") put(k, v) }
         put("spotColorFollowsCover", spotColorFollowsCover)
         put("mascot", mascot.id)
         put("subtitleDefault", subtitleDefault.id)
@@ -265,15 +309,24 @@ data class GugaPrefs(
         put("appLock", appLock)
         put("appLockAfterMin", appLockAfterMin)
         put("appLockBio", appLockBio)
+        put("searchIdeas", searchIdeas)
+        put("backStepSec", backStepSec)
+        put("pauseBackSec", pauseBackSec)
         put("danmakuSeeded", danmakuSeeded)
         put("subLangsSeeded", subLangsSeeded)
         put("tocHintSeen", tocHintSeen)
         put("wall", buildJsonObject { wall.forEach { (k, v) -> put(k, v.encode()) } })
+        if (libraries.isNotEmpty()) put("libraries", encodeLibraries(libraries))
+        if (wallMore.isNotEmpty()) put("wallMore", buildJsonObject { wallMore.forEach { (k, v) -> put(k, v.encode()) } })
         put("subtitleOnline", subtitleOnline)
         put("subtitleAutoBest", subtitleAutoBest)
         if (subtitleAutoDownload) put("subtitleAutoDownload", true) else put("subtitleAutoDownload", "off")
         put("subStyle", subStyle.encode())
+        subStyle.fine()?.let { put("subFine", it) }
         put("creditsAutoNext", creditsAutoNext)
+        put("seekKeys", seekKeys)
+        put("stepKeys", stepKeys)
+        put("pipAuto", pipAuto)
         audioPassthrough?.let { put("audioPassthrough", it) }
         put("matchFrameRate", matchFrameRate)
         put("downloadWifiOnly", downloadWifiOnly)
@@ -285,6 +338,9 @@ data class GugaPrefs(
     }.toString()
 }
 
+
+
+fun pipAutoOf(local: LocalStore): Boolean = GugaPrefs.parse(local.get(GugaSettingsStore.KEY)).pipAuto
 
 
 fun audioPassthroughOf(local: LocalStore, platformLabel: String): Boolean =

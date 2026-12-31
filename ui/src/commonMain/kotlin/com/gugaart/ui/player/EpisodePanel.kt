@@ -69,7 +69,7 @@ fun EpisodePanel(snap: PlayerSnapshot, chapters: (@Composable () -> Unit)? = nul
         val had = remember { booleanArrayOf(false) }
         SideEffect { if (!leaving) had[0] = chapters != null }
         val both = chapters != null || leaving && had[0]
-        val kicker = if (tab == PlayerPanel.Eps) season else snap.item?.indexNumber?.let { "第 $it 集 · " }.orEmpty()
+        val kicker = if (tab == PlayerPanel.Eps) season else snap.item?.let { e -> e.indexNumber?.let { episodeWord(it, e.name) + " · " } }.orEmpty()
         PanelHeader(tab, kicker = kicker + tab.english, titles = if (!both) null else ({
             Row(Modifier.testTag("panel-eps-tabs"), horizontalArrangement = Arrangement.spacedBy(TITLES_APART * t.k)) {
                 for (p in listOf(PlayerPanel.Eps, PlayerPanel.Chapters)) TitleTab(p.word, p == tab, "eps-tab-${p.id}") { onChapters = p == PlayerPanel.Chapters && chapters != null }
@@ -86,7 +86,7 @@ fun EpisodePanel(snap: PlayerSnapshot, chapters: (@Composable () -> Unit)? = nul
             LazyColumn(Modifier.fillMaxSize().softEnds(state), state = state) {
                 items(snap.episodes.size, key = { snap.episodes[it].id }) { i ->
                     val e = snap.episodes[i]
-                    PanelOption(e.name, e.id == snap.itemId, { if (e.id != snap.itemId) g.playEpisode(e.id) }, number = Rules.episodeNo(e.indexNumber ?: (i + 1)))
+                    PanelOption(e.name, e.id == snap.itemId, { if (e.id != snap.itemId) g.playEpisode(e.id) }, number = episodeRowNumber(e.indexNumber, e.name.orEmpty(), i + 1))
                 }
             }
             return@Column
@@ -214,7 +214,7 @@ private fun TitleTab(text: String, selected: Boolean, tag: String, onClick: () -
 
 
 @Composable
-private fun PanelChip(text: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+internal fun PanelChip(text: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     val colors = Guga.colors
     val t = Guga.player
     val press = rememberPressState()

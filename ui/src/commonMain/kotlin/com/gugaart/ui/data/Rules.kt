@@ -78,6 +78,9 @@ object Rules {
 
 
 
+    fun critic(r: Double?): Int? = r?.takeIf { it > 0.0 }?.roundToInt()?.coerceIn(1, 100)
+
+
     fun rating(r: Double?): String? {
         if (r == null || r <= 0.0 || r.isNaN()) return null
         val tenths = (r * 10).roundToInt()

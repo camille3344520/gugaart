@@ -58,7 +58,7 @@ object TvDanmakuPickerSpec {
 }
 
 
-fun tvPickerKeys(phase: DanmakuPhase, candidates: Int, hits: Int, quick: Int = 0): List<String> = buildList {
+fun tvPickerKeys(phase: DanmakuPhase, candidates: Int, hits: Int, quick: Int = 0, link: Boolean = false): List<String> = buildList {
     if (phase == DanmakuPhase.Unconfigured) {
         add("dmp-settings")
         return@buildList
@@ -66,6 +66,7 @@ fun tvPickerKeys(phase: DanmakuPhase, candidates: Int, hits: Int, quick: Int = 0
     if (phase == DanmakuPhase.Failed || phase == DanmakuPhase.Unrecognized) add("dmp-retry")
     repeat(candidates) { add("dmp-c-$it") }
     add("dmp-search")
+    if (link) add("dmp-link")
     repeat(quick) { add("dmp-q-$it") }
     add("dmp-repick")
     repeat(hits) { add("dmp-h-$it") }
@@ -91,7 +92,11 @@ fun BoxScope.TvDanmakuPicker(d: PlayerDanmaku, search: DanmakuSearch, itemId: St
     val inUse = st.candidates.firstOrNull()?.animeId?.takeIf { st.phase == DanmakuPhase.Ready }
     val quick = remember(st.candidates, season, main) { seasonAltQueries(st.candidates, season, main) }
     val hits = hitsSeasonFirst(search.hits.orEmpty(), season).take(TvDanmakuPickerSpec.HITS)
-    val keys = tvPickerKeys(st.phase, st.candidates.size, hits.size, quick.size)
+
+    com.gugaart.ui.player.LocalDanmakuSearchSink.current?.let { sink -> LaunchedEffect(search) { sink(search) } }
+    val links = search.links
+    val keys = tvPickerKeys(st.phase, st.candidates.size, hits.size, quick.size, link = links.isNotEmpty())
+    val loadLinks: () -> Unit = { scope.launch { if (search.load(d, itemId)) onClose() } }
     val dark = TvPlayerSpec.DARK
     Box(Modifier.align(Alignment.CenterStart).width(TvDanmakuPickerSpec.WIDTH).fillMaxHeight().background(dark.copy(alpha = 0.96f)).border(1.dp, colors.line).testTag("tv-dm-picker")) {
         Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 64.dp, end = 48.dp, top = 56.dp, bottom = 56.dp)) {
@@ -115,6 +120,7 @@ fun BoxScope.TvDanmakuPicker(d: PlayerDanmaku, search: DanmakuSearch, itemId: St
             shown.forEachIndexed { i, c ->
                 val current = c.animeId == inUse
                 TvBlockFocus("dmp-c-$i", {
+                    com.gugaart.ui.player.DanmakuLinks.drop(itemId)
                     com.gugaart.ui.player.DanmakuSeasonGuard.userChose = com.gugaart.ui.player.DanmakuPickerBoard.currentItem
                     d.pick(c)
                     onClose()
@@ -140,7 +146,9 @@ fun BoxScope.TvDanmakuPicker(d: PlayerDanmaku, search: DanmakuSearch, itemId: St
                         if (editing) {
                             TvEditText(search.query, { search.query = it }, false, KeyboardType.Text, ImeAction.Search, onIme = {
                                 onEditing(false)
-                                scope.launch {
+
+                                if (search.links.isNotEmpty()) groups.move(TvDir.Down, g.focus)
+                                else scope.launch {
                                     search.run(d)
                                     groups.enter("dmp", g.focus)
                                 }
@@ -149,10 +157,14 @@ fun BoxScope.TvDanmakuPicker(d: PlayerDanmaku, search: DanmakuSearch, itemId: St
                                 if (dir == TvDir.Down || dir == TvDir.Up) groups.move(dir, g.focus)
                             })
                         } else {
-                            val text = search.query.ifEmpty { "输入片名" }
-                            BasicText(if (search.searching) "搜索中…" else text, style = Guga.song(28.sp, color = if (focused) colors.onInk else if (search.query.isEmpty()) colors.faint else colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val text = search.query.ifEmpty { "片名或视频网页链接" }
+                            BasicText(if (search.searching && links.isEmpty()) "搜索中…" else text, style = Guga.song(28.sp, color = if (focused) colors.onInk else if (search.query.isEmpty()) colors.faint else colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                }
+                if (links.isNotEmpty()) {
+                    TvAction("dmp-link", if (search.searching) "加载中…" else "按链接加载弹幕", ink = true, onClick = loadLinks)
+                    BasicText(com.gugaart.ui.player.linkHint(links.size), Modifier.padding(top = 6.dp), style = Guga.song(21.sp, color = colors.dim), maxLines = 2)
                 }
                 search.error?.let { BasicText(it, Modifier.padding(top = 6.dp), style = Guga.song(22.sp, color = colors.seal), maxLines = 2) }
                 quick.forEachIndexed { i, q ->
@@ -168,6 +180,7 @@ fun BoxScope.TvDanmakuPicker(d: PlayerDanmaku, search: DanmakuSearch, itemId: St
                 if (search.hits?.isEmpty() == true) BasicText("无结果", Modifier.padding(top = 10.dp), style = Guga.song(22.sp, color = colors.dim), maxLines = 1)
                 hits.forEachIndexed { i, a ->
                     TvBlockFocus("dmp-h-$i", {
+                        com.gugaart.ui.player.DanmakuLinks.drop(itemId)
                         com.gugaart.ui.player.DanmakuSeasonGuard.userChose = com.gugaart.ui.player.DanmakuPickerBoard.currentItem
                         d.pickManual(a)
                         onClose()

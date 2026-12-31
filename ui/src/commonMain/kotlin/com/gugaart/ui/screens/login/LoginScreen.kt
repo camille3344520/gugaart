@@ -1,5 +1,10 @@
 package com.gugaart.ui.screens.login
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.unit.TextUnit
+import com.gugaart.ui.components.TextLink
+import com.gugaart.ui.servers.ServerImport
+import com.gugaart.ui.servers.readServerText
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -131,6 +136,16 @@ fun LoginScreen(today: Today) {
 }
 
 
+@Composable
+internal fun QuickCodeView(code: String, size: TextUnit, text: TextUnit, modifier: Modifier = Modifier) {
+    val colors = Guga.colors
+    Column(modifier.testTag("quick-code")) {
+        BasicText(code, style = Guga.numeral(size, colors.ink), maxLines = 1)
+        BasicText("在已登录的 Jellyfin 中打开“快速连接”，输入此代码", Modifier.padding(top = 8.dp), style = Guga.song(text, color = colors.dim), maxLines = 3)
+    }
+}
+
+
 
 
 
@@ -153,6 +168,9 @@ fun rememberLoginFlow(): LoginFlow {
     val route = graph.nav.route
     val signedIn = session != null
     LaunchedEffect(revision, status) { model.load() }
+    DisposableEffect(model) { onDispose { model.stopQuick() } }
+
+    LaunchedEffect(ServerImport.pending) { ServerImport.take()?.let(model::applyDraft) }
 
 
     val wanted = route as? Route.Login
@@ -356,6 +374,10 @@ private fun AddServer(model: LoginModel) {
                 BasicText("连接失败：${model.addError}", style = Guga.note(Guga.type.caption * 1.06f, colors.seal), maxLines = 3)
             }
         }
+        model.importNote?.let { BasicText(it, Modifier.padding(top = 14.dp).testTag("login-import-note"), style = Guga.note(Guga.type.caption, colors.dim), maxLines = 2) }
+        @Suppress("DEPRECATION")
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        TextLink("从文本识别", { model.applyDraft(readServerText(clipboard.getText()?.text.orEmpty())) }, Modifier.padding(top = 18.dp).testTag("login-import"), color = colors.spot)
 
         WideButton(
             "下一步：登录",
@@ -432,6 +454,14 @@ private fun SignIn(model: LoginModel) {
             trailing = GuguIcon.ChevronRight.takeIf { !model.busy },
             enabled = !model.busy && model.username.isNotBlank(),
         )
+        if (model.quickAvailable) {
+            val code = model.quickCode
+            if (code == null) TextLink("快速连接（无需输入密码）", model::startQuick, Modifier.padding(top = 18.dp).testTag("login-quick"), color = colors.spot)
+            else {
+                QuickCodeView(code, 44.sp, Guga.type.caption, Modifier.padding(top = 18.dp))
+                TextLink("取消快速连接", model::stopQuick, Modifier.padding(top = 10.dp).testTag("login-quick-cancel"), color = colors.dim)
+            }
+        }
         Rule(Modifier.padding(top = 28.dp))
 
         if (LocalGugaPrefs.current.showMascot) {

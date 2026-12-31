@@ -208,8 +208,11 @@ fun AppGraph.hideFromResume(chrome: PageChrome, id: String) {
     val client = com.gugaart.ui.data.RemoteBrowse.contentClient(this) ?: return
     scope.launch {
         try {
-            client.hideFromResume(id, true)
-            com.gugaart.ui.screens.home.HomeStore.drop(client, id, resumeOnly = true)
+
+            for (each in listOf(id) + com.gugaart.ui.screens.home.ResumeTwins.of(id)) {
+                client.hideFromResume(each, true)
+                com.gugaart.ui.screens.home.HomeStore.drop(client, each, resumeOnly = true)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

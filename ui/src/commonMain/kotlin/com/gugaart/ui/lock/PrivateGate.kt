@@ -108,6 +108,11 @@ object PrivateGate {
     }
 
 
+    internal fun openWithApp() {
+        open = true
+    }
+
+
     internal fun dismissed() {
         if (!asking) return
         val no = otherwise

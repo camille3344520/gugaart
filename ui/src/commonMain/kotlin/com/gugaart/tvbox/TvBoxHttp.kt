@@ -6,7 +6,10 @@ import io.ktor.client.plugins.HttpRedirect
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsBytes
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
+import io.ktor.utils.io.cancel
+import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -17,10 +20,18 @@ class TvBoxResponse(
     val headers: Map<String, String>,
     val body: ByteArray,
     val finalUrl: String,
+
+    val cut: Boolean = false,
 )
 
 fun interface TvBoxHttp {
     suspend fun get(url: String, headers: Map<String, String>): TvBoxResponse
+
+
+    suspend fun getAtMost(url: String, headers: Map<String, String>, max: Int): TvBoxResponse {
+        val r = get(url, headers)
+        return if (r.body.size <= max) r else TvBoxResponse(r.status, r.headers, r.body.copyOf(max), r.finalUrl, cut = true)
+    }
 }
 
 suspend fun TvBoxHttp.get(url: String): TvBoxResponse = get(url, emptyMap())
@@ -39,7 +50,7 @@ fun defaultTvBoxHttp(): TvBoxHttp {
             checkHttpMethod = false
         }
     }
-    return TvBoxHttp { url, headers ->
+    suspend fun fetch(url: String, headers: Map<String, String>, max: Int?): TvBoxResponse =
         try {
             withTimeout(REQUEST_TIMEOUT_MS) {
                 client.prepareGet(url) {
@@ -54,11 +65,27 @@ fun defaultTvBoxHttp(): TvBoxHttp {
                     for ((name, values) in resp.headers.entries()) {
                         respHeaders[name.lowercase()] = values.joinToString(", ")
                     }
+                    var cut = false
+                    val body = if (max == null) resp.bodyAsBytes() else {
+                        val channel = resp.bodyAsChannel()
+                        var buf = ByteArray(minOf(max + 1, 64 * 1024))
+                        var n = 0
+                        while (n <= max) {
+                            if (n == buf.size) buf = buf.copyOf(minOf(max + 1, buf.size * 2))
+                            val got = channel.readAvailable(buf, n, buf.size - n)
+                            if (got < 0) break
+                            n += got
+                        }
+                        cut = n > max
+                        if (cut) channel.cancel(null)
+                        buf.copyOf(minOf(n, max))
+                    }
                     TvBoxResponse(
                         status = resp.status.value,
                         headers = respHeaders,
-                        body = resp.bodyAsBytes(),
+                        body = body,
                         finalUrl = resp.call.request.url.toString(),
+                        cut = cut,
                     )
                 }
             }
@@ -66,6 +93,9 @@ fun defaultTvBoxHttp(): TvBoxHttp {
             currentCoroutineContext().ensureActive()
             throw IllegalStateException("request timed out after ${REQUEST_TIMEOUT_MS}ms: $url", e)
         }
+    return object : TvBoxHttp {
+        override suspend fun get(url: String, headers: Map<String, String>) = fetch(url, headers, null)
+        override suspend fun getAtMost(url: String, headers: Map<String, String>, max: Int) = fetch(url, headers, max)
     }
 }
 

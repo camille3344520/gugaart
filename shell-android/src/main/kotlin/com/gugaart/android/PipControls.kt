@@ -114,13 +114,15 @@ internal class PipControls(private val activity: ComponentActivity, private val 
                     val outside = snapshotFlow { Outside(p.onward, p.halted, AudioOnly.on, Cast.active != null, AppLock.shown || AppLock.task != null) }
 
                     val step = graph.settings.state.map { it.playbackPrefs.seekStepSec.coerceAtLeast(1) }.distinctUntilChanged()
+
+                    val auto = com.gugaart.ui.data.pipAutoOf(graph.deps.local)
                     combine(p.controller.snapshot, p.controller.clock, picture, step, outside) { snap, clock, rect, stepSec, o ->
                         val aspect = host.videoAspect
                         if (aspect > 0f || ratio == 0) ratio = LayoutMath.pipRational(aspect).first
-                        val plan = pipPlan(snap, clock, stepSec, o.onward, o.halted, o.audioOnly, o.casting, locked = AppLock.enabled || o.locked || com.gugaart.ui.player.PrivatePlay.covers(snap))
+                        val plan = pipPlan(p.withQueue(snap), clock, stepSec, o.onward, o.halted, o.audioOnly, o.casting, locked = AppLock.enabled || o.locked || com.gugaart.ui.player.PrivatePlay.covers(snap))
                         Want(
 
-                            if (rect == null) plan.copy(autoEnter = false) else plan,
+                            if (rect == null || !auto) plan.copy(autoEnter = false) else plan,
                             ratio,
                             rect?.let { sourceIn(it, ratio / 1000.0) },
                         )

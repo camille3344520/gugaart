@@ -174,6 +174,7 @@ fun DesktopPages(route: Route, today: Today) {
             DesktopMasthead(today.copy(volume = today.volume + shell.reprints))
 
             com.gugaart.ui.tvbox.PanLoginHost()
+            com.gugaart.ui.tvbox.TvBoxDesktopDialogsHost()
             com.gugaart.ui.tvbox.TvBoxDesktopActionHost()
             com.gugaart.ui.tvbox.TvBoxActionToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp), tv = false)
             com.gugaart.ui.components.AppTipHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp))
@@ -198,7 +199,7 @@ private fun DesktopPageOf(page: IssuePage, today: Today, tvbox: Boolean, signedI
         is Route.Library -> com.gugaart.ui.lock.PrivateGuard(route.id, library = true) { DesktopLibraryScreen(route.id, today) }
         is Route.Search -> if (tvbox) com.gugaart.ui.tvbox.TvBoxDesktopSearch(route.q, today) else DesktopSearchScreen(route.q, today)
         is Route.Item -> com.gugaart.ui.lock.PrivateGuard(route.id) { DesktopItemScreen(route.id, today) }
-        is Route.History -> if (route.tab == com.gugaart.ui.lock.PRIVATE_TAB) com.gugaart.ui.screens.me.PrivatePage() else if (tvbox && (!signedIn || route.tab == "favorites")) com.gugaart.ui.tvbox.TvBoxDesktopMe(today, favorites = route.tab == "favorites") else DesktopMeScreen(today, route.tab)
+        is Route.History -> if (route.tab == com.gugaart.ui.download.DOWNLOADS_TAB) com.gugaart.ui.download.DesktopDownloads() else if (route.tab == com.gugaart.ui.lock.PRIVATE_TAB) com.gugaart.ui.screens.me.PrivatePage() else if (route.tab == com.gugaart.ui.screens.me.YEAR_TAB) com.gugaart.ui.screens.me.WatchYearPage() else if (com.gugaart.ui.screens.albums.isAlbumsTab(route.tab)) com.gugaart.ui.screens.albums.AlbumsPage(route.tab.orEmpty()) else if (tvbox && (!signedIn || route.tab == "favorites")) com.gugaart.ui.tvbox.TvBoxDesktopMe(today, favorites = route.tab == "favorites") else DesktopMeScreen(today, route.tab)
         is Route.Settings -> if (com.gugaart.ui.tvbox.TvBoxHub.active != null && route.section == com.gugaart.ui.screens.settings.SETTINGS_SITES) com.gugaart.ui.tvbox.TvBoxDesktopSites(today) else DesktopSettingsScreen(route.section, today)
         Route.Servers, is Route.Login -> DesktopLoginScreen(today, chrome = true)
         else -> DesktopComing(today, "此页面")

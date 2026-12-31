@@ -250,6 +250,9 @@ fun MeScreen(today: Today, onOpenFavs: (() -> Unit)? = null, onOpenSets: (() -> 
             Rule()
             PageRow(++n, "收藏", data?.favorites?.let { if (it > 0) "$it 部收藏" else "暂无收藏" }) { (onOpenFavs ?: { graph.nav.navigate(Route.History("favorites")) })() }
             Rule()
+            val albums = com.gugaart.ui.data.Albums.all().size
+            PageRow(++n, com.gugaart.ui.screens.albums.AlbumCopy.TITLE, if (albums > 0) "$albums 个专辑" else com.gugaart.ui.screens.albums.AlbumCopy.EMPTY) { graph.nav.navigate(Route.History(com.gugaart.ui.screens.albums.ALBUMS_TAB)) }
+            Rule()
 
             if (com.gugaart.ui.data.Privacy.any) {
                 PageRow(++n, com.gugaart.ui.lock.PrivateSettingsCopy.TITLE, null) { graph.nav.navigate(Route.History(com.gugaart.ui.lock.PRIVATE_TAB)) }
@@ -267,6 +270,10 @@ fun MeScreen(today: Today, onOpenFavs: (() -> Unit)? = null, onOpenSets: (() -> 
                 WatchCalendar(st, 13.dp, 3.dp, Modifier.padding(top = 16.dp))
                 BasicText(calendarCaption(st), Modifier.padding(top = 8.dp, bottom = 18.dp), style = Guga.song(Guga.type.caption, color = colors.dim), maxLines = 1)
                 Rule()
+                rememberEntryYear()?.let { year ->
+                    PageRow(++n, yearEntryLabel(year), null) { graph.nav.navigate(Route.History(YEAR_TAB)) }
+                    Rule()
+                }
             }
 
             SectionHeader("特别称号", "SPECIAL", Modifier.padding(top = 26.dp), trailing = "${RankBoard.owned.size} / ${Specials.COUNT}")
@@ -317,7 +324,7 @@ fun MeScreen(today: Today, onOpenFavs: (() -> Unit)? = null, onOpenSets: (() -> 
             Rule()
             PageRow(++n, "关于", graph.deps.appVersion) { graph.nav.navigate(Route.Settings("about")) }
             Rule()
-            BasicText("咕咕嘎嘎 · 第三方 Emby 客户端", Modifier.fillMaxWidth().padding(top = 30.dp), style = Guga.song(Guga.type.caption, color = colors.faint, letterSpacing = 0.2.em).copy(textAlign = TextAlign.Center), maxLines = 1)
+            BasicText("gugaart · 第三方 Emby 客户端", Modifier.fillMaxWidth().padding(top = 30.dp), style = Guga.song(Guga.type.caption, color = colors.faint, letterSpacing = 0.2.em).copy(textAlign = TextAlign.Center), maxLines = 1)
 
             Spacer(Modifier.height(150.dp + dimens.tabLift))
         }

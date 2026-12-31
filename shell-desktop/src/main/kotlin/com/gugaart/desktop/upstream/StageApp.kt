@@ -8,6 +8,7 @@
 
 
 
+
 package com.gugaart.desktop.upstream
 
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -142,7 +143,7 @@ fun StageContent(stage: VideoStage, graph: AppGraph, controls: StageWindowContro
         stage.setNeutral(c)
         mpv.setBackground(hexOf(c))
     }
-    val title = "${pageTitleForPath(graph.nav.pathname)} · 咕咕嘎嘎"
+    val title = "${pageTitleForPath(graph.nav.pathname)} · ${graph.deps.productName}"
     LaunchedEffect(title) {
         stage.frame.title = title
         stage.ui.title = title
@@ -231,7 +232,7 @@ class WindowStateStore(private val file: File) {
             p["w"] = s.bounds.width.toString()
             p["h"] = s.bounds.height.toString()
             p["maximized"] = s.maximized.toString()
-            file.outputStream().use { p.store(it, "咕咕嘎嘎播放器 window state") }
+            file.outputStream().use { p.store(it, "gugaart window state") }
         }
     }
 
@@ -282,14 +283,14 @@ class StageSession private constructor(val options: StageOptions) {
     val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
     @Volatile var stage: VideoStage? = null
         private set
-    val controls = StageWindowControls({ stage }, ::quit)
+    val controls = StageWindowControls({ stage }, ::userQuit)
     val mpv = MpvHost(
         host = { stage?.takeIf { it.canvasHwnd != 0L } },
         extraArgs = listOf(
             "--gpu-shader-cache-dir=" + File(options.dataDir, "cache/mpv-shader").apply { mkdirs() }.absolutePath,
             "--vd-lavc-threads=0",
 
-            "--force-media-title=咕咕嘎嘎",
+            "--force-media-title=gugaart",
 
             "--media-controls=no",
         ),
@@ -320,7 +321,7 @@ class StageSession private constructor(val options: StageOptions) {
         val bounds = options.bounds ?: com.gugaart.desktop.openOnItsScreen(WindowStateStore.initialBounds(saved?.bounds))
 
 
-        val s = VideoStage(graph.deps.productName, NEUTRAL_DARK, bounds, alwaysOnTop = options.alwaysOnTop, onKey = { e -> com.gugugaga.app.player.PlayerKeyRouter.dispatch(e) }, onCloseRequest = ::quit) { st ->
+        val s = VideoStage(graph.deps.productName, NEUTRAL_DARK, bounds, alwaysOnTop = options.alwaysOnTop, onKey = { e -> com.gugugaga.app.player.PlayerKeyRouter.dispatch(e) }, onCloseRequest = ::userQuit) { st ->
             StageContent(st, graph, controls, mpv, { minimum?.player = it; if (!it) nowPlaying.detach() }) { app -> options.wrap { nowPlaying.Provide(app) } }
         }
         stage = s
@@ -338,6 +339,12 @@ class StageSession private constructor(val options: StageOptions) {
         s.ui.toFront()
         s.focusUiContent()
         controls.sync()
+    }
+
+
+    private fun userQuit() {
+        if (!quitting && com.gugaart.ui.download.DownloadSheet.holdQuit(::quit)) return
+        quit()
     }
 
 
@@ -368,7 +375,12 @@ class StageSession private constructor(val options: StageOptions) {
         fun start(o: StageOptions): StageSession {
             val session = StageSession(o)
             installDesktopCrashGuard(session.graph)
-            if (javax.swing.SwingUtilities.isEventDispatchThread()) session.open() else javax.swing.SwingUtilities.invokeAndWait { session.open() }
+
+            val open = {
+                com.gugaart.ui.tvbox.startTvBox(session.graph)
+                session.open()
+            }
+            if (javax.swing.SwingUtilities.isEventDispatchThread()) open() else javax.swing.SwingUtilities.invokeAndWait { open() }
             return session
         }
     }

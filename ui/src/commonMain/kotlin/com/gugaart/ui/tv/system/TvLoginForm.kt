@@ -96,6 +96,7 @@ import com.gugugaga.ds.icons.GuguIcon
 
 
 object TvFormKeys {
+    const val QUICK = "form-quick"
     const val ADDR = "f-addr"
     const val USER = "f-user"
     const val PASS = "f-pass"
@@ -341,9 +342,13 @@ fun TvLoginForm(model: LoginModel, form: TvFormState) {
                 )
             }
         }
-        TvGroup("form-act", listOf(TvFormKeys.GO, TvFormKeys.SHOW, TvFormKeys.KBD))
+        TvGroup("form-act", listOfNotNull(TvFormKeys.GO, TvFormKeys.QUICK.takeIf { model.quickAvailable }, TvFormKeys.SHOW, TvFormKeys.KBD))
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(TvFocusSpec.BUTTON_GAP)) {
             TvActionButton(TvFormKeys.GO, if (model.busy || model.probing) "登录中" else "登录", ::submit, icon = GuguIcon.LogIn, primary = true)
+            if (model.quickAvailable) TvActionButton(TvFormKeys.QUICK, if (model.quickCode == null) "快速连接" else "取消快速连接", {
+                form.editing = null
+                if (model.quickCode == null) model.startQuick() else model.stopQuick()
+            })
             TvActionButton(TvFormKeys.SHOW, if (form.show) "隐藏密码" else "显示密码", { form.show = !form.show })
             TvActionButton(TvFormKeys.KBD, if (form.kbd) "收起键盘" else "遥控器键盘", {
                 form.editing = null
@@ -360,6 +365,7 @@ fun TvLoginForm(model: LoginModel, form: TvFormState) {
                 form.kbd = !form.kbd
             })
         }
+        model.quickCode?.let { com.gugaart.ui.screens.login.QuickCodeView(it, 64.sp, 23.sp, Modifier.padding(start = 24.dp, top = 22.dp)) }
         val accounts = model.target?.accounts.orEmpty().takeIf { !adding }.orEmpty()
         if (accounts.isNotEmpty()) {
             TvSecHead("此服务器的账号", "SAVED", Modifier.padding(top = 34.dp), small = true)
@@ -446,7 +452,18 @@ private fun TvPhoneLogin(model: LoginModel) {
 }
 
 
-internal suspend fun submitFromPhone(model: LoginModel, f: com.gugaart.ui.tv.phone.PhoneForm): String? {
+internal suspend fun submitFromPhone(model: LoginModel, sent: com.gugaart.ui.tv.phone.PhoneForm): String? {
+
+    var f = sent
+    var draft: com.gugaart.ui.servers.ServerDraft? = null
+    if (model.step != LoginStep.Login && sent.paste.isNotBlank()) {
+        draft = com.gugaart.ui.servers.readServerText(sent.paste) ?: return com.gugaart.ui.servers.NO_SERVER_IN_TEXT
+        f = sent.copy(
+            address = sent.address.ifBlank { draft.addresses.first() },
+            username = sent.username.ifBlank { draft.user.orEmpty() },
+            password = sent.password.ifEmpty { draft.password.orEmpty() },
+        )
+    }
     if (f.username.isBlank()) return "请输入用户名"
     if (model.busy || model.probing) return "电视正在登录，请稍后重试"
     val urls = if (model.step == LoginStep.Login) {
@@ -454,6 +471,8 @@ internal suspend fun submitFromPhone(model: LoginModel, f: com.gugaart.ui.tv.pho
     } else {
         if (f.address.isBlank()) return "请输入服务器地址"
         if (model.step != LoginStep.Add) model.openAdd()
+
+        if (draft != null) model.applyDraft(draft)
         model.editAddress(f.address)
         addressPlan(f.address)?.urls.orEmpty().ifEmpty { return "服务器地址无效" }
     }

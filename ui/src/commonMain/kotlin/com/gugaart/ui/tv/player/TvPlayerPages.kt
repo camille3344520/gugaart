@@ -249,7 +249,7 @@ internal fun TvPlayerNext(play: PlaySession, snap: PlayerSnapshot, art: Art, liv
                             play.exit()
                         }, icon = GuguIcon.ChevronLeft)
                     } else {
-                        val go = { play.controller.playNext() }
+                        val go = { play.next() }
                         TvActionButton("next-play", com.gugaart.ui.player.nextButtonLabel(left), go, Modifier.playKey(go), icon = GuguIcon.Play, primary = true, default = true)
                         if (live) TvActionButton("next-cancel", "取消", onStay)
                         TvActionButton("next-exit", "返回详情", play.exit, icon = GuguIcon.ChevronLeft)

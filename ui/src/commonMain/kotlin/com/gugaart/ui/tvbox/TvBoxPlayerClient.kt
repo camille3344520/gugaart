@@ -362,7 +362,12 @@ suspend fun tvboxKnownItem(client: PlayerClient, itemId: String): BaseItemDto {
     return if (item.providerIds.isEmpty() && known.providerIds.isNotEmpty()) tvboxIdentified(itemId, client.getItem(itemId)) else known
 }
 
-class TvBoxPlayerClient : PlayerClient {
+class TvBoxPlayerClient(
+
+    private val anyAddress: Boolean = false,
+) : PlayerClient {
+    private fun address(url: String): String? = if (anyAddress) url else tvboxWebAddress(url)
+
     private suspend fun episode(ref: TvBoxRef): Triple<TvVodDetail, Int, Int> {
         val d = TvBoxDetails.loadPlainly(ref)
         val line = (ref.line ?: 0).coerceIn(0, (d.lines.size - 1).coerceAtLeast(0))
@@ -495,7 +500,7 @@ class TvBoxPlayerClient : PlayerClient {
         }
 
         val only = list.episodes.singleOrNull()?.takeIf { !it.missing && !tvboxSeriesLike(d) }
-        return Unified(d, list, list.episode(n) ?: only?.let { TvBoxUnifiedEpisode(n, it.label, it.candidates) } ?: TvBoxUnifiedEpisode(n, "第 $n 集", emptyList()))
+        return Unified(d, list, list.episode(n) ?: only?.let { TvBoxUnifiedEpisode(n, it.label, it.candidates) } ?: TvBoxUnifiedEpisode(n, tvboxNumberLabel(n), emptyList()))
     }
 
 
@@ -521,7 +526,8 @@ class TvBoxPlayerClient : PlayerClient {
             type = if (series) "Episode" else "Movie",
             seriesName = if (series) w.title else null,
             seriesId = if (series) work.routeId else null,
-            indexNumber = if (series) ep.number else null,
+
+            indexNumber = if (series) tvboxPlainNumber(ep.number) else null,
             parentIndexNumber = if (series) w.season else null,
             overview = d.content,
             productionYear = w.year,
@@ -875,23 +881,26 @@ class TvBoxPlayerClient : PlayerClient {
 
         if (PanPlace.parse(ref.site) != null) {
             val s = PanFolders.streams(ref, ep).firstOrNull() ?: throw fail("网盘未返回播放地址")
-            return tvboxResolve(itemOf(ref, d, line, ep), prefs, s.url, s.headers)
+            return tvboxResolve(itemOf(ref, d, line, ep), prefs, address(s.url) ?: throw fail(NOT_WEB), s.headers)
         }
         val config = TvBoxHub.config(ref.sub) ?: throw fail("订阅尚未加载")
         if (ref.site.startsWith(LIVE_SITE)) {
             TvBoxLives.opened(ref.item)
 
             val from = TvBoxLives.startLine(ref.item.routeId, d.lines.size, line)
-            val li = TvBoxLives.aliveLine(ref.item.routeId, d.lines.map { it.episodes.first().url }, line) { TvBoxLives.headersOf(ref, config, it) }
+            val urls = d.lines.map { it.episodes.first().url }
+            val li = TvBoxLives.aliveLine(ref.item.routeId, urls, line, { address(it) != null }) { TvBoxLives.headersOf(ref, config, it) }
+            val url = urls[li]
+
+            val at = address(url) ?: throw fail(NOT_WEB)
             ticket.check()
             TvBoxDetails.nowLine[ref.item.routeId] = li
             if (li != from) TvBoxPlayNotice.say("「${d.lines[from].flag}」无法播放，已切换到「${d.lines[li].flag}」")
-            val url = d.lines[li].episodes.first().url
-            return tvboxResolve(itemOf(ref, d, line, ep), prefs, url, TvBoxLives.headersOf(ref, config, url))
+            return tvboxResolve(itemOf(ref, d, line, ep), prefs, at, TvBoxLives.headersOf(ref, config, url))
         }
         val source = TvBoxHub.source(ref.sub, config, ref.site) ?: throw fail("本设备不支持此站点")
         val item = itemOf(ref, d, line, ep)
-        val epNo = tvboxEpisodeNumber(d.lines[line].episodes[ep].name, ep)
+        val epNo = tvboxEpisodeKey(d.lines[line].episodes[ep].name, ep)
 
         val start = TvBoxLineHealth.start(ref, epNo)
         fun indexIn(li: Int): Int? = if (li == line) ep else episodeIndexFor(d.lines[li].episodes, epNo, ep)
@@ -1056,7 +1065,8 @@ class TvBoxPlayerClient : PlayerClient {
                 withTimeoutOrNull(limit.leftMs().coerceAtLeast(1)) { TvBoxParser.resolve(asked, config.parses, TvBoxHub.http) } ?: return Got(null, NEEDS_PAGE)
             }
         }
-        return Got(play, "")
+        val at = address(play.url) ?: return Got(null, NOT_WEB)
+        return Got(play.copy(url = at), "")
     }
 
     override fun createReporter(scope: CoroutineScope, resolved: ResolvedPlayback, getState: () -> PlaybackState): PlaybackReporting =
@@ -1075,7 +1085,8 @@ class TvBoxPlayerClient : PlayerClient {
 
 
             val total = TvBoxWorks.expected(work)
-            fun enough() = total != null && list.playable.size >= total
+
+            fun enough() = total != null && list.playable.distinctBy { tvboxPlainNumber(it.number) }.size >= total
             val series = list.episodes.size > 1 || tvboxLooksSeries(d.typeName, d.remarks)
             if (series && !enough() && TvBoxWorks.pending(work).isNotEmpty()) {
                 readMore(work, parallel = 3, maxMs = EPISODES_WAIT_MS) {
@@ -1119,6 +1130,7 @@ class TvBoxPlayerClient : PlayerClient {
 
         const val NO_ANSWER = "站点无响应"
         const val NEEDS_PAGE = "此线路需网页解析，本设备暂不支持"
+        const val NOT_WEB = "线路地址本设备无法播放"
     }
 }
 
@@ -1140,8 +1152,8 @@ internal fun lineOrder(d: TvVodDetail, first: Int, status: Map<SpiderPan, Boolea
 
 internal fun episodeIndexFor(eps: List<com.gugaart.tvbox.TvEpisode>, episodeNo: Int, fallback: Int): Int? {
     if (eps.isEmpty()) return null
-    eps.indices.firstOrNull { tvboxEpisodeNumber(eps[it].name, it) == episodeNo }?.let { return it }
-    if (eps.size == 1) return 0
+    eps.indices.firstOrNull { tvboxEpisodeKey(eps[it].name, it) == episodeNo }?.let { return it }
+    if (eps.size == 1 && tvboxPartOf(episodeNo) == 0 && tvboxPartOf(tvboxEpisodeKey(eps[0].name, 0)) == 0) return 0
     return null
 }
 
@@ -1165,6 +1177,41 @@ internal fun headersFor(config: com.gugaart.tvbox.TvBoxConfig, url: String): Map
         if (hit) out.putAll(r.header)
     }
     return out
+}
+
+
+
+
+
+
+
+internal fun tvboxWebAddress(url: String): String? {
+    val raw = url.trim()
+    if (!raw.startsWith("http://", ignoreCase = true) && !raw.startsWith("https://", ignoreCase = true)) return null
+
+    val colon = raw.indexOf(':')
+    val u = raw.substring(0, colon).lowercase() + raw.substring(colon)
+    val host = u.indexOf("//") + 2
+    val rest = u.indexOfAny(charArrayOf('/', '?', '#'), host)
+    if (u.substring(host, if (rest < 0) u.length else rest).any { it <= ' ' || it == '"' || it.code == 0x7F }) return null
+    if (rest < 0) return u
+    val query = u.indexOfAny(charArrayOf('?', '#'), rest)
+    fun hex(i: Int) = i < u.length && u[i].digitToIntOrNull(16) != null
+    val out = StringBuilder(u.substring(0, rest))
+    var i = rest
+    while (i < u.length) {
+        val c = u[i]
+        val n = if (c.isHighSurrogate() && i + 1 < u.length && u[i + 1].isLowSurrogate()) 2 else 1
+        val plain = c.code in 0x21..0x7E && c !in "\"<>\\^`{|}" &&
+            (c !in "[]" || query >= 0 && i >= query) && (c != '%' || hex(i + 1) && hex(i + 2))
+        if (plain) {
+            out.append(c)
+        } else {
+            for (b in u.substring(i, i + n).encodeToByteArray()) out.append('%').append(((b.toInt() and 0xFF) or 0x100).toString(16).substring(1).uppercase())
+        }
+        i += n
+    }
+    return out.toString()
 }
 
 

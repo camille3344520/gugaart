@@ -130,6 +130,7 @@ fun HistoryScreen() {
     TitlePage("记录 · HISTORY", "记录", onBack = { graph.nav.backOrHome() }, barTitle = "记录", scroll = scroll, tag = "history-page") {
         TabsRow(HistoryFilter.entries.map { f -> PageTab(f.id, f.label, all?.count { f.accepts(it.title) }) }, filter.id, { filter = HistoryFilter.of(it) })
         Column(Modifier.padding(horizontal = dimens.margin)) {
+            com.gugaart.ui.components.OfflineWord(load, Modifier.padding(top = 14.dp))
             when {
                 all == null && load.error != null -> ErrorView(load.error!!, load::retry)
                 all == null -> if (load.showSkeleton) {

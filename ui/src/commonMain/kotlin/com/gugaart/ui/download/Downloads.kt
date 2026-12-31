@@ -59,17 +59,17 @@ fun gateOf(net: NetState, wifiOnly: Boolean): Waiting = when {
 
 fun rowsOf(entries: List<DownloadEntry>, running: String?, gate: Waiting): List<DownloadRow> = entries.map { e ->
     val isRunning = e.key == running
-    DownloadRow(e, isRunning, if (e.status == DlStatus.Queued && !isRunning) gate else Waiting.None)
+    DownloadRow(e, isRunning, if (e.status == DlStatus.Queued && !e.paused && !isRunning) gate else Waiting.None)
 }
 
 
 fun pickNext(entries: List<DownloadEntry>, serverId: String, userId: String): DownloadEntry? =
-    entries.firstOrNull { it.status == DlStatus.Queued && it.serverId == serverId && it.userId == userId }
+    entries.firstOrNull { it.status == DlStatus.Queued && !it.paused && it.serverId == serverId && it.userId == userId }
 
 
 fun notificationText(rows: List<DownloadRow>): Pair<String, String>? {
     val r = rows.firstOrNull { it.running } ?: return null
-    val queued = rows.count { !it.running && it.entry.status == DlStatus.Queued }
+    val queued = rows.count { !it.running && it.entry.status == DlStatus.Queued && !it.entry.paused }
     val name = if (r.entry.private) r.entry.shownName else r.entry.episodeLine?.let { "${r.entry.displayName} · $it" } ?: r.entry.displayName
     val state = downloadLabel(r)
     return name to (if (queued > 0) "$state · 另有 $queued 项排队中" else state)
@@ -211,7 +211,7 @@ object Downloads {
             }
             if (serial != Privacy.serial) return@launch
             val keys = mine.mapTo(HashSet()) { it.key }
-            entries.update { list -> list.map { e -> if (e.key in keys) e.copy(private = open != null && owner(e) !in open) else e } }
+            entries.update { list -> list.map { e -> if (e.key in keys) e.copy(private = Privacy.privateServer(s.serverId) || open != null && owner(e) !in open) else e } }
             save()
         }
     }
@@ -261,7 +261,8 @@ object Downloads {
                 val key = DownloadEntry.keyOf(s.serverId, s.userId, t.id)
                 val at0 = out.indexOfFirst { it.key == key }
                 if (at0 >= 0) {
-                    if (out[at0].status == DlStatus.Failed) out[at0] = out[at0].copy(status = DlStatus.Queued, error = null)
+                    if (out[at0].status == DlStatus.Failed) out[at0] = out[at0].copy(status = DlStatus.Queued, error = null, paused = false)
+                    else if (out[at0].paused) out[at0] = out[at0].copy(paused = false)
                     continue
                 }
                 val src = t.sources.firstOrNull { it.id == mediaSourceId } ?: t.sources.firstOrNull()
@@ -280,7 +281,7 @@ object Downloads {
                     fileName = fileNameFor(key, src?.container),
                     total = src?.size?.coerceAtLeast(0) ?: 0,
                     addedAt = at + i,
-                    private = Privacy.hides(s.client, t.id, t.seriesId) != false,
+                    private = Privacy.privateServer(s.serverId) || Privacy.hides(s.client, t.id, t.seriesId) != false,
                 )
             }
             out
@@ -292,9 +293,79 @@ object Downloads {
 
 
     fun retry(key: String) {
-        entries.update { list -> list.map { if (it.key == key && it.status == DlStatus.Failed) it.copy(status = DlStatus.Queued, error = null) else it } }
+        entries.update { list -> list.map { if (it.key == key && it.status == DlStatus.Failed) it.copy(status = DlStatus.Queued, error = null, paused = false) else it } }
         save()
         wake.trySend(Unit)
+    }
+
+
+    fun pause(key: String) = setPaused(true) { it.key == key }
+
+    fun resume(key: String) = setPaused(false) { it.key == key }
+
+
+    fun pauseAll(serverId: String, userId: String) = setPaused(true) { it.serverId == serverId && it.userId == userId }
+
+    fun resumeAll(serverId: String, userId: String) = setPaused(false) { it.serverId == serverId && it.userId == userId }
+
+    private fun setPaused(on: Boolean, which: (DownloadEntry) -> Boolean) {
+        val h = host ?: return
+        var changed = false
+        entries.update { list ->
+            list.map { e ->
+                if (e.status == DlStatus.Queued && e.paused != on && which(e)) {
+                    changed = true
+                    e.copy(paused = on)
+                } else {
+                    e
+                }
+            }
+        }
+        if (!changed) return
+        if (!on) h.onUserStart()
+        save()
+        if (on && entries.value.any { it.key == runningKey.value && it.paused }) current?.cancel()
+        wake.trySend(Unit)
+    }
+
+    private val fetchingSubs = MutableStateFlow<Set<String>>(emptySet())
+
+
+    fun retrySubs(key: String) {
+        val h = host ?: return
+        val s = session.value ?: return
+        val e = entries.value.firstOrNull { it.key == key && it.serverId == s.serverId && it.userId == s.userId } ?: return
+        if (!e.subsMissing || key in fetchingSubs.value) return
+        fetchingSubs.update { it + key }
+        scope.launch {
+            try {
+                fetchSubs(h, s, e)
+            } finally {
+                fetchingSubs.update { it - key }
+            }
+        }
+    }
+
+
+    private suspend fun fetchSubs(h: DownloadHost, s: AppSession, e: DownloadEntry) {
+        val src = storedItem(e)?.let { pickMediaSource(it.mediaSources, e.mediaSourceId) }
+        val msid = e.mediaSourceId ?: src?.id ?: return
+        for (sub in e.subs.filter { !it.ok }) {
+            if (entries.value.none { it.key == e.key }) return
+            val url = s.client.jellyfinUrl(s.client.subtitleUrl(e.itemId, msid, sub.index, sub.format))
+            val ok = fetchSubtitle(transportOverride ?: transport, h.storage, url, sub.file)
+            if (!ok) {
+                log("字幕未能下载：" + e.itemId + " #" + sub.index)
+                continue
+            }
+
+            if (entries.value.none { it.key == e.key }) {
+                h.storage.delete(sub.file)
+                return
+            }
+            entries.update { list -> list.map { x -> if (x.key == e.key) x.copy(subs = x.subs.map { if (it.index == sub.index) it.copy(ok = true) else it }) else x } }
+            save()
+        }
     }
 
 
@@ -307,6 +378,10 @@ object Downloads {
             if (runningKey.value == key) current?.cancelAndJoin()
             h.storage.delete(e.fileName)
             h.storage.delete(partNameOf(e.fileName))
+            for (sub in e.subs) {
+                h.storage.delete(sub.file)
+                h.storage.delete(partNameOf(sub.file))
+            }
             wake.trySend(Unit)
         }
     }
@@ -381,8 +456,10 @@ object Downloads {
             replace(e)
         }
         val entry = e
+
+        val there = h.storage.length(entry.fileName)
         var lastEmit = 0L
-        val result = runTransfer(
+        val result = if (there > 0) TransferResult.Done(there) else runTransfer(
             transportOverride ?: transport,
             h.storage,
             partNameOf(entry.fileName),
@@ -396,10 +473,18 @@ object Downloads {
                     progress(entry.key, done, total)
                 }
             },
+            onRestart = { entries.update { list -> list.map { if (it.key == entry.key) it.copy(restarted = true) else it } } },
         )
         when (result) {
             is TransferResult.Done -> {
-                entries.update { list -> list.map { if (it.key == entry.key) it.copy(status = DlStatus.Done, total = result.total, done = result.total, error = null) else it } }
+                val src = storedItem(entry)?.let { pickMediaSource(it.mediaSources, entry.mediaSourceId) }
+                val subs = externalTextSubs(src, entry.fileName)
+                if (subs.isNotEmpty()) {
+                    entries.update { list -> list.map { if (it.key == entry.key) it.copy(done = result.total, total = result.total, subs = subs) else it } }
+                    save()
+                    fetchSubs(h, s, entry.copy(subs = subs))
+                }
+                entries.update { list -> list.map { if (it.key == entry.key) it.copy(status = DlStatus.Done, total = result.total, done = result.total, error = null, restarted = false, paused = false) else it } }
                 save()
             }
             is TransferResult.Failed -> fail(entry.key, result.reason)
@@ -451,7 +536,7 @@ object Downloads {
                     val base = if (!r.stopped && reports.value.none { it.session == r.session }) ReportLog.closeOpen(reports.value, except = r.session) else reports.value
                     reports.value = if (r.stopped) ReportLog.stop(base, r) else ReportLog.progress(base, r)
                     entries.update { list ->
-                        list.map { if (it.serverId == r.serverId && it.userId == r.userId && it.itemId == r.itemId) it.copy(positionTicks = r.positionTicks) else it }
+                        list.map { if (it.serverId == r.serverId && it.userId == r.userId && it.itemId == r.itemId) it.copy(positionTicks = r.positionTicks, playedAt = r.at) else it }
                     }
                     save()
                     runCatching { h.storage.writeText(REPORTS_FILE, ReportLog.encode(reports.value)) }
@@ -485,8 +570,20 @@ object Downloads {
     private fun loadIndex(storage: DownloadStorage): List<DownloadEntry> = DownloadIndex.parse(storage.readText(INDEX_FILE)).map { e ->
         when (e.status) {
             DlStatus.Done -> if (storage.length(e.fileName) > 0) e else e.copy(status = DlStatus.Failed, error = "文件不存在", done = 0)
-            else -> e.copy(done = storage.length(partNameOf(e.fileName)).coerceAtLeast(0))
+            else -> {
+                val there = storage.length(e.fileName)
+
+                if (there > 0 && e.subs.isNotEmpty()) e.copy(status = DlStatus.Done, done = there, total = there, paused = false, restarted = false)
+                else e.copy(done = storage.length(partNameOf(e.fileName)).coerceAtLeast(0))
+            }
         }
+    }
+
+
+    internal fun seedForTest(list: List<DownloadEntry>) {
+        entries.value = list
+        save()
+        wake.trySend(Unit)
     }
 
 
@@ -496,6 +593,7 @@ object Downloads {
         reports.value = emptyList()
         runningKey.value = null
         session.value = null
+        fetchingSubs.value = emptySet()
         net.value = NetState.UNKNOWN_ONLINE
     }
 }

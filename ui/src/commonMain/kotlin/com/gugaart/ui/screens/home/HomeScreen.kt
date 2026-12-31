@@ -22,6 +22,7 @@ import com.gugaart.ui.components.ErrorView
 import com.gugaart.ui.components.LoadingView
 import com.gugaart.ui.data.Kind
 import com.gugaart.ui.data.LibraryEntry
+import com.gugaart.ui.data.rememberLibraryPref
 import com.gugaart.ui.data.Load
 import com.gugaart.ui.data.Rules
 import com.gugaart.ui.data.Title
@@ -147,7 +148,7 @@ fun HomeScreen(volume: Int, date: String, day: Int) {
 
 
     RefreshOnReturn(load)
-    val data = load.onPage()?.withoutHidden(LocalChrome.current.resumeHidden)
+    val data = load.onPage()?.withoutHidden(LocalChrome.current.resumeHidden)?.arranged(rememberLibraryPref())
 
     if (data != null) LaunchedEffect(Unit) { HomeFirstContent.reached() }
     if (Guga.uiMode == UiMode.Phone) NoteContinue(load.owner, data?.takeIf { load.error == null && it.resumeIsFresh }?.resume)

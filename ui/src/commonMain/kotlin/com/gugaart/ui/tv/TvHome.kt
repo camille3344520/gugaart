@@ -257,7 +257,7 @@ fun TvHomeScreen(today: Today) {
             val fresh = load.error == null && data.resumeIsFresh
             LaunchedEffect(sess?.serverId, sess?.userId, data, fresh) {
                 val s = sess ?: return@LaunchedEffect
-                if (fresh) TvWatchNext.sync("${s.serverId}|${s.userId}", data.resume, com.gugugaga.core.currentTimeMillis())
+                if (fresh) TvWatchNext.sync("${s.serverId}|${s.userId}", if (com.gugaart.ui.data.Privacy.privateServer(s.serverId)) emptyList() else data.resume, com.gugugaga.core.currentTimeMillis())
             }
             TvHome(data, today, offline = load.error != null, retry = rememberHomeRetry(load.refreshing, load::retry), onRefresh = { com.gugaart.ui.screens.home.CoverDeck.requestNew(); load.retry() })
         }

@@ -291,7 +291,7 @@ internal object SecurityFrameworkKeychain : KeychainApi {
 
     override fun add(service: String, account: String, data: ByteArray): Int {
         val d = cfData(data)
-        val label = cfString("咕咕嘎嘎")
+        val label = cfString("gugaart")
         try {
             return query(service, account, listOf(kSecValueData to d, kSecAttrLabel to label)) { q ->
                 fn(sec, "SecItemAdd").invokeInt(arrayOf<Any?>(q, null))

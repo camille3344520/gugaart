@@ -1,5 +1,6 @@
 package com.gugaart.ui.tv.detail
 
+import com.gugaart.ui.player.rememberFilmEnd
 import com.gugaart.ui.data.loadSimilar
 import com.gugaart.ui.wide.LocalUnderPlayer
 import com.gugaart.ui.wide.arrives
@@ -330,7 +331,8 @@ fun TvMovie(movie: Title, today: Today) {
                 Column(Modifier.align(Alignment.BottomStart).padding(start = TvSpec.LEFT, bottom = TvDetailSpec.HERO_BOTTOM).width(TvDetailSpec.HERO_WIDTH)) {
                     Box(Modifier.arrives(0)) { TvKick(tvKickOf(movie, tvKindName(movie.kind))) }
                     TvTitle(movie, Modifier.arrives(1).padding(top = 14.dp, bottom = 16.dp))
-                    Box(Modifier.typeset(0)) { TvMeta(movie.rating, listOfNotNull(movie.runtimeSec?.let { Rules.minutes(it) }, movie.officialRating, movie.studios.firstOrNull())) }
+                    val endsAt = rememberFilmEnd(movie.runtimeSec, movie.positionSec, movie.progress)
+                    Box(Modifier.typeset(0)) { TvMeta(movie.rating, listOfNotNull(movie.runtimeSec?.let { Rules.minutes(it) }, endsAt, movie.officialRating, movie.studios.firstOrNull()), critic = movie.critic) }
                     val lead = tvFirstSentence(movie.overview)
                     if (lead.isNotEmpty()) BasicText(lead, Modifier.padding(top = 18.dp).typeset(1, TvDetailSpec.LEAD_LINE).width(980.dp), style = Guga.song(28.sp, FontWeight.SemiBold, lineHeight = 43.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
 

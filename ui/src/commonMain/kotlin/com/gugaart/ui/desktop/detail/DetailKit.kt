@@ -621,6 +621,7 @@ fun DHero(
             Column(horizontalAlignment = Alignment.End) {
                 if (title.rating != null) BasicText(title.rating, Modifier.testTag("d-rating"), style = Guga.numeral(rsp(DetailSpec.RATE)).copy(lineHeight = rsp(DetailSpec.RATE * 0.9f)), maxLines = 1)
                 if (ratingNote != null) BasicText(ratingNote, Modifier.padding(top = Guga.rem(0.4f)), style = Guga.song(rsp(1.4f), color = colors.dim, letterSpacing = 0.06.em), maxLines = 1)
+                title.critic?.let { BasicText("影评人 $it", Modifier.padding(top = Guga.rem(0.4f)).testTag("d-critic"), style = Guga.song(rsp(1.4f), color = colors.dim, letterSpacing = 0.06.em), maxLines = 1) }
             }
         }
     }

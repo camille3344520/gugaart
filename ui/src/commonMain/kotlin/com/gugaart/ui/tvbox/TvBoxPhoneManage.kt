@@ -1,5 +1,9 @@
 package com.gugaart.ui.tvbox
 
+import com.gugaart.ui.screens.settings.rememberGugaStore
+import com.gugaart.ui.data.Privacy
+import com.gugaart.ui.lock.PrivateCopy
+import com.gugaart.ui.lock.PrivateSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -149,6 +153,11 @@ object TvBoxPhoneManage {
                         val note = manage.depotNote()
                         MenuRow(TvBoxManageCopy.DEPOT, { manage.askDepots() }, Modifier.testTag("tvbox-manage-depot"), icon = GuguIcon.Layers, trailing = note, failed = manage.depotFailed(note))
                     }
+                    val prefs by rememberGugaStore().prefs.collectAsState()
+                    MenuRow(if (Privacy.privateSub(sub.id)) PrivateCopy.SHOW else PrivateCopy.HIDE, {
+                        close()
+                        PrivateSource.toggle(Privacy.privateSub(sub.id), prefs.appLock) { Privacy.setSub(sub.id, it) }
+                    }, Modifier.testTag("tvbox-manage-private"), icon = GuguIcon.Lock)
                     MenuRow(TvBoxManageCopy.REMOVE, { manage.go(TvBoxManageStep.Remove) }, Modifier.testTag("tvbox-manage-remove"), icon = GuguIcon.Trash, danger = true)
                 }
             }

@@ -1,5 +1,6 @@
 package com.gugaart.ui.servers
 
+import com.gugaart.ui.lock.listedServers
 import com.gugaart.ui.components.SheetSpec
 import com.gugaart.ui.presswork.columnMelt
 import androidx.compose.foundation.layout.Column
@@ -61,7 +62,7 @@ object ServerSheet {
         val entries by switcher.entries.collectAsState()
 
         SheetHost({ if (state.managing != null) state.closeManage() else open = false }, tag = "server-sheet", bottom = true) {
-            SlipHeader("服务器", "SERVERS", trailing = "${entries.size} 台")
+            SlipHeader("服务器", "SERVERS", trailing = "${entries.listedServers().size} 台")
             val list = rememberScrollState()
             Column(Modifier.heightIn(max = 580.dp).columnMelt(list, SheetSpec.SLIP).verticalScroll(list)) {
                 BasicText("切换服务器", Modifier.padding(top = 14.dp, bottom = 6.dp), style = Guga.song(Guga.type.section, FontWeight.Black, letterSpacing = 0.04.em), maxLines = 1)
