@@ -628,7 +628,8 @@ fun DesktopPlayer(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots)
     val chromeBg = if (insetMode) bg else bg.copy(alpha = 0.9f)
 
 
-    val topBg = Brush.verticalGradient(listOf(bg.copy(alpha = 0.78f), Color.Transparent))
+
+    val topBg = Brush.verticalGradient(listOf(bg.copy(alpha = 0.78f), bg.copy(alpha = 0.56f), Color.Transparent))
     val dockBg = Brush.verticalGradient(listOf(Color.Transparent, bg.copy(alpha = 0.6f), bg.copy(alpha = 0.9f)))
 
     Box(
@@ -753,7 +754,7 @@ fun DesktopPlayer(play: PlaySession, danmaku: PlayerDanmaku, slots: PlayerSlots)
                         val ep = snap.item?.indexNumber?.takeIf { snap.item?.seriesName != null }
 
                         if (!showLogo || snap.item?.seriesName != null) BasicText(if (ep == null) named else com.gugaart.ui.player.episodeHeadline(ep, named).replace("　", " · "), style = Guga.song(Guga.player.headline, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (!narrow) specOf(snap, play).takeIf { it.isNotEmpty() }?.let { BasicText(it, Modifier.weight(1f, fill = false).padding(start = Guga.rem(1.4f)), style = Guga.note(Guga.player.spec, colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        if (!narrow) specOf(snap, play).takeIf { it.isNotEmpty() }?.let { BasicText(it, Modifier.weight(1f, fill = false).padding(start = Guga.rem(1.4f)), style = Guga.note(Guga.player.spec, colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
 

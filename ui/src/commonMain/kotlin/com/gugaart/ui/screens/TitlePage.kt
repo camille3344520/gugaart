@@ -143,6 +143,17 @@ fun TabsRow(
     val colors = Guga.colors
     val dimens = Guga.dimens
     val type = Guga.type
+    val sort: @Composable (String) -> Unit = { word ->
+        val press = rememberPressState()
+        BasicText(
+            word,
+            Modifier.then(if (onTrailing != null) Modifier.pressGraphics(press).heightIn(min = 44.dp).pressable(press, label = word, onClick = onTrailing).padding(top = 12.dp) else Modifier),
+            style = Guga.note(type.caption * 1.1f, colors.dim),
+            maxLines = 1,
+        )
+    }
+
+    val under = Guga.room < 390.dp
     Column(modifier.fillMaxWidth()) {
         Rule(Modifier.padding(horizontal = dimens.margin), strong = true)
         Row(
@@ -161,17 +172,12 @@ fun TabsRow(
                     if (t.count != null) BasicText(" ${t.count}", Modifier.padding(top = 5.dp), style = Guga.numeral(type.caption, if (on) colors.spot else colors.faint), maxLines = 1)
                 }
             }
-            if (trailing != null && !scrollable) {
+            if (trailing != null && !scrollable && !under) {
                 Spacer(Modifier.weight(1f))
-                val press = rememberPressState()
-                BasicText(
-                    trailing,
-                    Modifier.then(if (onTrailing != null) Modifier.pressGraphics(press).heightIn(min = 44.dp).pressable(press, label = trailing, onClick = onTrailing).padding(top = 12.dp) else Modifier),
-                    style = Guga.note(type.caption * 1.1f, colors.dim),
-                    maxLines = 1,
-                )
+                sort(trailing)
             }
         }
+        if (trailing != null && !scrollable && under) Box(Modifier.fillMaxWidth().padding(horizontal = dimens.margin), contentAlignment = Alignment.CenterEnd) { sort(trailing) }
         Box(Modifier.fillMaxWidth().padding(horizontal = if (scrollable) 0.dp else dimens.margin).height(dimens.ruleHair).background(colors.line))
     }
 }

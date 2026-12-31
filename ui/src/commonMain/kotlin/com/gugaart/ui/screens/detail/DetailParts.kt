@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.gugaart.ui.components.Kicker
@@ -79,7 +80,10 @@ fun TitleBlock(title: Title, kicker: List<String>, ratingNote: String?, modifier
                 Column(Modifier.widthIn(max = RATING_NOTE_MAX), horizontalAlignment = Alignment.End) {
 
                     BasicText(title.rating, style = Guga.numeral(type.issue * 0.9f), maxLines = 1, modifier = Modifier.testTag("rating"))
-                    if (ratingNote != null) BasicText(ratingNote, Modifier.testTag("rating-note"), style = Guga.song(type.fine * 1.15f, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+                    if (ratingNote != null) for ((i, part) in (if (Guga.largeText) ratingNote.split(" · ") else listOf(ratingNote)).withIndex()) {
+                        BasicText(part, if (i == 0) Modifier.testTag("rating-note") else Modifier, style = Guga.song(type.fine * 1.15f, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             } else {
                 TitleLogo(title.name, title.art.logo, width = 364.dp, height = 84.dp, alignX = 0f, textOnly = textOnly)
@@ -93,24 +97,37 @@ fun TitleBlock(title: Title, kicker: List<String>, ratingNote: String?, modifier
 }
 
 
+
+
+
 @Composable
-fun FactsRow(leftLabel: String?, left: String?, rightLabel: String?, right: String?, modifier: Modifier = Modifier) {
+fun FactsRow(leftLabel: String?, left: String?, rightLabel: String?, right: String?, modifier: Modifier = Modifier, stack: Boolean = false) {
     val colors = Guga.colors
     val type = Guga.type
     Column(modifier) {
         Rule(strong = true)
 
         if (left == null && right == null) return@Column
-        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (left != null) {
-                if (leftLabel != null) BasicText("$leftLabel  ", style = Guga.song(type.caption, color = colors.dim), maxLines = 1)
-                BasicText(left, Modifier.weight(1f), style = Guga.song(type.caption, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            } else {
-                Spacer(Modifier.weight(1f))
+        @Composable
+        fun Fact(label: String?, text: String?) {
+            Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (text == null) return@Row
+                if (label != null) BasicText("$label  ", style = Guga.song(type.caption, color = colors.dim), maxLines = 1)
+                BasicText(text, style = Guga.song(type.caption, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (right != null) {
-                if (rightLabel != null) BasicText("$rightLabel  ", Modifier.padding(start = 12.dp), style = Guga.song(type.caption, color = colors.dim), maxLines = 1)
-                BasicText(right, style = Guga.song(type.caption, FontWeight.Bold), maxLines = 1)
+        }
+        Layout({ Fact(leftLabel, left); Fact(rightLabel, right) }, Modifier.fillMaxWidth()) { (l, r), c ->
+            val w = c.maxWidth
+            val gap = 12.dp.roundToPx()
+            val each = Constraints(maxWidth = w)
+            val apart = stack && left != null && right != null && l.maxIntrinsicWidth(c.maxHeight) + gap + r.maxIntrinsicWidth(c.maxHeight) > w
+            val b = r.measure(each)
+            val a = l.measure(if (apart || right == null) each else Constraints(maxWidth = (w - b.width - gap).coerceAtLeast(0)))
+            if (apart) {
+                layout(w, a.height + b.height) { a.place(0, 0); b.place(0, a.height) }
+            } else {
+                val h = maxOf(a.height, b.height)
+                layout(w, h) { a.place(0, (h - a.height) / 2); b.place(w - b.width, (h - b.height) / 2) }
             }
         }
         Rule()

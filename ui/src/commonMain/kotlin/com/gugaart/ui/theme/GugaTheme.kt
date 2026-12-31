@@ -41,6 +41,12 @@ object Guga {
     val uiMode: UiMode @Composable @ReadOnlyComposable get() = LocalGuga.current.uiMode
 
 
+    val largeText: Boolean @Composable @ReadOnlyComposable get() = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
+
+
+    val room: androidx.compose.ui.unit.Dp @Composable @ReadOnlyComposable get() = LocalWindowDp.current.width / androidx.compose.ui.platform.LocalDensity.current.fontScale
+
+
     @Composable
     @ReadOnlyComposable
     fun rem(x: Float): androidx.compose.ui.unit.Dp = dimens.rem * x

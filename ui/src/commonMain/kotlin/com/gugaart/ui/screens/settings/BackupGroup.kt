@@ -4,6 +4,7 @@ import com.gugaart.ui.presswork.unfoldOut
 import com.gugaart.ui.presswork.unfoldIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -111,7 +112,7 @@ private fun WebDavRows(c: BackupController) {
     }
 
     val ready = !dirty && saved.complete && c.busy == null
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+    FlowRow(Modifier.fillMaxWidth().padding(start = 20.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         ActionWord(if (c.busy == "dav-up") "备份中…" else "备份到 WebDAV", { c.upload() }, enabled = ready, modifier = Modifier.testTag("backup-dav-up"))
         ActionWord(if (c.busy == "dav-down") "读取中…" else "从 WebDAV 恢复", { c.download() }, enabled = ready, modifier = Modifier.testTag("backup-dav-down"))
     }

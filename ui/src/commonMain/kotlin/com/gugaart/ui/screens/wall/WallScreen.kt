@@ -301,39 +301,42 @@ fun WallScreen(libraryId: String?) {
                         tabs.animateScrollTo(target.coerceIn(0, tabs.maxValue))
                     }
 
-                    Row(Modifier.padding(top = 14.dp).fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                        Row(
-                            Modifier
-                                .weight(1f)
-                                .onSizeChanged { tabsWidth = it.width }
-                                .meltingRail(tabs)
-                                .testTag("lib-tabs"),
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(20.dp),
-                        ) {
-                            for (lib in libs.value.orEmpty()) {
-                                val on = lib.id == library?.id
-                                val press = rememberPressState()
-                                Row(
-                                    Modifier
-                                        .onGloballyPositioned { tabX[lib.id] = it.positionInParent().x.toInt() to it.size.width }
-                                        .pressGraphics(press)
-                                        .pressable(press, label = lib.name) { picked = lib.id; panel = null }
-                                        .drawBehind { if (on) drawLine(colors.spot, Offset(0f, size.height - 1.dp.toPx()), Offset(size.width, size.height - 1.dp.toPx()), 2.dp.toPx()) }
-                                        .padding(bottom = 12.dp)
-                                        .testTag(if (on) "lib-on" else "lib-off"),
-                                    verticalAlignment = Alignment.Top,
-                                ) {
-                                    BasicText(lib.name, style = Guga.song(if (on) 26.sp else 19.sp, if (on) FontWeight.Black else FontWeight.Normal, if (on) colors.ink else colors.dim), maxLines = 1)
+                    if (libs.value?.isEmpty() != true) {
 
-                                    (if (on) total else lib.titles)?.let { BasicText(" $it", Modifier.padding(top = 2.dp), style = Guga.numeral(10.sp, colors.dim), maxLines = 1) }
+                        Row(Modifier.padding(top = 14.dp).fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                            Row(
+                                Modifier
+                                    .weight(1f)
+                                    .onSizeChanged { tabsWidth = it.width }
+                                    .meltingRail(tabs)
+                                    .testTag("lib-tabs"),
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            ) {
+                                for (lib in libs.value.orEmpty()) {
+                                    val on = lib.id == library?.id
+                                    val press = rememberPressState()
+                                    Row(
+                                        Modifier
+                                            .onGloballyPositioned { tabX[lib.id] = it.positionInParent().x.toInt() to it.size.width }
+                                            .pressGraphics(press)
+                                            .pressable(press, label = lib.name) { picked = lib.id; panel = null }
+                                            .drawBehind { if (on) drawLine(colors.spot, Offset(0f, size.height - 1.dp.toPx()), Offset(size.width, size.height - 1.dp.toPx()), 2.dp.toPx()) }
+                                            .padding(bottom = 12.dp)
+                                            .testTag(if (on) "lib-on" else "lib-off"),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        BasicText(lib.name, style = Guga.song(if (on) 26.sp else 19.sp, if (on) FontWeight.Black else FontWeight.Normal, if (on) colors.ink else colors.dim), maxLines = 1)
+
+                                        (if (on) total else lib.titles)?.let { BasicText(" $it", Modifier.padding(top = 2.dp), style = Guga.numeral(10.sp, colors.dim), maxLines = 1) }
+                                    }
                                 }
                             }
+                            ToggleMark(GuguIcon.SlidersHorizontal, "筛选", filter.count.takeIf { it > 0 }?.toString(), filter.count > 0 || panel == "filter") { panel = if (panel == "filter") null else "filter" }
+                            ToggleMark(GuguIcon.ArrowUpDown, "排序：${sort.label}", null, panel == "sort", word = sort.brief) { panel = if (panel == "sort") null else "sort" }
                         }
-                        ToggleMark(GuguIcon.SlidersHorizontal, "筛选", filter.count.takeIf { it > 0 }?.toString(), filter.count > 0 || panel == "filter") { panel = if (panel == "filter") null else "filter" }
-                        ToggleMark(GuguIcon.ArrowUpDown, "排序：${sort.label}", null, panel == "sort", word = sort.brief) { panel = if (panel == "sort") null else "sort" }
+                        Rule(strong = true)
                     }
-                    Rule(strong = true)
 
                     if (filter.count > 0 && shown != null) {
                         Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {

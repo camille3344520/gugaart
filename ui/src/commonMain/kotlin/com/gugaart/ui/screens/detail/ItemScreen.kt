@@ -422,7 +422,7 @@ fun MoviePhone(movie: Title, day: Int, full: Boolean = true) {
                     BasicText(it, Modifier.padding(top = 10.dp).typeset(0), style = Guga.song(type.row, androidx.compose.ui.text.font.FontWeight.Bold), maxLines = 2)
                 }
                 val cast = leads(movie)
-                FactsRow("主演", cast.getOrNull(0), if (cast.size > 1) "联合主演" else null, cast.getOrNull(1), Modifier.padding(top = 14.dp).typeset(0))
+                FactsRow("主演", cast.getOrNull(0), if (cast.size > 1) "联合主演" else null, cast.getOrNull(1), Modifier.padding(top = 14.dp).typeset(0), stack = true)
 
                 FormatBadgeRow(formatBadges(source, null, null), 1.15f, Modifier.padding(top = 16.dp).typeset(1), notes = false)
                 PrimaryButton(

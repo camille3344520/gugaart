@@ -228,7 +228,7 @@ fun EpisodeRow(
     Row(modifier.fillMaxWidth().heightIn(min = 86.dp).alpha(if (unaired) com.gugaart.ui.theme.GugaColors.UNAVAILABLE_ALPHA else 1f).testTag(if (unaired) "episode-row-unaired" else if (current) "episode-row-current" else "episode-row"), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).pressGraphics(press).pressable(press, enabled = !unaired, label = "第 $number 集 $name", onClick = onClick).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
 
-            Box(Modifier.width(46.dp)) {
+            Box(Modifier.width(maxOf(46.dp, 43.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale))) {
                 BasicText(
                     number.toString(),
                     style = Guga.numeral(episodeNoSize(number), if (current) colors.spot else colors.dim).copy(
@@ -240,9 +240,9 @@ fun EpisodeRow(
                 )
             }
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                BasicText(name, style = Guga.song(type.row, FontWeight.Bold, if (current) colors.spot else colors.ink), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                BasicText(name, style = Guga.song(type.row, FontWeight.Bold, if (current) colors.spot else colors.ink), maxLines = if (Guga.largeText) 4 else 3, overflow = TextOverflow.Ellipsis)
                 if (unaired) OutlineTag("未播出", type.fine, 1.dp, colors.dim, Modifier.padding(top = 6.dp))
-                else if (!subtitle.isNullOrEmpty()) BasicText(subtitle, Modifier.padding(top = 5.dp), style = Guga.song(type.caption, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else if (!subtitle.isNullOrEmpty()) BasicText(subtitle, Modifier.padding(top = 5.dp), style = Guga.song(type.caption, color = colors.dim), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Thumb(thumbUrl, Rules.episodeNo(number), 104.dp, progress = if (current) progress else 0f)
         }

@@ -222,7 +222,7 @@ private fun FavEpisodeRow(t: Title, onClick: () -> Unit) {
         BasicText("E${t.episodeNo ?: ""}", Modifier.width(52.dp), style = Guga.numeral(type.row * 1.1f, colors.spot), maxLines = 1, softWrap = false)
         Column(Modifier.weight(1f).padding(end = 10.dp)) {
             BasicText(t.name, style = Guga.song(type.row, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            BasicText(favEpisodeLine(t), Modifier.padding(top = 5.dp), style = Guga.song(type.caption, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(favEpisodeLine(t), Modifier.padding(top = 5.dp), style = Guga.song(type.caption, color = colors.dim), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Thumb(t.art.thumb, Rules.episodeNo(t.episodeNo ?: 0), 84.dp, Modifier.issueSlot(remember(t) { IssueCover(t.id, t) }), progress = t.progress)
         Seal(Modifier.padding(start = 10.dp), size = 22.dp)

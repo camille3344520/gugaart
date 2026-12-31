@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
 
 
     private var pip: PipControls? = null
+    private var keys: MediaKeys? = null
     private var shortcuts: Shortcuts? = null
     private val tv: Boolean get() = BuildConfig.DEVICE_FLAVOR == "tv"
     private val panelDriver = mutableStateOf<String?>(null)
@@ -351,6 +352,8 @@ class MainActivity : ComponentActivity() {
             openWatchNext(intent, graph)
         } else {
             if (pipAvailable && Build.VERSION.SDK_INT >= 31) pip = PipControls(this, host, graph).also { it.start(appScope) }
+
+            keys = MediaKeys(applicationContext, graph).also { it.start(appScope) }
             shortcuts = Shortcuts(applicationContext, graph, appScope).also {
                 it.start()
 
@@ -412,6 +415,7 @@ class MainActivity : ComponentActivity() {
                     com.gugaart.ui.player.LocalPlaySessionSink provides (if (tv) null else { s: com.gugaart.ui.player.PlaySession ->
                         PlaybackService.play = s
                         pip?.playing(s)
+                        keys?.playing(s)
                         shortcuts?.playing(s)
                     }),
                     LocalPhoneHost provides phoneHost,
@@ -621,7 +625,10 @@ class MainActivity : ComponentActivity() {
         uiNow()
         player?.onPictureInPictureChanged(isInPictureInPictureMode)
 
-        if (!isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) leftApp()
+        if (!isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            leftApp()
+            keys?.shown(false)
+        }
     }
 
 
@@ -679,6 +686,7 @@ class MainActivity : ComponentActivity() {
 
         com.gugaart.ui.lock.AppLock.onShown()
         PlaybackService.play?.back()
+        keys?.shown(true)
 
         com.gugaart.ui.tv.phone.PhoneSites.onShown()
     }
@@ -690,6 +698,8 @@ class MainActivity : ComponentActivity() {
             leftApp()
             uiNow()
         }
+
+        keys?.shown(isInPictureInPictureMode)
 
         com.gugaart.ui.lock.AppLock.onHidden()
         shortcuts?.left()
@@ -736,6 +746,7 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) PlaybackService.stop(this)
         if (PlaybackService.graph === appGraph) PlaybackService.graph = null
         pip?.stop()
+        keys?.stop()
         engineHost?.releaseAll()
         scope?.cancel()
         super.onDestroy()

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
@@ -269,7 +270,7 @@ fun MeScreen(today: Today, onOpenFavs: (() -> Unit)? = null, onOpenSets: (() -> 
             }
 
             SectionHeader("特别称号", "SPECIAL", Modifier.padding(top = 26.dp), trailing = "${RankBoard.owned.size} / ${Specials.COUNT}")
-            SpecialGrid(RankBoard.owned, Modifier.padding(top = 16.dp).testTag("me-specials"), columns = 6, badge = 46.dp, nameSize = 11.sp, rows = 2) { id -> RankBoard.special = SpecialNews(listOf(id), browse = true) }
+            SpecialGrid(RankBoard.owned, Modifier.padding(top = 16.dp).testTag("me-specials"), columns = if (Guga.room < 340.dp) 4 else 6, badge = 46.dp, nameSize = 11.sp, rows = 2) { id -> RankBoard.special = SpecialNews(listOf(id), browse = true) }
             Rule(Modifier.padding(top = 18.dp))
 
 
@@ -400,7 +401,7 @@ private fun SwitchRow(label: String, value: String, hint: String, expanded: Bool
     val colors = Guga.colors
     val press = rememberPressState()
     Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).pressGraphics(press).pressable(press, label = "$label $value", onClick = onClick).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
-        BasicText(label, Modifier.width(64.dp), style = Guga.song(Guga.type.caption, color = colors.spot, letterSpacing = 0.2.em), maxLines = 1)
+        BasicText(label, Modifier.widthIn(min = 64.dp).padding(end = 6.dp), style = Guga.song(Guga.type.caption, color = colors.spot, letterSpacing = 0.2.em), maxLines = 1)
         BasicText(value, Modifier.weight(1f), style = Guga.song(Guga.type.row, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
         BasicText(hint, Modifier.padding(start = 8.dp, end = 6.dp), style = Guga.note(Guga.type.caption, colors.dim), maxLines = 1)
         Icon(if (expanded) GuguIcon.ChevronUp else GuguIcon.ChevronDown, colors.dim, 12.dp)

@@ -81,6 +81,8 @@ private fun SettingsIndexPage() {
     val dimens = Guga.dimens
     val scroll = rememberPresetScroll()
     Box(Modifier.fillMaxSize().testTag("settings-index")) {
+
+        val latin = Guga.room >= 390.dp
         Column(Modifier.fillMaxSize().verticalScroll(scroll).paperStock().padding(horizontal = dimens.margin)) {
             Spacer(Modifier.height(dimens.statusBar + TITLE_BAR + 6.dp))
             Rule(strong = true)
@@ -95,7 +97,7 @@ private fun SettingsIndexPage() {
                         BasicText(s.title, style = Guga.song(type.section * 0.92f, FontWeight.Black, letterSpacing = 0.06.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         BasicText(sectionSummary(s, facts), Modifier.padding(top = 4.dp), style = Guga.song(type.caption, color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    BasicText(s.english, style = Guga.numeral(type.kicker, colors.faint, letterSpacing = 0.2.em), maxLines = 1)
+                    if (latin) BasicText(s.english, style = Guga.numeral(type.kicker, colors.faint, letterSpacing = 0.2.em), maxLines = 1)
                     Spacer(Modifier.width(12.dp))
                     Icon(GuguIcon.ChevronRight, colors.dim, 13.dp)
                 }

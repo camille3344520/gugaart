@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -136,11 +137,13 @@ fun TvBoxDesktopMe(today: Today, favorites: Boolean = false) {
     val colors = Guga.colors
     val dimens = Guga.dimens
     val graph = LocalGraph.current
+    val signedIn = graph.session.session.collectAsState().value != null
     DesktopPage(Modifier.testTag("tvbox-me")) {
         DeskPageHead("我的", "MINE")
         Row(Modifier.padding(horizontal = dimens.margin).padding(top = Guga.rem(2f)), horizontalArrangement = Arrangement.spacedBy(Guga.rem(1.2f))) {
             DeskChip("设置", { graph.nav.navigate(Route.Settings()) }, icon = GuguIcon.Settings, tag = "tvbox-me-settings")
-            DeskChip("登录媒体服务器", { TvBoxHub.setActive(null); graph.nav.reset(Route.Home) }, tag = "tvbox-me-emby")
+
+            DeskChip(if (signedIn) "返回媒体服务器" else "登录媒体服务器", { TvBoxHub.setActive(null); graph.nav.reset(Route.Home) }, tag = "tvbox-me-emby")
         }
         val seen = TvBoxHistory.entries
         val favs = TvBoxFavorites.entries
