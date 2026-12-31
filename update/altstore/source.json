@@ -11,6 +11,14 @@
       "iconURL": "https://raw.githubusercontent.com/camille3344520/gugaart/main/shell-ios/xcode/Gugaart/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
       "versions": [
         {
+          "version": "2.5.1",
+          "date": "2026-12-31T06:16:57Z",
+          "localizedDescription": "本版本改进安卓手机的耳机按键，并修正几处界面问题。",
+          "downloadURL": "https://github.com/camille3344520/gugaart/releases/download/v2.5.1/gugaart-2.5.1-ios-unsigned.ipa",
+          "size": 61655463,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "2.5.0",
           "date": "2026-12-30T05:24:00Z",
           "localizedDescription": "本版本新增 Jellyfin 服务器支持、私密内容和影片章节，安卓手机版的系统要求降低到 Android 12。",
