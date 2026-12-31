@@ -11,6 +11,14 @@
       "iconURL": "https://raw.githubusercontent.com/camille3344520/gugaart/main/shell-ios/xcode/Gugaart/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
       "versions": [
         {
+          "version": "2.6.0",
+          "date": "2026-12-31T22:15:46Z",
+          "localizedDescription": "本版本新增 Windows TVBox 版、备用线路、Jellyfin 快速连接、直播节目单、电脑离线下载、随机播放、专辑和年度总结，并统一了应用名称和图标。\n安装说明：\n- Windows：安装后替换以前的版本，登录信息和设置保留。TVBox 版单独安装，不能运行 JAR、JS 与 Python 爬虫站点，主流订阅的站点大多是这一类；可以使用采集站、远程站、盘搜、网盘与直播。\n- Mac：应用文件由「咕咕嘎嘎」改名为「gugaart」，拖入「应用程序」后可以删除旧的，登录信息和设置保留。",
+          "downloadURL": "https://github.com/camille3344520/gugaart/releases/download/v2.6.0/gugaart-2.6.0-ios-unsigned.ipa",
+          "size": 62910743,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "2.5.1",
           "date": "2026-12-31T06:16:57Z",
           "localizedDescription": "本版本改进安卓手机的耳机按键，并修正几处界面问题。",
